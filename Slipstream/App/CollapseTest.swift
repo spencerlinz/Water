@@ -1209,6 +1209,95 @@ enum CollapseTest {
             check("the overpass is a bridge that can come down", false, "no bridge in Austin")
         }
 
+        // MARK: a house's pitched roof
+
+        // Its roof comes down as a few big slabs that keep the slope's shape, fold in and lie flat: never a block of
+        // pieces standing up over where the roof was. Alone, onto the house's top floor; and with the whole house.
+        do {
+            let houses = s.buildings.indices.filter { i in
+                let b = s.buildings[i]
+                return !b.tower && !b.piece && !b.bridge && b.storeys <= 2 && b.x1 - b.x0 < 18 && b.z1 - b.z0 < 18 && b.bounds.min.x <= b.bounds.max.x
+                    && b.parts.contains { s.info($0).kind == .roof && real($0) }
+            }.map { Int32($0) }
+            /// Where the roof of house `b` was over a point, or nil off it.
+            func roofline(_ b: Int32, _ p: float2) -> Float? {
+                var best: Float?
+                for id in building(b).parts where s.info(id).kind == .roof && real(id) {
+                    let q = s.bounds(id)
+                    guard p.x >= q.min.x - 0.05, p.x <= q.max.x + 0.05, p.y >= q.min.z - 0.05, p.y <= q.max.z + 0.05 else { continue }
+                    let across = building(b).alongX ? (p.y - (q.min.z + q.max.z) * 0.5) / ((q.max.z - q.min.z) * 0.5)
+                        : (p.x - (q.min.x + q.max.x) * 0.5) / ((q.max.x - q.min.x) * 0.5)
+                    best = Swift.max(best ?? -.greatestFiniteMagnitude, q.min.y + (q.max.y - q.min.y) * Swift.max(0, 1 - abs(across)))
+                }
+                return best
+            }
+            func eaves(_ b: Int32) -> Float { building(b).base + Float(building(b).storeys) * building(b).fh }
+            /// The pieces falling from house `b`, and how far the highest corner of any stands over the roof as it was, or
+            /// over lying flat on its top floor (0.6 m over the eaves), whichever is higher.
+            func mine(_ b: Int32) -> [DebrisChunk] {
+                let bd = building(b)
+                return game.collapse.debris.filter { $0.origin.x > bd.x0 - 1 && $0.origin.x < bd.x1 + 1 && $0.origin.z > bd.z0 - 1 && $0.origin.z < bd.z1 + 1 }
+            }
+            func above(_ b: Int32) -> Float {
+                var worst: Float = -.greatestFiniteMagnitude
+                for c in mine(b) {
+                    let h = c.half * c.scale
+                    for k in 0..<8 {
+                        let p = c.pos + c.rot.act(float3(k & 1 == 0 ? -h.x : h.x, k & 2 == 0 ? -h.y : h.y, k & 4 == 0 ? -h.z : h.z))
+                        worst = Swift.max(worst, p.y - Swift.max(roofline(b, flat(p)) ?? eaves(b), eaves(b) + 0.6))
+                    }
+                }
+                return worst
+            }
+            func lean(_ c: DebrisChunk) -> Float { acos(Swift.min(1, abs(c.rot.act(float3(0, 1, 0)).y))) }
+            if houses.count >= 2 {
+                game.resetDestruction()
+                game.collapse.debris.removeAll()
+                // A roof alone.
+                let hb = houses[houses.count / 3]
+                let bd = building(hb)
+                let roofs = bd.parts.filter { s.info($0).kind == .roof && real($0) }
+                game.bringDown(hb, roofs, by: -1)
+                let slabs = mine(hb)
+                let area = slabs.map { 4 * $0.half.x * $0.half.z }.min() ?? 0
+                check("a house's roof brought down alone breaks into a few big slabs, tiles up, just where its slopes were",
+                      !slabs.isEmpty && slabs.allSatisfy { $0.slab } && slabs.count >= 2 * roofs.count && slabs.count <= 8 * roofs.count && area > 2,
+                      String(format: "%d sections: %d pieces, the smallest %.1f m², all slabs: %@", roofs.count, slabs.count, area, slabs.allSatisfy { $0.slab } ? "yes" : "no"))
+                var worst = above(hb)
+                for _ in 0..<Int(2.5 / dt) {
+                    tick()
+                    worst = Swift.max(worst, above(hb))
+                }
+                let lying = mine(hb)
+                let flatNow = lying.filter { lean($0) < 0.05 }.count
+                let top = lying.map { $0.pos.y + $0.half.y }.max() ?? 0
+                check("it folds in and lies flat on the top floor, never standing over where the roof was",
+                      worst <= 0.05 && flatNow == lying.count && !lying.isEmpty && top <= eaves(hb) + 0.6,
+                      String(format: "at most %.2f m over the roofline; %d of %d lying flat 2.5 s on, the highest at %.2f m over the eaves", worst, flatNow, lying.count,
+                             top - eaves(hb)))
+                // A whole house.
+                let hw = houses[2 * houses.count / 3]
+                let bw = building(hw)
+                let wallsW = bw.parts.filter { s.info($0).kind.isWall && s.info($0).storey == 0 && real($0) }
+                game.bringDown(hw, wallsW, by: -1)
+                var worstW = above(hw)
+                var slabsW = 0
+                for _ in 0..<Int(7 / dt) {
+                    tick()
+                    worstW = Swift.max(worstW, above(hw))
+                    slabsW = Swift.max(slabsW, mine(hw).filter { $0.slab }.count)
+                }
+                let heapTop = game.collapse.heapSolids[hw].map { $0.map { world.solids[$0].max.y }.max() ?? 0 } ?? 0
+                check("a whole house coming down: its roof in slabs that never stand over where it was, and its rubble lies under its eaves",
+                      worstW <= 0.05 && slabsW >= 4 && heapTop > bw.base && heapTop < eaves(hw) - 1,
+                      String(format: "%d storeys: at most %.2f m over the roofline, %d slabs of roof; the heap's top %.1f m up, the eaves %.1f m", bw.storeys, worstW,
+                             slabsW, heapTop - bw.base, eaves(hw) - bw.base))
+                game.resetDestruction()
+            } else {
+                check("houses with pitched roofs", false, "\(houses.count) found")
+            }
+        }
+
         print(failures == 0 ? "ALL COLLAPSE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0
     }

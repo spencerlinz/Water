@@ -604,6 +604,7 @@ final class Renderer {
                                      useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
                                      specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface, rim: p.skin.rim, hair: part.hair,
                                      hairChain: part.sways && !p.skin.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
+                u.cloak.z = part.material.people
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(part.material.albedo, index: 0)
@@ -624,6 +625,7 @@ final class Renderer {
                                      metallic: sub.material.metallic, roughness: sub.material.roughness,
                                      useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                      specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
+                u.cloak.z = sub.material.people
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(sub.material.albedo, index: 0)
@@ -725,6 +727,7 @@ final class Renderer {
                                          useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                          specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
                                          hairChain: float4(0, item.redGlow, 0, glow))
+                    u.cloak.z = sub.material.people
                     if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
@@ -762,6 +765,7 @@ final class Renderer {
                                  useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
                                  specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface, rim: skin.rim, hair: part.hair,
                                  hairChain: part.sways && !skin.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
+            u.cloak.z = skin.suit ? 0 : part.material.people
             if skin.suit {
                 u.tint = float4(1, 1, 1, 1)
                 u.metallic = 0.94
@@ -1221,6 +1225,7 @@ final class Renderer {
                                          useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                          specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero, hair: .zero,
                                          hairChain: float4(0, item.redGlow, 0, glow))
+                    u.cloak.z = sub.material.people
                     if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
@@ -1251,6 +1256,7 @@ final class Renderer {
                                          useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
                                          specular: part.material.specular, viewModel: viewModel ? 1 : 0, subsurface: part.material.subsurface, rim: s.rim, hair: part.hair,
                                          hairChain: part.sways && !s.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
+                    u.cloak.z = s.suit ? 0 : part.material.people
                     if s.suit {
                         u.tint = float4(1, 1, 1, 1)
                         u.metallic = 0.94

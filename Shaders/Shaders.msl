@@ -538,6 +538,8 @@ static void zombieSurface(thread float3 &albedo, thread float &rough, thread flo
     rough = mix(rough, 0.3, flesh);
 }
 
+#include "Gfx/People.msl"
+
 fragment float4 scene_fs(SceneOut in [[stage_in]],
                          constant FrameUniforms &frame [[buffer(1)]],
                          constant DrawUniforms &draw [[buffer(2)]],
@@ -629,6 +631,10 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
 
     float3 albedo = base.rgb;
     float sceneSpecular = draw.specular;
+    // Skin, cloth, a gun: what people are made of (Gfx/People.msl).
+    PeopleLook people;
+    bool isPeople = draw.cloak.z > 0.5;
+    if (isPeople) people = peopleSurface(albedo, rough, metal, sceneSpecular, ao, N, normalize(in.normal), in, arm, camDist, hairCover, frame, draw);
     // Out in the rain: wet, and the map's own floors (drawn without a model's baked light) with puddles on them.
     if (frame.weather.x > 0.0 && draw.viewModel < 0.5) {
         rainSurface(albedo, rough, sceneSpecular, N, normalize(in.normal), in.world, in.light.a, camDist,
@@ -646,7 +652,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     if (draw.viewModel > 0.5) shadow *= vmShadowAt(in.world, normalize(in.normal), frame, vmShadowMap);
     color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     bool skin = subsurface > 0.5;
-    if (subsurface > 0.0) {
+    if (subsurface > 0.0 && !isPeople) {
         // Skin: sunlight carries on a little past the shadow line, reddened by the blood under it.
         float NoLs = dot(N, frame.sunDir);
         float bleed = max(saturate((NoLs + 0.45) / 1.45) - saturate(NoLs), 0.0);
@@ -704,6 +710,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         fall = fall * fall / (1.0 + dist * dist * 0.5);
         if (fall > 0.0) color += brdf(d / max(dist, 1e-3), frame.lightColor[i].rgb * fall, N, V, NoV, rough, F0, diffuseColor, spec);
     }
+
+    if (isPeople) color += peopleLight(people, N, normalize(in.normal), V, NoV, albedo, rough, shadow, ambient, skyVis, ao, in.world, in.uv, sky, frame, draw);
 
     // A faint light round the silhouette, brighter where the surface turns away: how a squadmate stands out a little.
     if (draw.rim.a > 0.0) {

@@ -27,6 +27,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_soldiers as bs  # noqa: E402  (its main() only runs when it is the script Blender was given)
+import people_styles  # noqa: E402
 
 PREFIX = bs.PREFIX
 OUT, TEX_OUT = bs.OUT, bs.TEX_OUT
@@ -36,12 +37,12 @@ ONLY = bs.args[bs.args.index("--only") + 1].split(",") if "--only" in bs.args el
 # rubber over the knuckles, and the stitching. The bodies' flat glove colours are darker: at a distance a glove only
 # needs to read as a glove.
 GLOVES = {
-    "rook": ((0.034, 0.034, 0.034), (0.062, 0.058, 0.052), (0.016, 0.016, 0.016), (0.12, 0.12, 0.12)),
-    "kade": ((0.20, 0.135, 0.078), (0.31, 0.225, 0.145), (0.075, 0.058, 0.040), (0.45, 0.37, 0.26)),
-    "hale": ((0.030, 0.032, 0.039), (0.066, 0.067, 0.074), (0.014, 0.015, 0.018), (0.13, 0.13, 0.14)),
-    "mina": ((0.072, 0.098, 0.150), (0.150, 0.150, 0.160), (0.030, 0.040, 0.060), (0.27, 0.28, 0.30)),
-    "varga": ((0.085, 0.060, 0.036), (0.130, 0.100, 0.070), (0.030, 0.025, 0.020), (0.30, 0.26, 0.20)),
-    "reyes": ((0.026, 0.030, 0.040), (0.058, 0.060, 0.068), (0.012, 0.013, 0.016), (0.16, 0.17, 0.19)),
+    "rook": ((0.062, 0.055, 0.047), (0.105, 0.082, 0.060), (0.040, 0.038, 0.036), (0.24, 0.21, 0.17)),
+    "kade": ((0.150, 0.112, 0.072), (0.215, 0.150, 0.090), (0.062, 0.052, 0.042), (0.42, 0.35, 0.25)),
+    "hale": ((0.048, 0.054, 0.066), (0.086, 0.084, 0.086), (0.036, 0.037, 0.040), (0.21, 0.22, 0.24)),
+    "mina": ((0.090, 0.104, 0.128), (0.150, 0.148, 0.150), (0.045, 0.050, 0.060), (0.32, 0.33, 0.35)),
+    "varga": ((0.105, 0.080, 0.050), (0.165, 0.118, 0.074), (0.048, 0.042, 0.035), (0.34, 0.28, 0.20)),
+    "reyes": ((0.044, 0.050, 0.064), (0.088, 0.080, 0.076), (0.035, 0.036, 0.040), (0.22, 0.23, 0.26)),
 }
 GLOVE_START = -0.072        # where the gauntlet ends, in metres past the wrist along the forearm
 STRAP = (-0.040, -0.014)    # the wrist strap's span, the same way
@@ -319,6 +320,12 @@ class Hand:
             self.across = -self.across
         self.knuckles = np.array([c[0] for c in self.chains[:4]])
 
+    def round_the_arm(self, p):
+        """How far along the forearm each point is, past the wrist, and its direction round it from the palm's."""
+        a = (p - self.wrist) @ self.forearm
+        radial = p - self.wrist - np.outer(a, self.forearm)
+        return a, np.arctan2(radial @ self.across, radial @ self.palm)
+
     def chain_distances(self, p):
         """Distance from each point to each finger's bones, and how far along them it lies (0 at the knuckle, one per
         bone after that): two (K, 5) arrays."""
@@ -397,7 +404,9 @@ def glove_surface(hand, colours, p, n):
     rough = rough * (1 - gauntlet) + 0.78 * gauntlet
 
     # Fine surface: knit ribs on the back, grain in the leather, ribs moulded into the guard, ribbed neoprene.
-    knit = 0.000012 * np.sin(2 * np.pi * c / 0.0014) + 0.000025 * (fbm(p / 0.0009, 2) - 0.5)
+    # The back is a stretch weave: small diamonds. The palm is suede, its nap brushed this way and that.
+    diamond = np.sin(2 * np.pi * (c + a) / 0.0021) * np.sin(2 * np.pi * (c - a) / 0.0021)
+    knit = 0.000040 * diamond + 0.000030 * (fbm(p / 0.0009, 2) - 0.5)
     grain = 0.00005 * (fbm(p / 0.00045, 3) - 0.5)
     moulded = 0.00018 * np.sin(2 * np.pi * (a - c * 0.25) / 0.0045)
     rib = 0.00006 * np.sin(2 * np.pi * a / 0.0018)
@@ -423,23 +432,47 @@ def glove_surface(hand, colours, p, n):
     seam = np.maximum(seam, edge * 0.8)
     # A groove down the middle of each seam, and a row of stitches either side of it.
     line = smoothstep(0.6, 0.9, seam)
-    stitches = (0.5 + 0.5 * np.cos(2 * np.pi * stitch_coord / 0.0024)) ** 4 * smoothstep(0.12, 0.3, seam) * (1 - smoothstep(0.4, 0.6, seam))
-    h = h - 0.00022 * line + 0.00012 * stitches
+    stitches = (0.5 + 0.5 * np.cos(2 * np.pi * stitch_coord / 0.0030)) ** 3 * smoothstep(0.12, 0.3, seam) * (1 - smoothstep(0.4, 0.6, seam))
+    h = h - 0.00050 * line + 0.00026 * stitches
     albedo = albedo * (1 - 0.3 * line)[:, None]
     albedo = albedo * (1 - stitches * 0.85)[:, None] + stitch_col * (stitches * 0.85)[:, None]
     rough = rough * (1 - 0.3 * stitches) + 0.75 * 0.3 * stitches
 
+    # Creases: across the back of each finger over its joints, where the cloth bunches, and across the inside, where it
+    # folds; and long ones across the palm and the heel of the hand.
+    crease = np.zeros(len(p))
+    for joint, wide in ((1.0, 0.16), (1.95, 0.13)):
+        off = fpos - joint
+        for k in (-1, 0, 1):
+            crease = np.maximum(crease, np.exp(-((off - k * wide * 0.62 + 0.03 * np.sin(c * 900 + k)) / (wide * 0.17)) ** 2) * (0.9 - 0.25 * abs(k)))
+    crease = crease * on_finger * (0.45 + 0.55 * palm_side)
+    heel = (np.abs(((a + 0.35 * c + 0.004 * fbm(p / 0.012, 2)) / 0.0115) % 1.0 - 0.5) < 0.055) * smoothstep(0.55, 0.85, facing) * (1 - on_finger)
+    crease = np.maximum(crease, heel * 0.6)
+    h = h - 0.00042 * crease
+    albedo = albedo * (1 - 0.30 * crease)[:, None]
+    # A panel of a second cloth on the back of each finger, and a vent of small holes over the back of the hand.
+    vent_x, vent_y = (c / 0.0042) % 1.0 - 0.5, (a / 0.0042 + 0.5 * np.floor(c / 0.0042) % 1.0) % 1.0 - 0.5
+    holes = (np.sqrt(vent_x ** 2 + vent_y ** 2) < 0.24) * (facing < -0.45) * ~on_finger * (1 - in_guard) * (1 - gauntlet)
+    h = h - 0.00025 * holes
+    albedo = albedo * (1 - 0.35 * holes)[:, None]
+
     # Wear: the leather lightens where it rubs, and the whole glove varies a little.
     wear = smoothstep(0.55, 0.8, fbm(p / 0.008, 3)) * (palm_side * 0.6 + tip * 0.8 + in_guard * 0.5)
-    albedo = albedo * (1 + 0.35 * wear)[:, None]
-    albedo = albedo * (0.9 + 0.2 * fbm(p / 0.02, 2))[:, None]
+    albedo = albedo * (1 + 0.55 * wear)[:, None]
+    albedo = albedo * (0.82 + 0.36 * fbm(p / 0.016, 3))[:, None]
+    # Dust worked into the seams and the weave, and grime where it grips.
+    dust = np.clip(0.55 * smoothstep(0.45, 0.75, fbm(p / 0.022 + 4.0, 3)) + 0.35 * line, 0, 1)[:, None] * 0.28
+    albedo = albedo * (1 - dust) + np.array([0.20, 0.165, 0.125]) * dust
+    grime = smoothstep(0.52, 0.78, fbm(p / 0.013 + 11.0, 3)) * (palm_side * 0.8 + 0.2)
+    albedo = albedo * (1 - 0.35 * grime)[:, None]
+    rough = rough - 0.10 * grime * palm_side
 
     # Shadowed creases: between fingers, and in the seams.
     others = np.sort(dist, axis=1)[:, 1]
     between = np.exp(-np.maximum(others - 0.010, 0) / 0.0045) * on_finger
     knuckle_line = ((hand.knuckles - hand.wrist) @ hand.along).mean()
     root = np.exp(-((a - knuckle_line - 0.004) ** 2) / 0.00006) * (fdist < 0.016) * palm_side
-    ao = np.clip(1 - 0.45 * between - 0.25 * root - 0.2 * line, 0.35, 1)
+    ao = np.clip(1 - 0.45 * between - 0.25 * root - 0.35 * line - 0.25 * crease, 0.35, 1)
     return np.clip(albedo, 0, 1), np.clip(rough, 0.05, 1), ao, h
 
 
@@ -626,33 +659,137 @@ def paint_glove(ob, hands, colours, stem):
             mask[rr, cc] = True
         print(f"[glove] {stem} {hand.side.lower()}: painted {len(P)} texels")
     names = (save(dilate(albedo, mask), f"fp_glove_{stem}_albedo.jpg", "JPEG"),
-             save(dilate(normal, mask), f"fp_glove_{stem}_normal.png"),
-             save(dilate(arm, mask), f"fp_glove_{stem}_arm.png"))
+             save(dilate(normal, mask), f"fp_glove_{stem}_normal.jpg", "JPEG"),
+             save(dilate(arm, mask), f"fp_glove_{stem}_arm.jpg", "JPEG"))
     return names
 
 
-def ripstop_normal(size=1024, period=21.33):
-    """A tileable normal map of ripstop cloth: a fine plain weave with a heavier thread every few millimetres."""
-    fname = "fp_ripstop_normal.png"
-    if os.path.exists(os.path.join(TEX_OUT, fname)) and fname in written:
-        return fname
-    rng = np.random.default_rng(7)
-    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
-    grid = lambda q: np.exp(-((((q / period) + 0.5) % 1.0 - 0.5) * period / 1.1) ** 2)
-    weave = 0.35 * np.sin(x * np.pi * 0.5) * np.sin(y * np.pi * 0.5)
-    noise = rng.standard_normal((size, size)).astype(np.float32)
-    k = np.fft.fftfreq(size)
-    smooth = np.real(np.fft.ifft2(np.fft.fft2(noise) * np.exp(-(k[:, None] ** 2 + k[None, :] ** 2) * 900)))
-    h = grid(x) + grid(y) + weave + 0.8 * smooth / smooth.std()
-    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5
-    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5
-    ts = np.stack([-dx * 0.35, -dy * 0.35, np.ones_like(h)], axis=2)
-    ts /= np.linalg.norm(ts, axis=2, keepdims=True)
-    written.add(fname)
-    return save(ts * 0.5 + 0.5, fname)
+SLEEVE_SIZE = 2048
+SLEEVE_ROUND, SLEEVE_LONG = 0.36, 0.42      # what a sleeve's picture covers: round it, and along it up from its end
 
 
-written = set()
+def sleeve_layout(ob, hands, sleeve_end):
+    """Lays the sleeve out for its picture: across it round the arm, down it along the arm from the end. Both arms share
+    one. (Round the arm runs past 1 where the seam is crossed: the picture repeats.)"""
+    me = ob.data
+    layer = me.uv_layers.active or me.uv_layers.new(name="UVMap")
+    co = np.array([v.co[:] for v in me.vertices])
+    round_, along = np.zeros(len(co)), np.zeros(len(co))
+    for h in hands:
+        mine = (co[:, 0] > 0) == (h.side == "Left")
+        a, theta = h.round_the_arm(co[mine])
+        round_[mine] = (theta / (2 * np.pi)) % 1.0 if h.side == "Left" else (-theta / (2 * np.pi)) % 1.0
+        along[mine] = (sleeve_end - a) / SLEEVE_LONG
+    for poly in me.polygons:
+        us = [round_[i] for i in poly.vertices]
+        for loop, i, u in zip(poly.loop_indices, poly.vertices, us):
+            if max(us) - min(us) > 0.5 and u < 0.5:
+                u += 1.0
+            layer.uv[loop].vector = (u, 1.0 - along[i])
+
+
+def sleeve_height(rolled):
+    """The cloth's relief in metres: threads, a heavier one every few millimetres, creases gathered at the cuff and in
+    the crook of the elbow, a felled seam sewn twice, a patch over the elbow and a stitched cuff. And where the
+    stitches, the seams and the wear are."""
+    n = SLEEVE_SIZE
+    y, x = np.mgrid[0:n, 0:n].astype(np.float32) / n
+    X, Y = x * SLEEVE_ROUND, y * SLEEVE_LONG
+    turn = 2 * np.pi * x
+    ring = np.stack([np.cos(turn) * SLEEVE_ROUND / (2 * np.pi), np.sin(turn) * SLEEVE_ROUND / (2 * np.pi), Y], axis=2).reshape(-1, 3)
+    noise = lambda size, oct=3, off=0.0, squash=1.0: fbm(ring * np.array([1, 1, squash]) / size + off, oct).reshape(n, n).astype(np.float32)
+    grid = lambda q, per: np.exp(-((((q / per) + 0.5) % 1.0 - 0.5) * per / 0.00030) ** 2)
+    rip_x, rip_y = SLEEVE_ROUND / 66, SLEEVE_LONG / 77
+    h = 0.000085 * np.maximum(grid(X, rip_x), grid(Y, rip_y))
+    h += 0.000022 * np.sin(2 * np.pi * X / (SLEEVE_ROUND / 512)) * np.sin(2 * np.pi * Y / (SLEEVE_LONG / 512))
+    # Creases run round the arm, wandering, close together at the cuff and the elbow, long and slack between.
+    slack = 0.35 + 0.9 * np.exp(-((Y - 0.035) / 0.040) ** 2) + 1.0 * np.exp(-((Y - 0.225) / 0.050) ** 2)
+    wander = noise(0.055, 3, 2.0) * 2 - 1
+    c1 = 1 - np.abs(2 * noise(0.030, 3, 7.0, 2.6) - 1)
+    c2 = 1 - np.abs(2 * noise(0.013, 3, 21.0, 2.2) - 1)
+    creases = np.clip((c1 - 0.70) / 0.30, 0, 1) ** 1.5 + 0.45 * np.clip((c2 - 0.72) / 0.28, 0, 1) ** 1.5
+    h += (0.00105 * creases + 0.0009 * wander) * slack
+    seam, stitch = np.zeros_like(h), np.zeros_like(h)
+
+    def sewn(across, length, inside=1.0, per=0.0032):
+        dash = (((length / per) % 1.0) < 0.62)
+        return np.exp(-(across / 0.00042) ** 2) * dash * inside
+    # The felled seam under the arm.
+    d = X - SLEEVE_ROUND * 0.27
+    h += 0.00055 * smoothstep(-0.0052, -0.0044, d) * (1 - smoothstep(0.0044, 0.0052, d))
+    seam = np.maximum(seam, np.exp(-((d - 0.0050) / 0.0006) ** 2))
+    stitch = np.maximum(stitch, np.maximum(sewn(d + 0.0032, Y), sewn(d - 0.0032, Y)))
+    # The elbow patch, on the outside.
+    px, py = np.abs(X - SLEEVE_ROUND * 0.75) - 0.052, np.abs(Y - 0.245) - 0.070
+    outside = np.where((px > -0.02) & (py > -0.02), np.hypot(np.maximum(px + 0.02, 0), np.maximum(py + 0.02, 0)) - 0.02, np.maximum(px, py))
+    patch = smoothstep(0.0004, -0.0004, outside)
+    h += 0.00050 * patch
+    seam = np.maximum(seam, np.exp(-(outside / 0.0006) ** 2))
+    stitch = np.maximum(stitch, np.maximum(sewn(outside + 0.0030, X + Y), sewn(outside + 0.0062, X + Y)))
+    if not rolled:
+        # The cuff: a doubled band, sewn round at its top and its edge, with a tab of hook tape across the back of it.
+        band = smoothstep(0.0290, 0.0282, Y)
+        h = h * (1 - 0.45 * band) + 0.00060 * band
+        seam = np.maximum(seam, np.exp(-((Y - 0.0286) / 0.0006) ** 2))
+        for at in (0.0028, 0.0250, 0.0222):
+            stitch = np.maximum(stitch, sewn(Y - at, X))
+        tx, ty = np.abs(X - SLEEVE_ROUND * 0.62) - 0.027, np.abs(Y - 0.0135) - 0.0095
+        off = np.maximum(tx, ty)
+        tab_ = smoothstep(0.0004, -0.0004, off)
+        h += 0.00110 * tab_
+        seam = np.maximum(seam, np.exp(-(off / 0.0006) ** 2))
+        stitch = np.maximum(stitch, sewn(off + 0.0026, X + Y))
+    else:
+        tab_ = np.zeros_like(h)
+    h = h - 0.00055 * seam + 0.00020 * stitch
+    worn = np.clip(np.clip((c1 - 0.80) / 0.2, 0, 1) * slack * 0.8 + 0.5 * seam * noise(0.01) + patch * smoothstep(0.45, 0.7, noise(0.02, 3, 3.0)) * 0.7
+                   + (smoothstep(0.006, 0.0, Y) * 0.8), 0, 1)
+    return h, seam, stitch, worn, patch, tab_, ring
+
+
+sleeves = {}
+
+
+def sleeve_pictures(v, rolled):
+    """One sleeve's colour (his own cloth, `people_styles`), and the relief and roughness that every sleeve cut the same
+    way shares."""
+    key = "rolled" if rolled else "full"
+    if key not in sleeves:
+        made = sleeve_height(rolled)
+        h, seam, stitch, worn = made[:4]
+        n = SLEEVE_SIZE
+        dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5 / (SLEEVE_ROUND / n)
+        dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5 / (SLEEVE_LONG / n)
+        dy[0] = dy[-1] = 0
+        ts = np.stack([-dx, -dy, np.ones_like(h)], axis=2)
+        ts /= np.linalg.norm(ts, axis=2, keepdims=True)
+        normal = save(ts * 0.5 + 0.5, f"fp_sleeve_{key}_normal.jpg", "JPEG")
+        ao = np.clip(1 - 0.40 * seam, 0, 1)
+        small = lambda q: (q[0::2, 0::2] + q[1::2, 0::2] + q[0::2, 1::2] + q[1::2, 1::2]) / 4
+        arm = np.stack([ao, np.clip(0.90 - 0.10 * worn + 0.04 * stitch, 0, 1), np.zeros_like(h)], axis=2)
+        sleeves[key] = made + (normal, save(small(arm), f"fp_sleeve_{key}_arm.jpg", "JPEG"))
+    h, seam, stitch, worn, patch, tab_, ring, normal, rough = sleeves[key]
+    style = people_styles.STYLES[v["id"]]
+    base = np.array(style["colours"]["NAVY"])
+    accent = np.array(people_styles.ORANGE if v["team"] == 0 else people_styles.BLUE)
+    n = SLEEVE_SIZE // 2
+    half = lambda q: (q[0::2, 0::2] + q[1::2, 0::2] + q[0::2, 1::2] + q[1::2, 1::2]) / 4
+    at = ring.reshape(SLEEVE_SIZE, SLEEVE_SIZE, 3)[::2, ::2].reshape(-1, 3)
+    colour = people_styles.camouflage(at + 0.4, np.tile(base, (n * n, 1)), style.get("camo", ()), fbm).reshape(n, n, 3)
+    dye = fbm(at / 0.05 + 3.0, 3).reshape(n, n, 1)
+    colour = colour * (0.84 + 0.32 * dye)
+    seam, stitch, worn, patch, tab_ = (half(q)[..., None] for q in (seam, stitch, worn, patch, tab_))
+    colour = colour * (1 - 0.10 * patch)
+    colour = colour * (1 - tab_) + (colour * 0.35 + accent * 0.45) * tab_
+    grey = colour.mean(axis=2, keepdims=True)
+    colour = colour + (grey * 2.1 + 0.010 - colour) * 0.42 * worn
+    dust = np.clip(fbm(at / 0.035 + 9.0, 3).reshape(n, n, 1) * 1.6 - 0.75, 0, 1) * 0.22
+    colour = colour * (1 - dust) + np.array([0.24, 0.195, 0.145]) * dust
+    stain = smoothstep(0.56, 0.72, fbm(at / 0.045 + 15.0, 3)).reshape(n, n, 1)
+    colour = colour * (1 - 0.26 * stain) * (1 - 0.42 * seam)
+    colour = colour * (1 - 0.6 * stitch) + (colour * 1.9 + 0.02) * 0.6 * stitch
+    albedo = save(srgb(np.clip(colour, 0, 1)), f"fp_sleeve_{v['id']}.jpg", "JPEG")
+    return albedo, normal, rough
 
 
 # MARK: one character's arms
@@ -723,8 +860,9 @@ def arms(v, basemesh):
             out[mine] = (0.0018 + 0.003 * near_end + 0.004 * crook) * ridge + seam + snug
         return out
     displace(sl, folds)
+    sleeve_layout(sl, hands, sleeve_end)
     sl["fp_material"] = "sleeve"
-    sl["fp_uv_scale"] = 7.0
+    sl["fp_textures"] = json.dumps(sleeve_pictures(v, rolled))
     parts.append(sl)
 
     # The end of the sleeve: a hem with a fastening tab, or a rolled band, sized from the sleeve's own end.
@@ -752,14 +890,15 @@ def arms(v, basemesh):
                               for k, t in enumerate(np.linspace(0, 2 * math.pi, segs, endpoint=False))])
             parts.append(tube(f"FP.roll_{side}", rings, rig, {f"{side}ForeArm": 1.0}, "roll", uv_tiles=(1.6, 0.25)))
         else:
-            for d, swell in ((-0.016, -0.001), (-0.012, 0.0018), (0.0, 0.0024), (0.004, 0.0012), (0.005, -0.003)):
+            # The turned edge of the cuff, following the sleeve's own outline there: just the thickness of the cloth, folded.
+            at = np.arctan2(radial @ h.palm, radial @ h.across)
+            far = np.linalg.norm(radial, axis=1)
+            order = np.argsort(at)
+            for d, swell in ((-0.0050, -0.0012), (-0.0036, 0.0006), (0.0004, 0.0009), (0.0018, 0.0000), (0.0016, -0.0022), (-0.0060, -0.0034)):
                 c = ring_at(sleeve_end + d)
-                rings.append([Vector(c + h.across * math.cos(t) * (ra + 0.0035 + swell) + h.palm * math.sin(t) * (rp + 0.0035 + swell))
+                rings.append([Vector(c + (h.across * math.cos(t) + h.palm * math.sin(t)) * (float(np.interp(t, at[order], far[order], period=2 * math.pi)) + swell))
                               for t in np.linspace(0, 2 * math.pi, segs, endpoint=False)])
             parts.append(tube(f"FP.hem_{side}", rings, rig, {f"{side}ForeArm": 1.0}, "hem", uv_tiles=(1.6, 0.12)))
-            out = Vector(-h.palm)
-            parts.append(tab(f"FP.cuff_tab_{side}", Vector(ring_at(sleeve_end - 0.008)) + out * (rp + 0.009), Vector(h.forearm),
-                             Vector(h.across), out, (0.011, 0.009, 0.0016), rig, {f"{side}ForeArm": 1.0}, "hem"))
 
     # Bare skin: the forearm below a rolled sleeve, and the hands themselves when there are no gloves.
     skin_from = sleeve_end - 0.03
@@ -838,15 +977,14 @@ def describe(v, ob, skin_image):
     kind = ob["fp_material"]
     sub = {"albedo": None, "normal": None, "arm": None, "specular": 1.0, "subsurface": 0.0, "color": [1, 1, 1], "roughness": 0.8, "metallic": 0.0,
            "alphaCut": 0.0, "twoSided": False, "castsShadow": False}
-    camo_name, layers = v["camo"]
     if kind == "sleeve":
-        sub.update(albedo=bs.make_camo("fp_" + camo_name, layers, size=1024), normal=ripstop_normal(), roughness=0.93, specular=0.35)
+        a, nm, ar = json.loads(ob["fp_textures"])
+        sub.update(albedo=a, normal=nm, arm=ar, roughness=1.0, specular=0.35)
     elif kind == "roll":
-        sub.update(albedo=bs.make_camo("fp_" + camo_name, layers, size=1024), normal=ripstop_normal(), roughness=0.95,
-                   color=[1.12, 1.1, 1.06], specular=0.35)
+        sub.update(albedo=f"fp_sleeve_{v['id']}.jpg", normal="fp_sleeve_rolled_normal.jpg", roughness=0.95, color=[1.06, 1.05, 1.03], specular=0.35)
     elif kind == "hem":
-        c = np.array(layers[1], dtype=np.float64) / 255
-        sub.update(color=list(np.power(c, 2.2) * 0.8), roughness=0.9, specular=0.4)
+        c = np.array(people_styles.STYLES[v["id"]]["colours"]["NAVY"])
+        sub.update(color=[float(x) for x in c * 0.85 + 0.004], roughness=0.92, specular=0.35)
     elif kind == "skin":
         if skin_image is not None:
             sub["albedo"] = bs.write_texture(skin_image, f"fp_skin_{v['id']}", 2048)

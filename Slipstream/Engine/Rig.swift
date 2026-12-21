@@ -281,13 +281,13 @@ final class HumanRig {
 
     private static func loadOutfit(_ o: SoldierFile.O, from dir: URL, device: MTLDevice, textures: TextureLibrary) -> Outfit? {
         let texDir = dir.appendingPathComponent("textures")
-        guard let bin = try? Data(contentsOf: dir.appendingPathComponent("\(o.id).bin")) else {
+        guard let file = try? Data(contentsOf: dir.appendingPathComponent("\(o.id).bin")) else {
             print("outfit data missing: \(o.id)")
             return nil
         }
         let vStride = MemoryLayout<Vertex>.stride, sStride = MemoryLayout<SkinVertex>.stride
         let vBytes = o.vertices * vStride, sBytes = o.vertices * sStride, iBytes = o.indices * 4
-        guard bin.count == vBytes + sBytes + iBytes else {
+        guard let bin = PackedMesh.plain(file, vertices: o.vertices, indices: o.indices) else {
             print("outfit \(o.id) has the wrong size")
             return nil
         }
@@ -307,6 +307,7 @@ final class HumanRig {
             m.normalStrength = p.normal == nil ? 0 : 1
             m.specular = p.specular ?? 1
             m.subsurface = p.subsurface ?? 0
+            m.people = PeopleMaterial.of(p.object ?? "")
             var part = OutfitPart(material: m, tint: float4(p.color[0], p.color[1], p.color[2], 1), start: p.start, count: p.count,
                                   alphaCut: p.alphaCut, twoSided: p.twoSided, castsShadow: p.castsShadow,
                                   side: p.side == "Left" ? .left : p.side == "Right" ? .right : .both)

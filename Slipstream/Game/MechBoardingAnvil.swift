@@ -30,7 +30,7 @@ extension Mech {
     static let anvilFingerOpen: Float = 1.2
     /// Where the pilot's feet are held, over the front of the sill ring, right of the middle; where they step to inside.
     static let anvilHeld = float3(0.2, 1.15, -0.84)
-    static let anvilStepIn = float3(0.1, 1.06, -0.58)
+    static let anvilStepIn = float3(0.1, 1.11, -0.58)
     // Bowing over to reach the ground: the hull further over, the hips a little, and down by this much of its legs.
     static let anvilBowHull: Float = 0.38
     static let anvilBowHips: Float = 0.1

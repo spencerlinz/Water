@@ -1066,15 +1066,15 @@ def build_palm(name, H, seed, leaf_mat, bark_mat, collision):
     spine = np.c_[cx, ys, cz]
     heart = np.array([cx[-1], H - 2.45, cz[-1]])
     live, dead = [], []
-    n = 46
+    n = 40
     for i in range(n):
         f = (i + 0.5) / n
         el = math.radians(84 - 118 * f ** 0.9)
         a = i * 2.39996 + rng.normal(0, 0.12)
-        live.append((a, el, rng.uniform(2.35, 2.75) * (0.86 + 0.14 * math.sin(math.pi * min(1, f * 1.4))), f))
+        live.append((a, el, rng.uniform(2.75, 3.25) * (0.86 + 0.14 * math.sin(math.pi * min(1, f * 1.4))), f))
     for i in range(30):
         f = i / 30
-        dead.append((i * 2.39996 + rng.normal(0, 0.2), math.radians(-58 - 20 * f + rng.normal(0, 4)), rng.uniform(1.5, 2.1), f))
+        dead.append((i * 2.39996 + rng.normal(0, 0.2), math.radians(-58 - 20 * f + rng.normal(0, 4)), rng.uniform(1.7, 2.4), f))
     lods = []
     for lod in (0, 1):
         mb = vl.MeshBuilder()
@@ -1104,7 +1104,7 @@ def build_palm(name, H, seed, leaf_mat, bark_mat, collision):
                    bend=-0.05, fold=0.25, dark=0.7)
         cs.into(mb)
         lods.append(mb)
-    return finish(name, lods, leaf_mat, bark_mat, 0.4, 0.4, t0, 0.8, collision)
+    return finish(name, lods, leaf_mat, bark_mat, 0.4, 0.25, t0, 0.6, collision)
 
 
 # ===================================================================================== the species
@@ -1154,7 +1154,7 @@ SPECIES = {
     # Ashe juniper ("cedar"): several crooked stems from the ground, a dense, dark, ragged crown down to the ground.
     "juniper": Species(**{**BASE, "name": "juniper", "H": 9.0, "R": 4.0, "cy": 4.6, "ry": 4.4, "base": 0.6,
                           "points": 2300, "trunks": many_trunks(2, 4, 0.18, 0.14, 1.2), "trunk_r": 0.17, "tropism": (0, 0.1, 0),
-                          "D": 0.34, "di": 2.4, "dk": 0.55, "wiggle": 0.22, "card": 1.0, "inner_leaves": 0.9, "cards_per_tip": 4, "card_lift": 0.45,
+                          "D": 0.34, "di": 2.4, "dk": 0.55, "wiggle": 0.22, "card": 0.74, "inner_leaves": 0.9, "cards_per_tip": 6, "card_lift": 0.45,
                           "card_normal": 0.3, "card_bend": 0.02, "ao_scale": 26.0, "leaf_rough": 0.7, "translucency": 0.2, "lump": 0.24,
                           "shell": 3.0, "flare": 0.2}),
     # Crepe myrtle: three to five smooth, sinewy stems from the ground in a vase, a small crown of little leaves and
@@ -1260,15 +1260,19 @@ def palm_bark(size=512):
     c = vl.to_f(vl.acg_image(RAW, "Bark014", "Color").resize((size, size), Image.LANCZOS)) @ np.array([0.3, 0.59, 0.11])
     c = (c - c.mean()) / max(c.std(), 1e-3)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
-    n = 13   # rings to a metre of trunk
-    wob = 0.012 * np.sin(xx * 2 * math.pi * 3 + 1) + 0.008 * np.sin(xx * 2 * math.pi * 7)
+    n = 16   # rings to a metre of trunk, each broken and faint: weathered nearly smooth
+    wob = 0.010 * np.sin(xx * 2 * math.pi * 2 + 1) + 0.006 * np.sin(xx * 2 * math.pi * 5 + yy * 2 * math.pi * 2)
+    patch = np.clip(0.5 + 2.2 * (vl.blur(rng.random((size, size)).astype(np.float32), 26) - 0.5) * 9, 0.1, 1)
     ph = ((yy + wob) * n) % 1
-    groove = np.exp(-((ph - 0.5) / 0.11) ** 2)
-    lip = np.exp(-((ph - 0.68) / 0.09) ** 2)
-    v = 0.47 + 0.055 * c + 0.05 * lip - 0.20 * groove + 0.06 * (vl.blur(rng.random((size, size)).astype(np.float32), 12) - 0.5) * 6
-    out = np.stack([v, v * 0.90, v * 0.78], -1)
+    groove = np.exp(-((ph - 0.5) / 0.10) ** 2) * patch
+    lip = np.exp(-((ph - 0.68) / 0.12) ** 2) * patch
+    # Fine cracks up and down.
+    streak = vl.blur(rng.random((1, size)).astype(np.float32).repeat(size, 0) * 0.5 + rng.random((size, size)).astype(np.float32) * 0.5, 1)
+    streak = (streak - streak.mean()) / streak.std()
+    v = 0.50 + 0.035 * c + 0.022 * lip - 0.075 * groove + 0.022 * streak + 0.06 * (vl.blur(rng.random((size, size)).astype(np.float32), 12) - 0.5) * 6
+    out = np.stack([v, v * 0.93, v * 0.84], -1)
     vl.to_img(np.clip(out, 0.05, 1)).save(os.path.join(TEX, "bark_palm_diff.jpg"), quality=90)
-    save_relief(lip * 0.35 - groove * 0.5 + c * 0.05, "bark_palm_nor.jpg")
+    save_relief(lip * 0.14 - groove * 0.22 + c * 0.05 + streak * 0.04, "bark_palm_nor.jpg")
     return "../textures/bark_palm_diff.jpg", "../textures/bark_palm_nor.jpg"
 
 

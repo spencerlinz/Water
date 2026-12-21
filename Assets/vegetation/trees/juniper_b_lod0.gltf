@@ -118,7 +118,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 655728,
+   "byteLength": 825072,
    "uri": "juniper_b_lod0.bin"
   }
  ],
@@ -162,37 +162,37 @@
   {
    "buffer": 0,
    "byteOffset": 122496,
-   "byteLength": 114264,
+   "byteLength": 150552,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 236760,
-   "byteLength": 114264,
+   "byteOffset": 273048,
+   "byteLength": 150552,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 351024,
-   "byteLength": 76176,
+   "byteOffset": 423600,
+   "byteLength": 100368,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 427200,
-   "byteLength": 38088,
+   "byteOffset": 523968,
+   "byteLength": 50184,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 465288,
-   "byteLength": 114264,
+   "byteOffset": 574152,
+   "byteLength": 150552,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 579552,
-   "byteLength": 76176,
+   "byteOffset": 724704,
+   "byteLength": 100368,
    "target": 34963
   }
  ],
@@ -246,47 +246,47 @@
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 9522,
+   "count": 12546,
    "type": "VEC3",
    "min": [
-    -4.450775623321533,
-    0.07420920580625534,
-    -5.1164350509643555
+    -4.2886481285095215,
+    -0.028754940256476402,
+    -5.032016277313232
    ],
    "max": [
-    5.30283260345459,
-    9.864002227783203,
-    4.764096736907959
+    5.21863317489624,
+    9.438730239868164,
+    4.4782490730285645
    ]
   },
   {
    "bufferView": 7,
    "componentType": 5126,
-   "count": 9522,
+   "count": 12546,
    "type": "VEC3"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 9522,
+   "count": 12546,
    "type": "VEC2"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 9522,
+   "count": 12546,
    "type": "SCALAR"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 9522,
+   "count": 12546,
    "type": "VEC3"
   },
   {
    "bufferView": 11,
    "componentType": 5125,
-   "count": 19044,
+   "count": 25092,
    "type": "SCALAR"
   }
  ]

@@ -192,6 +192,9 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
         // Crown-shaped normals, with the leaves' own relief on them.
         float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
         float3 N = perturb(Ng, in.world, in.uv, ts, 0.8 * mat.normalStrength);
+        float4 grain = leafGrain(albedoTex, in.uv);
+        N = normalize(N + grain.xyz * 0.9);
+        base.rgb *= 1.0 + grain.w * 0.45;
         float shadow = shadowAt(in.world + Ng * 0.04, N, frame.sunDir, length(frame.cameraPos - in.world), frame, shadowMap);
         LeafLook look = {mat.translucency, 0.42, mat.pad1};
         return float4(lightLeaves(leafTint(base.rgb, in.foot, in.world), N, in.world, in.ao, shadow, look, frame, sky), 1.0);
@@ -407,13 +410,19 @@ fragment float4 imp_fs(ImpOut in [[stage_in]],
     if (d >= in.fade) discard_fragment();
     ImpSample s = impSample(in, albedoArr, normalArr, vf.imp.z);
     // Its edge, and the gaps in it, left ragged: a view shrunk to a few pixels is half there everywhere.
-    if (s.albedo.a < 0.34 + 0.32 * treeHash(floor(in.position.xy) + in.foot)) discard_fragment();
+    // (By patches that keep their place on the tree, a texel or a pixel across, whichever is more.)
+    float2 texel = in.uv * (float(albedoArr.get_width()) / vf.imp.z);
+    float2 cell = floor(texel * exp2(-round(max(0.5 * log2(max(length_squared(dfdx(texel)), length_squared(dfdy(texel)))), 0.0)))) + floor(in.foot);
+    float3 h = float3(treeHash(cell), treeHash(cell + float2(29.0, 7.0)), treeHash(cell + float2(11.0, 67.0)));
+    if (s.albedo.a < 0.34 + 0.32 * h.x) discard_fragment();
     float inv = 1.0 / max(s.albedo.a, 1e-3);
     float3 albedo = s.albedo.rgb * inv * (1.0 - 0.88 * hexRuin(in.world, frame));
     float3 nl = normalize(s.normal.xyz * inv * 2.0 - 1.0);
     float ao = saturate(s.normal.w * inv);
     float c = cos(in.yawSky.x), sn = sin(in.yawSky.x);
     float3 N = normalize(float3(c * nl.x + sn * nl.z, nl.y, -sn * nl.x + c * nl.z));
+    N = normalize(N + (h - 0.5) * 0.7);
+    albedo *= 0.84 + 0.32 * h.y;
     float3 sp = in.shadowPos + frame.sunDir * length(in.world - in.shadowPos) * 0.6;
     float shadow = shadowAt(sp, N, frame.sunDir, length(frame.cameraPos - in.world), frame, shadowMap);
     // Its own leaves' shade on it, which the shadow map can't give a card: the side away from the sun, and deep in.

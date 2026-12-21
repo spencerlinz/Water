@@ -146,7 +146,8 @@ final class Grove {
     }
 
     /// The props that are trees with a model here (`trees.json`, "props").
-    static let names: Set<String> = Set((VegetationLoader.manifest("trees.json")?["props"] as? [String: Any] ?? [:]).keys)
+    /// None with SLIPSTREAM_VEG_OFF=grove: the simple models are drawn then, to compare with.
+    static let names: Set<String> = Vegetation.off.contains("grove") ? [] : Set((VegetationLoader.manifest("trees.json")?["props"] as? [String: Any] ?? [:]).keys)
 
     private struct Stand {
         var instance: Vegetation.VegInstanceGPU

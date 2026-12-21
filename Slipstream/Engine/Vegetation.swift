@@ -100,8 +100,8 @@ final class Vegetation {
     private var frame = VegFrameGPU()
     private var grassOn = false
     private var grassCellsPerSide = 0
-    /// For measuring what each part costs: SLIPSTREAM_VEG_OFF=grass,impostors,meshes,shadows leaves those out.
-    private static let off: Set<String> = Set((ProcessInfo.processInfo.environment["SLIPSTREAM_VEG_OFF"] ?? "").split(separator: ",").map(String.init))
+    /// For measuring what each part costs: SLIPSTREAM_VEG_OFF=grass,impostors,meshes,shadows leaves those out (grove: the team maps' trees).
+    static let off: Set<String> = Set((ProcessInfo.processInfo.environment["SLIPSTREAM_VEG_OFF"] ?? "").split(separator: ",").map(String.init))
 
     struct VegFrameGPU {
         var eyeTime = float4.zero

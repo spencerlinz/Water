@@ -20,7 +20,18 @@ static bool leafClear(texture2d<float> tex, float2 uv, float a, float cut, float
     float2 cell = floor(uv * float(tex.get_width()) * exp2(-round(max(lod - 0.4, 0.0))));
     float h = treeHash(cell + float2(17.0, 5.0));
     if (h < gone) return true;
-    return a < mix(cut, 0.12 + 0.80 * treeHash(cell + float2(3.0, 41.0)), k);
+    return a < mix(cut, 0.12 + 0.88 * treeHash(cell + float2(3.0, 41.0)), k);
+}
+
+// The same patches each turned a way of their own (xyz) and a shade lighter or darker (w): what the leaves in a pixel do, which
+// the smaller sizes of the normal and colour maps have lost.
+static float4 leafGrain(texture2d<float> tex, float2 uv) {
+    float lod = max(tex.calculate_unclamped_lod(linearRepeat, uv), 0.0);
+    float k = saturate((lod - 0.3) * 0.5);
+    if (k <= 0.0) return float4(0.0);
+    float2 cell = floor(uv * float(tex.get_width()) * exp2(-round(max(lod - 0.4, 0.0))));
+    float a = treeHash(cell + float2(3.0, 41.0)), b = treeHash(cell + float2(29.0, 7.0)), c = treeHash(cell + float2(11.0, 67.0));
+    return float4(a - 0.5, b - 0.5, c - 0.5, b - 0.5) * k;
 }
 
 // No two trees, nor two boughs of one, are quite the same green: `foot` is where the tree stands.

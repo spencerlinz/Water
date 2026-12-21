@@ -351,6 +351,11 @@ struct Placer {
                      walk: walk ?? (leaves ? .foliage : nil))
     }
 
+    /// Marks the boxes made since there were `count` as one tree, its trunk first: drawn as a real one (`CityBox.tree`).
+    func tree(_ kind: UInt8, since count: Int) {
+        for i in count..<b.city.boxes.count { b.city.boxes[i].tree = i == count ? kind : CityBox.treeCrown }
+    }
+
     /// Shapes with a direction turn with the piece. In local terms `.wedgePZ` is high at the front (+v) and slopes down
     /// toward the back, `.wedgeNZ` the reverse, `.wedgePX` high on the right (+u); `.gableX` has its ridge along u.
     /// Note: any shape collides as its whole box, so a solid wedge is a block to bump into, not a ramp.

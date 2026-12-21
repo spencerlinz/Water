@@ -1,28 +1,36 @@
 #!/usr/bin/env python3
-"""Generates Austin's trees and the textures they and the grass are drawn with: live oak, cedar elm, pecan, Ashe
-juniper, crepe myrtle and bald cypress, three variants each, every one at two levels of detail (the far level, an
-impostor, is baked by the game from the near one at launch: `Engine/VegetationBake.swift`).
+"""Generates the game's trees and the textures they and the grass are drawn with: Austin's (live oak, cedar elm, pecan, Ashe
+juniper, crepe myrtle, three of each; bald cypress and fan palm), the team maps' (spruce, pine, birch, oak, olive, Italian
+cypress, in place of the simple models of the same names in Assets/models) and the small ones decorators stand in pavements
+and pots. Every one at two levels of detail (the far level, an impostor, is drawn by the game from the near one at launch:
+`TreeImpostors` in Engine/Grove.swift).
 
 How a tree is made:
 - Its skeleton is grown by space colonisation: thousands of points fill the species' crown (a low, wide dome for a
-  live oak, a tall oval for a pecan, a cone for a cypress...), and branches grow from the trunk toward them, a short
-  step at a time, until every point is reached. Limbs come out gnarled where the points pull them about, as real
-  ones are, and the crown fills the shape it was given.
+  live oak, a tall oval for a pecan...), and branches grow from the trunk toward them, a short step at a time, until every
+  point is reached. Limbs come out gnarled where the points pull them about, as real ones are, and the crown fills the
+  shape it was given. A spruce, an Italian cypress and a palm are built by rule instead.
 - Branch thickness follows the pipe model (the area of a limb is the sum of its branches'), tubes are wrapped in
   scanned bark from ambientCG.
-- Leaves are alpha-cut cards: each a spray of real scanned leaves (ambientCG LeafSet009) laid along a twig, folded a
-  little down its middle. Juniper's scale-leaf sprays and cypress's feathery ones are drawn here, there being no
-  scans of them. Card normals are bent out from the crown's middle, so a crown is lit as one mass and not as a
-  heap of flat cards; each card's sky light is how many others hang over it.
+- Leaves are alpha-cut cards, each a spray modelled and rendered by `render_tree_sprays.py`: scanned leaves (ambientCG
+  LeafSet009, 010, 030) set on forking twigs, or needles, scales and fans modelled one by one. Card normals are bent out from
+  the crown's middle, so a crown is lit as one mass and not as a heap of flat cards; each card's sky light is how many
+  others hang over it and how deep in the crown it is.
 - Wind weights go into each vertex (`veglib.py`): branches sway more the further out they are; leaf cards flutter.
 - The far version keeps the limbs, drops the twigs, and keeps a third of the leaf cards, each made larger.
 
-Also writes the grass and weed cards (ambientCG Foliage001/003/006/007/008 and Poly Haven's dandelion), and
-Assets/vegetation/trees.json, which lists what was built for each species. `build_veg_scans.py` adds the shrubs,
-weeds, rocks and any Sketchfab trees to scans.json.
+What is bumped into and shot is not made here: a city tree's trunk is Assets/vegetation/collision/ (`freeze_trunks.py`), a
+team map's its old model. New trunks stand on the same lines, so keep the seeds, `trunks`, `trunk_r` and `flare`.
 
-Usage: python3 -I Tools/build_austin_trees.py <project root> [species ...]
-Needs numpy and Pillow; reads the ambientCG zips in Tools/raw (or the main checkout's). Original work, CC0.
+Also writes the grass and weed cards when asked for "grass" (ambientCG Foliage001/003/006/007/008 and Poly Haven's
+dandelion), and Assets/vegetation/trees.json, which lists what was built. `build_veg_scans.py` adds the shrubs, weeds and
+rocks to scans.json.
+
+Usage, in turn (the middle one in Blender; <work> is any empty folder):
+  python3 -I Tools/build_austin_trees.py <project root> --cuts <work>
+  blender -b -P Tools/render_tree_sprays.py -- <work> [spray ...]
+  python3 -I Tools/build_austin_trees.py <project root> --work <work> [species, prop or spray ...]
+Needs numpy and Pillow; reads the ambientCG zips in Tools/raw (or the main checkout's, SLIPSTREAM_RAW). Original work, CC0.
 """
 import json
 import math
@@ -309,144 +317,49 @@ def twig_spray(leaves, rng, n_leaves, leaf_len, stretch, target, keep, twig_colo
     return cv
 
 
-def pinnate_spray(leaves, rng, target, keep, twig_color):
-    """Pecan: compound leaves, nine to thirteen lance-shaped leaflets in pairs along a stalk, two or three per card."""
-    cv = Canvas()
-    s = CELL
-    for c in range(3):
-        base = np.array([s * 0.5 + rng.uniform(-30, 30), s * 0.98])
-        ang = rng.uniform(-38, 38) + (c - 1) * 32
-        L = rng.uniform(330, 440)
-        t = math.radians(ang)
-        tip = base + np.array([-math.sin(t), -math.cos(t)]) * L
-        pts = curve(base, tip, rng.uniform(-0.12, 0.12), n=16, rng=rng)
-        cv.stroke(pts, np.linspace(3.2, 1.2, len(pts) - 1), twig_color)
-        pairs = rng.integers(4, 7)
-        for k in range(pairs):
-            f = 0.22 + 0.72 * k / max(1, pairs - 1)
-            i = min(len(pts) - 2, int(f * (len(pts) - 1)))
-            p = pts[i]
-            d = pts[i + 1] - pts[i]
-            a0 = math.degrees(math.atan2(-d[1], d[0])) - 90
-            ll = rng.uniform(85, 120) * (1.0 - 0.25 * abs(f - 0.6))
-            for side in (-1, 1):
-                aa = a0 + side * rng.uniform(55, 75)
-                lf = leaves[rng.integers(len(leaves))]
-                place_leaf(cv, leaf_variant(lf, ll, 3.0, aa, target, keep, rng.uniform(0.85, 1.12), flip=side > 0), p, aa, ll)
-        lf = leaves[rng.integers(len(leaves))]
-        place_leaf(cv, leaf_variant(lf, 100, 3.0, a0, target, keep, 1.0), pts[-1], a0, 100)
-    return cv
+def build_atlas(name, sprays, alpha_cut=0.5):
+    """Four sprays into a 2 x 2 atlas: colour with alpha, and normals."""
+    S = CELL * 2
+    rgb = np.zeros((S, S, 3), np.float32)
+    a = np.zeros((S, S), np.float32)
+    n = np.zeros((S, S, 3), np.float32)
+    for i, cv in enumerate(sprays[:4]):
+        y, x = (i // 2) * CELL, (i % 2) * CELL
+        rgb[y:y + CELL, x:x + CELL] = cv.rgb
+        a[y:y + CELL, x:x + CELL] = cv.a
+        n[y:y + CELL, x:x + CELL] = cv.n
+    a = np.clip((a - 0.5) * 1.6 + 0.5, 0, 1)
+    vl.save_rgba(os.path.join(TEX, f"leaf_{name}_diff.png"), rgb, a)
+    nn = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+    nn[a < 0.05] = (0, 0, 1)
+    vl.to_img(vl.to_f(Image.fromarray((np.clip(nn * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)).resize((S // 2, S // 2), Image.BILINEAR))).save(
+        os.path.join(TEX, f"leaf_{name}_nor.png"))
+    return f"../textures/leaf_{name}_diff.png", f"../textures/leaf_{name}_nor.png"
 
 
-def scale_spray(rng, color, dark, berries=False):
-    """Ashe juniper: no leaves as such, but branchlets covered in tiny scales, forking every few centimetres into a
-    dense, ragged, blue-green spray."""
-    cv = Canvas()
-    s = CELL
-    img = Image.new("RGBA", (s * 2, s * 2), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    col = tuple(int(c * 255) for c in color)
-    dk = tuple(int(c * 255) for c in dark)
-
-    def branch(p, ang, length, width, depth):
-        steps = max(2, int(length / 9))
-        for i in range(steps):
-            ang += rng.normal(0, 0.12)
-            q = (p[0] + math.cos(ang) * length / steps, p[1] - math.sin(ang) * length / steps)
-            shade = col if rng.random() > 0.35 else dk
-            d.line([p, q], fill=shade + (255,), width=max(2, int(width)))
-            # Scales: little bumps either side.
-            for _ in range(2):
-                o = rng.normal(0, width * 0.45, 2)
-                r = width * rng.uniform(0.35, 0.6)
-                c2 = tuple(int(v * rng.uniform(0.75, 1.15)) for v in (col if rng.random() > 0.3 else dk))
-                d.ellipse([q[0] + o[0] - r, q[1] + o[1] - r, q[0] + o[0] + r, q[1] + o[1] + r], fill=tuple(min(255, v) for v in c2) + (255,))
-            if depth > 0 and rng.random() < 0.34:
-                side = rng.choice([-1, 1])
-                branch(q, ang + side * rng.uniform(0.45, 0.85), length * rng.uniform(0.35, 0.6), width * 0.8, depth - 1)
-            p = q
-        if berries and depth == 0 and rng.random() < 0.25:
-            r = rng.uniform(5, 8)
-            d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=(70, 88, 120, 255))
-
-    stem_col = (92, 70, 52, 255)
-    d.line([(s, 2 * s - 4), (s, s * 1.4)], fill=stem_col, width=7)
-    for k in range(3):
-        a0 = math.pi / 2 + (k - 1) * 0.55 + rng.uniform(-0.2, 0.2)
-        branch((s + rng.uniform(-14, 14), 2 * s - rng.uniform(60, 240)), a0, rng.uniform(380, 560), rng.uniform(8, 11), 3)
-    small = img.resize((s, s), Image.LANCZOS)
-    arr = vl.to_f(small)
-    cv.rgb, cv.a = arr[..., :3], arr[..., 3]
-    # Ragged clumps with sky between them, never the card's square outline.
-    yy, xx = np.mgrid[0:s, 0:s] / s
-    blob = np.zeros((s, s))
-    for _ in range(46):
-        a, rr = rng.uniform(0, 2 * math.pi), rng.uniform(0, 1) ** 0.6
-        cx, cy, r = 0.5 + math.cos(a) * rr * 0.36, 0.42 + math.sin(a) * rr * 0.34, rng.uniform(0.04, 0.085)
-        blob = np.maximum(blob, 1 - np.hypot(xx - cx, (yy - cy) * 1.1) / r)
-    noise = vl.blur(rng.random((s, s)), 2)
-    keep_mask = np.clip((blob + (noise - 0.5) * 1.6) * 5, 0, 1)
-    keep_mask = np.maximum(keep_mask, (yy > 0.7) * (np.abs(xx - 0.5) < 0.02))
-    cv.a = cv.a * keep_mask
-    m = vl.blur(cv.a, 1.5)
-    gx, gy = np.gradient(m, axis=1), np.gradient(m, axis=0)
-    nn = np.stack([-gx * 4, gy * 4, np.ones_like(m)], -1)
-    cv.n = nn / np.linalg.norm(nn, axis=-1, keepdims=True)
-    return cv
-
-
-def feather_spray(rng, color):
-    """Bald cypress: flat feathery branchlets, two ranks of short soft needles along each, held out from a twig."""
-    cv = Canvas()
-    s = CELL
-    img = Image.new("RGBA", (s * 2, s * 2), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    stem = (110, 92, 64, 255)
-    base = (s, 2 * s - 4)
-    main_tip = (s + rng.uniform(-60, 60), 60)
-    d.line([base, main_tip], fill=stem, width=6)
-    for k in range(rng.integers(9, 13)):
-        t = 0.12 + 0.85 * k / 12
-        p = (base[0] + (main_tip[0] - base[0]) * t, base[1] + (main_tip[1] - base[1]) * t)
-        side = -1 if k % 2 else 1
-        ang = math.radians(90 + side * rng.uniform(40, 62))
-        L = rng.uniform(260, 420) * (1.1 - 0.5 * t)
-        q = (p[0] + math.cos(ang) * L, p[1] - math.sin(ang) * L)
-        d.line([p, q], fill=stem, width=5)
-        n = int(L / 11)
-        for i in range(1, n):
-            f = i / n
-            c = (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
-            nl = 34 * (1 - 0.55 * abs(f - 0.45))
-            for sd in (-1, 1):
-                a2 = ang + sd * math.radians(rng.uniform(65, 85))
-                e = (c[0] + math.cos(a2) * nl, c[1] - math.sin(a2) * nl)
-                g = tuple(int(min(255, v * 255 * rng.uniform(0.82, 1.12))) for v in color)
-                d.line([c, e], fill=g + (255,), width=7)
-    small = img.resize((s, s), Image.LANCZOS)
-    arr = vl.to_f(small)
-    cv.rgb, cv.a = arr[..., :3], arr[..., 3]
-    return cv
-
-
-def myrtle_flowers(cv, rng, shoots):
-    """Crepe myrtle's summer panicles: crinkled flowers in a cone at the shoot tips, watermelon pink."""
-    for pts, wgt in shoots:
-        tip = pts[-1]
-        for i in range(70):
-            u = rng.random()
-            p = tip + np.array([rng.normal(0, 26 * (1 - u * 0.6)), u * 120 - 30])
-            r = rng.uniform(5, 10)
-            m = np.zeros((int(2 * r + 4), int(2 * r + 4)), np.float32)
-            yy, xx = np.mgrid[0:m.shape[0], 0:m.shape[1]]
-            ang = np.arctan2(yy - m.shape[0] / 2, xx - m.shape[1] / 2)
-            rr = np.hypot(yy - m.shape[0] / 2, xx - m.shape[1] / 2)
-            m = (rr < r * (0.75 + 0.25 * np.cos(ang * 6 + rng.uniform(0, 6)))).astype(np.float32)
-            col = np.array([0.86, 0.30, 0.52]) * rng.uniform(0.8, 1.1)
-            rgb = np.ones(m.shape + (3,)) * col * (0.8 + 0.2 * rng.random(m.shape + (1,)))
-            n = np.zeros(m.shape + (3,))
-            n[..., 2] = 1
-            cv.paste(rgb, m, n, p[0], p[1], shadow=0.12)
+def rendered_atlas(work, name):
+    """The four sprays `render_tree_sprays.py` rendered, as the atlas the game reads: 1024 square colour with its cut-out, on
+    256 colours (a leaf has few), and 512 square normals. Returns the two uris."""
+    c = vl.to_f(Image.open(os.path.join(work, f"{name}_colour.png")).convert("RGBA"))
+    n = vl.to_f(Image.open(os.path.join(work, f"{name}_normal.png")).convert("RGBA"))
+    rgb, a = c[..., :3], c[..., 3]
+    # Colour spread out under the clear part, so that no smaller copy of the picture darkens at the leaves' edges.
+    rgb = vl.dilate_rgb(rgb, a, passes=5)
+    im = vl.to_img(np.concatenate([rgb, a[..., None]], -1), "RGBA").quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    im.save(os.path.join(TEX, f"leaf_{name}_diff.png"), optimize=True)
+    m = n[..., :3] * 2 - 1
+    m[a < 0.3] = (0, 0, 1)
+    m[..., 2] = np.abs(m[..., 2]) + 0.15   # a card is seen from both sides: its leaves always look out of it
+    m = vl.normalize(m)
+    vl.to_img(m * 0.5 + 0.5).resize((512, 512), Image.LANCZOS).save(os.path.join(TEX, f"leaf_{name}_nor.jpg"), quality=88)
+    # Where each spray's leaves are in its square: cards are cut to that, so nothing is drawn of the empty margin.
+    boxes = []
+    for k in range(4):
+        y, x = (k // 2) * 512, (k % 2) * 512
+        q = a[y:y + 512, x:x + 512] > 0.3
+        xs, ys = np.nonzero(q.any(0))[0], np.nonzero(q.any(1))[0]
+        boxes.append((xs[0] / 512, (xs[-1] + 1) / 512, 1 - ys[0] / 512))   # left, right, top (up from the foot)
+    return f"../textures/leaf_{name}_diff.png", f"../textures/leaf_{name}_nor.jpg", boxes
 
 
 def build_atlas(name, sprays, alpha_cut=0.5):
@@ -467,6 +380,41 @@ def build_atlas(name, sprays, alpha_cut=0.5):
     vl.to_img(vl.to_f(Image.fromarray((np.clip(nn * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)).resize((S // 2, S // 2), Image.BILINEAR))).save(
         os.path.join(TEX, f"leaf_{name}_nor.png"))
     return f"../textures/leaf_{name}_diff.png", f"../textures/leaf_{name}_nor.png"
+
+
+def write_cuts(work):
+    """The scanned leaves cut out and stood tip up in one picture for `render_tree_sprays.py`: their light and dark about a
+    middle grey (the spray gives them their colour), with where each one is."""
+    os.makedirs(work, exist_ok=True)
+    G, n = 256, 8
+    rgb = np.zeros((G * n, G * n, 3), np.float32)
+    al = np.zeros((G * n, G * n), np.float32)
+    places, i = {}, 0
+    for asset, hue in (("LeafSet009", 0.45), ("LeafSet010", 0.45), ("LeafSet030", 0.0)):
+        places[asset] = []
+        for lf in extract_leaves(asset):
+            h, w = lf.a.shape
+            k = (G - 12) / max(h, w)
+            hh, ww = max(2, int(h * k)), max(2, int(w * k))
+            c = vl.to_f(vl.to_img(lf.rgb).resize((ww, hh), Image.LANCZOS))
+            a = vl.to_f(vl.to_img(lf.a).resize((ww, hh), Image.LANCZOS))
+            c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+            m = a > 0.6
+            lum = c @ np.array([0.3, 0.59, 0.11])
+            grey = (lum / max(np.median(lum[m]), 1e-3))[..., None]
+            own = c / np.maximum(c[m].mean(0), 1e-3)
+            d = np.clip((grey * (1 - hue) + own * hue) ** 0.8 * 0.5, 0, 1)
+            y, x = (i // n) * G + (G - hh) // 2, (i % n) * G + (G - ww) // 2
+            rgb[y:y + hh, x:x + ww] = d
+            al[y:y + hh, x:x + ww] = a
+            S = G * n
+            places[asset].append([x / S, 1 - (y + hh) / S, (x + ww) / S, 1 - y / S])
+            i += 1
+    rgb = vl.dilate_rgb(rgb, al)
+    out = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.maximum(rgb, 1e-6) ** (1 / 2.4) - 0.055)
+    vl.to_img(np.concatenate([out, al[..., None]], -1), "RGBA").save(os.path.join(work, "cuts.png"))
+    json.dump(places, open(os.path.join(work, "cuts.json"), "w"))
+    print("cut leaves:", {k: len(v) for k, v in places.items()})
 
 
 def build_bark(name, asset, tint, contrast=1.0, size=1024):
@@ -534,8 +482,17 @@ def grow(sp, rng):
         return len(pos) - 1
 
     roots = []
+    sp.line_nodes = 0
+    if sp.line is not None:
+        # A trunk whose line is given: stepped along it.
+        L = np.asarray(sp.line, float)
+        seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L[:, :3], axis=0), axis=1))]
+        for i, d in enumerate(np.linspace(0, seg[-1], max(3, int(seg[-1] / sp.D) + 1))):
+            add([np.interp(d, seg, L[:, k]) for k in range(3)], i - 1)
+        roots.append(0)
+        sp.line_nodes = len(pos)
     # Trunks: straight-ish chains up to where the crown starts.
-    for (bx, bz, lx, lz, top) in sp.trunks(rng):
+    for (bx, bz, lx, lz, top) in sp.trunks(rng) if sp.line is None else []:
         prev = add((bx, 0.0, bz), -1)
         roots.append(prev)
         steps = max(2, int(top / sp.D))
@@ -714,128 +671,440 @@ def occlusion(points, occluders, cone=0.75, scale=22.0, floor=0.18):
     return floor + (1 - floor) * np.exp(-out / scale)
 
 
-def build_tree(sp, variant, seed, leaf_mat, bark_mat):
+class Cards:
+    """Leaf cards gathered up: each a square of the atlas stood on its foot, bent along its length and folded down its
+    middle, cut to where its spray is."""
+
+    def __init__(self, boxes):
+        self.boxes = boxes
+        self.P, self.N, self.U, self.AO, self.W, self.I = [], [], [], [], [], []
+
+    def add(self, foot, up, face, size, cell, ao, sway, phase, crown, ball=0.65, rows=1, bend=0.0, fold=0.2, wide=1.0, dark=0.72):
+        """`face`: which way the card looks. `crown`: the way out of the crown from here, which its light follows by
+        `ball`. `ao`: sky light at the card's tip; `dark` of that at its foot. `bend`: how far the tip falls (or rises)."""
+        up = vl.normalize(up)
+        side = np.cross(up, face)
+        if np.linalg.norm(side) < 1e-3:
+            side = vl.frame_from(up)[0]
+        side = vl.normalize(side)
+        look = np.cross(side, up)
+        left, right, top = self.boxes[cell]
+        u0, v0 = (cell % 2) * 0.5, (cell // 2) * 0.5
+        xs = (left, 0.5, right)
+        k0 = len(self.P)
+        for i in range(rows + 1):
+            t = i / rows
+            h = top * t
+            mid = foot + up * (h * size) + np.array([0, bend * size * t * t, 0])
+            for j, x in enumerate(xs):
+                off = (x - 0.5) * size * wide
+                q = mid + side * off - look * (abs(off) * fold)
+                # The light on a card turns a little from one edge to the other and from foot to tip, as round a bough.
+                own = vl.normalize(look + side * (x - 0.5) * 1.3 + up * (t - 0.3) * 0.6)
+                n = vl.normalize(own * (1 - ball) + crown * ball)
+                self.P.append(q)
+                self.N.append(n)
+                self.U.append((u0 + x * 0.5, v0 + 0.5 - h * 0.5))
+                self.AO.append(min(1.0, ao * (dark + (1 - dark) * t)))
+                self.W.append((sway, t * (0.6 + 0.4 * abs(x - 0.5) * 2), phase))
+        for i in range(rows):
+            for j in range(2):
+                a = k0 + i * 3 + j
+                self.I += [a, a + 3, a + 1, a + 1, a + 3, a + 4]
+
+    def into(self, mb):
+        if self.P:
+            mb.add("leaf", self.P, self.N, self.U, self.AO, self.W, self.I)
+
+
+def finish(name, lods, leaf_mat, bark_mat, rough, translucency, t0, sheen=0.0, collision=None):
+    mats = {
+        "bark": {"kind": "bark", "color": bark_mat[0], "normal": bark_mat[1], "roughness": 0.9},
+        "leaf": {"kind": "leaf", "color": leaf_mat[0], "normal": leaf_mat[1], "roughness": rough,
+                 "translucency": translucency, "sheen": sheen, "alphaCutoff": 0.42},
+    }
+    for lod, mb in enumerate(lods):
+        vl.write_gltf(os.path.join(TREES, f"{name}_lod{lod}.gltf"), mb, mats)
+    P0 = np.concatenate([p for part in lods[0].parts.values() for p in part["P"]])
+    lo, hi = P0.min(0), P0.max(0)
+    tri = [{m: sum(len(i) for i in p["I"]) // 3 for m, p in mb.parts.items()} for mb in lods]
+    print(f"  {name}: near {tri[0]}, far {tri[1]}, {hi[1]:.1f} m tall, {max(-lo[0], hi[0], -lo[2], hi[2]):.1f} m round, {time.time() - t0:.1f}s")
+    out = {"name": name, "lod0": f"trees/{name}_lod0.gltf", "lod1": f"trees/{name}_lod1.gltf",
+           "height": float(hi[1]), "radius": float(max(-lo[0], hi[0], -lo[2], hi[2]))}
+    if collision:
+        out["collision"] = f"collision/{collision}.gltf"
+    return out
+
+
+def build_tree(sp, name, seed, leaf_mat, bark_mat, collision=None):
     rng = np.random.default_rng(seed)
     sp = Species(**{**sp.__dict__, "phase": rng.uniform(0, 6.28)})
     t0 = time.time()
     pos, par, roots = grow(sp, rng)
     r, kids = radii(pos, par, sp)
+    if sp.line is not None:
+        # A trunk whose place and thickness are given: held to them, whatever hangs from it.
+        L = np.asarray(sp.line, float)
+        for i in range(sp.line_nodes):
+            r[i] = np.interp(pos[i][1], L[:, 1], L[:, 3])
+        for i in range(sp.line_nodes, len(pos)):
+            r[i] = min(r[i], r[par[i]] * 0.92)
     depth = depth_from_root(par)
     reach = depth / max(depth.max(), 1)
     sway = np.clip(reach ** 1.6, 0, 1)
     crown_c = np.array([0.0, sp.cy if sp.crown != "cone" else sp.base + (sp.H - sp.base) * 0.4, 0.0])
     # Leaf cards: at twig ends and along the thinnest wood.
     tips = [i for i in range(len(pos)) if not kids[i]]
+    tipset = set(tips)
     thin = [i for i in range(len(pos)) if kids[i] and r[i] < sp.leaf_r and rng.random() < sp.inner_leaves]
-    spots = tips + thin
     cards = []
-    for i in spots:
-        for _ in range(sp.cards_per_tip if i in tips else 1):
+    for i in tips + thin:
+        for _ in range(sp.cards_per_tip if i in tipset else 1):
             p = pos[i]
             d = p - pos[par[i]] if par[i] >= 0 else np.array([0, 1.0, 0])
             d = vl.normalize(d)
             out = vl.normalize((p - crown_c) * np.array([1, 0.6, 1]))
-            up = vl.normalize(d * 0.55 + out * 0.45 + np.array([0, sp.card_lift, 0]) + rng.normal(0, 0.35, 3))
-            size = sp.card * rng.uniform(0.8, 1.2)
-            off = rng.normal(0, sp.D * 0.4, 3)
-            cards.append((p + off, up, size, i))
-    centers = np.array([c[0] for c in cards])
-    leaf_ao = occlusion(centers, centers, scale=sp.ao_scale)
+            up = vl.normalize(d * 0.55 + out * 0.45 + np.array([0, sp.card_lift, 0]) + rng.normal(0, 0.38, 3))
+            size = sp.card * rng.uniform(0.78, 1.22)
+            cards.append((p + rng.normal(0, sp.D * 0.35, 3) - up * size * 0.1, up, size, i))
+    centers = np.array([c[0] + c[1] * c[2] * 0.5 for c in cards])
+    leaf_ao = occlusion(centers, centers, scale=sp.ao_scale * len(centers) / 1100)
     # The outside of the crown sees more sky than its middle.
-    rel = (centers - crown_c) / np.array([sp.R, max(sp.H * 0.5, 1), sp.R])
-    outward = np.clip(np.linalg.norm(rel, axis=1), 0, 1.2)
-    leaf_ao = np.clip(leaf_ao * (0.55 + 0.45 * outward), 0.12, 1.0)
-    bark_ao_at = occlusion(pos, centers, scale=sp.ao_scale * 1.2, floor=0.22)
+    rel = (centers - crown_c) / np.array([sp.R, max((sp.H - sp.base) * 0.5, 0.3), sp.R])
+    outward = np.clip(np.linalg.norm(rel, axis=1), 0, 1.15)
+    leaf_ao = np.clip(leaf_ao * (0.35 + 0.65 * outward ** 1.5), 0.16, 1.0)
+    bark_ao_at = occlusion(pos, centers, scale=sp.ao_scale * 1.2 * len(centers) / 1100, floor=0.25)
 
-    lods = {}
+    lods = []
+    ch_all = chains(pos, par, kids, r)
+    phases = {}
+    for ch in ch_all:
+        ph = phases.get(ch[0], None)
+        ph = rng.random() if ph is None else (ph + rng.uniform(-0.08, 0.08)) % 1
+        for k in ch:
+            phases[k] = ph
     for lod in (0, 1):
         mb = vl.MeshBuilder()
-        phase_of = {}
-        for ch in chains(pos, par, kids, r):
-            if r[ch[0]] < (sp.min_wood if lod == 0 else sp.min_wood_far):
+        for ch in ch_all:
+            root = par[ch[0]] < 0
+            lead = r[ch[0]] if root else r[ch[1]]
+            if lead < (sp.min_wood if lod == 0 else sp.min_wood_far):
                 continue
-            thin_wood = r[ch[0]] < 0.08
-            idx = ch if (lod == 0 and not thin_wood) else ch[::2] + ([ch[-1]] if len(ch) % 2 == 0 else [])
+            idx = ch if (lod == 0 and lead > 0.07) else ch[::2] + ([ch[-1]] if len(ch) % 2 == 0 else [])
             pts = smooth(pos[idx], 2 if len(idx) > 3 else 0)
-            rr = r[idx]
+            rr = r[idx].copy()
+            if not root:
+                # A limb leaves its parent at its own thickness, a little swollen at the crotch: not at the parent's, which
+                # stood out of the trunk as a sawn-off stub.
+                rr[0] = min(r[ch[0]] * 0.9, lead * 1.35)
             r0 = rr[0]
-            sides = 9 if r0 > 0.18 else 6 if r0 > 0.07 else 4 if r0 > 0.03 else 3
+            sides = 12 if r0 > 0.25 else 9 if r0 > 0.13 else 6 if r0 > 0.06 else 4 if r0 > 0.03 else 3
             if lod == 1:
                 sides = max(3, sides // 2 + 1)
-            ph = phase_of.get(par[ch[0]] if ch[0] >= 0 else -1, rng.random())
-            ph = (ph + rng.uniform(-0.08, 0.08)) % 1
-            for k in ch:
-                phase_of[k] = ph
             flare = None
-            if par[ch[0]] < 0 and sp.flare > 0:
+            if root and sp.flare > 0:
                 fl = sp.flare
                 flare = lambda y, ang, fl=fl: 1 + fl * math.exp(-max(y, 0) / 0.8) * (0.7 + 0.3 * math.cos(ang * 5))
-            tube(mb, "bark", pts, rr, sides, bark_ao_at[idx], sway[idx], ph, flare=flare)
-        keep = np.ones(len(cards), bool)
-        grow_by = 1.0
+            tube(mb, "bark", pts, rr, sides, bark_ao_at[idx], sway[idx], phases[ch[0]], flare=flare, bark_tile=sp.bark_tile)
+        keep, grow_by = np.ones(len(cards), bool), 1.0
         if lod == 1:
-            # Fewer, bigger cards: a third of them, half again as big each way.
+            # Fewer, bigger cards.
             keep = rng.random(len(cards)) < sp.far_keep
-            grow_by = 1.0 / math.sqrt(sp.far_keep) * 0.92
-        P, N, U, AO, W, I = [], [], [], [], [], []
+            grow_by = 1.0 / math.sqrt(sp.far_keep) * 0.9
+        cs = Cards(leaf_mat[2])
         for ci, (c, up, size, node) in enumerate(cards):
             if not keep[ci]:
                 continue
             s = size * grow_by
-            out = vl.normalize((c - crown_c) * np.array([1, 0.5, 1]) + np.array([0, 0.25, 0]))
+            out = vl.normalize((c - crown_c) * np.array([1, 0.5, 1]) + np.array([0, 0.25, 0]) * sp.R)
             # Face the card outward and a little up, turned at random about its own length.
             side = np.cross(up, out)
-            if np.linalg.norm(side) < 1e-3:
-                side = vl.frame_from(up)[0]
-            side = vl.normalize(side)
-            tw = rng.uniform(-0.9, 0.9)
-            side = vl.normalize(side * math.cos(tw) + np.cross(up, side) * math.sin(tw))
-            normal = vl.normalize(np.cross(side, up))
-            if np.dot(normal, out) < 0:
-                normal = -normal
-            fold = 0.22
-            cell = rng.integers(4)
-            u0, v0 = (cell % 2) * 0.5, (cell // 2) * 0.5
-            w, h = s * sp.card_aspect, s
-            base = c - up * h * 0.12
-            # Six corners: left edge, the fold down the middle, right edge; bottom and top.
-            mid_lift = normal * w * 0.5 * math.sin(fold)
-            corners = [
-                (base - side * w * 0.5, (u0 + 0.0, v0 + 0.5), 0.0),
-                (base + mid_lift, (u0 + 0.25, v0 + 0.5), 0.0),
-                (base + side * w * 0.5, (u0 + 0.5, v0 + 0.5), 0.0),
-                (base - side * w * 0.5 + up * h, (u0 + 0.0, v0 + 0.0), 1.0),
-                (base + mid_lift + up * h, (u0 + 0.25, v0 + 0.0), 1.0),
-                (base + side * w * 0.5 + up * h, (u0 + 0.5, v0 + 0.0), 1.0),
-            ]
-            k0 = len(P)
-            sph = vl.normalize(c - crown_c + np.array([0, sp.R * 0.15, 0]))
-            nrm = vl.normalize(normal * sp.card_normal + sph * (1 - sp.card_normal))
-            ph = phase_of.get(node, 0.0)
-            for (q, uv, flutter) in corners:
-                P.append(q)
-                N.append(nrm)
-                U.append(uv)
-                AO.append(leaf_ao[ci])
-                W.append((sway[node], flutter, ph))
-            for a_, b_, c_ in ((0, 3, 1), (1, 3, 4), (1, 4, 2), (2, 4, 5)):
-                I += [k0 + a_, k0 + b_, k0 + c_]
-        mb.add("leaf", P, N, U, AO, W, I)
-        lods[lod] = mb
-    mats = {
-        "bark": {"kind": "bark", "color": bark_mat[0], "normal": bark_mat[1], "roughness": 0.9},
-        "leaf": {"kind": "leaf", "color": leaf_mat[0], "normal": leaf_mat[1], "roughness": sp.leaf_rough,
-                 "translucency": sp.translucency, "alphaCutoff": 0.45},
-    }
-    name = f"{sp.name}_{variant}"
-    for lod, mb in lods.items():
-        vl.write_gltf(os.path.join(TREES, f"{name}_lod{lod}.gltf"), mb, mats)
-    P0 = np.concatenate(lods[0].parts["leaf"]["P"] + lods[0].parts["bark"]["P"])
-    lo, hi = P0.min(0), P0.max(0)
-    print(f"  {name}: {len(pos)} nodes, {len(cards)} cards, {lods[0].triangles()} / {lods[1].triangles()} triangles, "
-          f"{hi[1]:.1f} m tall, {max(-lo[0], hi[0], -lo[2], hi[2]):.1f} m round, {time.time() - t0:.1f}s")
-    return {"name": name, "lod0": f"trees/{name}_lod0.gltf", "lod1": f"trees/{name}_lod1.gltf",
-            "height": float(hi[1]), "radius": float(max(-lo[0], hi[0], -lo[2], hi[2]))}
+            side = vl.normalize(side) if np.linalg.norm(side) > 1e-3 else vl.frame_from(up)[0]
+            tw = rng.uniform(-1.0, 1.0)
+            face = np.cross(vl.normalize(side * math.cos(tw) + np.cross(up, side) * math.sin(tw)), up)
+            if np.dot(face, out) < 0:
+                face = -face
+            sph = vl.normalize((centers[ci] - crown_c) / np.array([sp.R, sp.ry, sp.R]) + np.array([0, 0.2, 0]))
+            cs.add(c, up, face, s, int(rng.integers(4)), leaf_ao[ci], sway[node], phases.get(node, 0.0), sph,
+                   ball=1 - sp.card_normal, fold=0.22, wide=sp.card_aspect, bend=sp.card_bend * rng.uniform(0.5, 1.3))
+        cs.into(mb)
+        lods.append(mb)
+    return finish(name, lods, leaf_mat, bark_mat, sp.leaf_rough, sp.translucency, t0, sp.sheen, collision)
+
+
+def old_line(model, upto, step=0.25):
+    """Where a team map's old trunk stands and how thick it is, height by height as far as `upto` (its first fork): rows of
+    x, y, z, radius. The new tree's trunk is wrapped round the same line, for its collision was made from it."""
+    j, parts = vl.read_gltf(os.path.join(ROOT, "Assets", "models", model, model + ".gltf"))
+    T = np.concatenate([at["POSITION"][idx.reshape(-1, 3)] for mat, at, idx, _ in parts if mat.get("name") in ("bark", "wood")])
+    rows = []
+    for y in [0.08] + list(np.arange(step, upto + 0.01, step)):
+        t = T[(T[..., 1].min(1) < y) & (T[..., 1].max(1) > y)]
+        pts = []
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            p, q = t[:, a], t[:, b]
+            m = (p[:, 1] - y) * (q[:, 1] - y) < 0
+            f = (y - p[m, 1]) / (q[m, 1] - p[m, 1])
+            pts.append((p[m] + (q[m] - p[m]) * f[:, None])[:, [0, 2]])
+        pts = np.concatenate(pts)
+        if len(pts):
+            lo, hi = pts.min(0), pts.max(0)
+            rows.append(((lo[0] + hi[0]) / 2, y, (lo[1] + hi[1]) / 2, float((hi - lo).mean()) / 2))
+    rows[0] = (rows[0][0], 0.0, rows[0][2], rows[0][3])
+    return np.array(rows)
+
+
+def build_spruce(name, model, H, R, base, seed, leaf_mat, bark_mat):
+    """A spruce: one straight stem, and round it, whorl over whorl from near the ground, level boughs that sag and turn up at
+    their ends, each a flat fan of sprays with more hanging below it."""
+    rng = np.random.default_rng(seed)
+    t0 = time.time()
+    line = old_line(model, min(H * 0.6, 8.0))
+    top = line[-1]
+    drift = (line[-1][[0, 2]] - line[0][[0, 2]]) / top[1]
+    ys = np.r_[line[:, 1], np.linspace(top[1] + 0.8, H - 0.25, 8)]
+    cx = np.r_[line[:, 0], top[0] + drift[0] * (ys[len(line):] - top[1])]
+    cz = np.r_[line[:, 2], top[2] + drift[1] * (ys[len(line):] - top[1])]
+    rad = np.r_[line[:, 3], np.interp(ys[len(line):], [top[1], H], [top[3], 0.015])]
+    spine = np.c_[cx, ys, cz]
+    boughs = []
+    y, turn = base, rng.uniform(0, 6.28)
+    while y < H - 0.5:
+        t = (y - base) / (H - base)
+        n = int(round(7 - 2.5 * t))
+        L = R * ((1 - t) ** 0.82) * (0.82 + 0.18 * min(1, t * 6)) + 0.28
+        turn += 0.6 + rng.uniform(0, 0.5)
+        for i in range(n):
+            a = turn + 2 * math.pi * i / n + rng.normal(0, 0.14)
+            boughs.append((y + rng.uniform(-0.12, 0.12), a, L * rng.uniform(0.74, 1.12), t))
+        y += (0.50 - 0.20 * t) * rng.uniform(0.85, 1.15) * (H / 13) ** 0.5
+    lods = []
+    for lod in (0, 1):
+        mb = vl.MeshBuilder()
+        k = slice(None) if lod == 0 else slice(None, None, 3)
+        s2, r2 = spine[k], rad[k]
+        tube(mb, "bark", s2, r2, 12 if lod == 0 else 6, np.interp(s2[:, 1], [0, base, H], [0.9, 0.42, 0.7]), (s2[:, 1] / H) ** 2 * 0.35, 0.0,
+             flare=lambda yy, ang: 1 + 0.12 * math.exp(-max(yy, 0) / 0.5) * math.cos(ang * 5), bark_tile=0.9)
+        cs = Cards(leaf_mat[2])
+        lr = np.random.default_rng(seed + 5)
+        for (y, a, L, t) in boughs:
+            ph = lr.random()
+            tilt = -0.36 + 0.95 * t + lr.normal(0, 0.07)          # sagging at the foot of the tree, rising at its head
+            out = np.array([math.cos(a), 0, math.sin(a)])
+            along = vl.normalize(out + np.array([0, tilt, 0]))
+            foot = np.array([np.interp(y, ys, cx), y, np.interp(y, ys, cz)])
+            crown = vl.normalize(out + np.array([0, 0.35 + 0.4 * t, 0]))
+            ao = 0.42 + 0.5 * t ** 0.7
+            if lod == 0 and L > 1.0:
+                end = foot + along * L * 0.8
+                tube(mb, "bark", [foot, (foot + end) / 2 - [0, 0.04 * L, 0], end], [0.028 + 0.008 * L, 0.018, 0.006], 3, [0.3, 0.35, 0.5], [0.1, 0.3, 0.5], ph)
+            sw = 0.25 + 0.5 * min(1, L / 2.5)
+            flat = vl.normalize(np.array([0, 1.0, 0]) - along * along[1])
+            roll = lr.normal(0, 0.22)
+            side = np.cross(along, flat)
+            face = flat * math.cos(roll) + side * math.sin(roll)
+            up_end = 0.10 + 0.05 * (1 - t)
+            if lod == 0:
+                m = 1 if L < 1.5 else 2
+                # The bough itself, then sprays off either side of it and one hanging under it.
+                for q in range(m):
+                    f0 = 0.10 if q == 0 else 0.42
+                    ln = L * (1.0 - f0)
+                    cs.add(foot + along * L * f0, along, face, ln, int(lr.integers(4)), ao, sw, ph, crown, ball=0.45, rows=2, bend=up_end, fold=0.22, wide=1.0 if q else 0.95, dark=0.45)
+                for sg in (-1, 1):
+                    if L < 0.8:
+                        continue
+                    d = vl.normalize(along + side * sg * lr.uniform(0.55, 0.9) + np.array([0, -0.22, 0]))
+                    fc = vl.normalize(face + side * sg * 0.45)
+                    cs.add(foot + along * L * lr.uniform(0.25, 0.45), d, fc, L * lr.uniform(0.42, 0.58), int(lr.integers(4)), ao * 0.9, sw, ph, crown, ball=0.45, bend=-0.06, dark=0.6)
+                if L > 0.9:
+                    d = vl.normalize(along * 0.9 + np.array([0, -0.55, 0]))
+                    cs.add(foot + along * L * 0.2, d, side, L * 0.62, int(lr.integers(4)), ao * 0.62, sw, ph, crown, ball=0.6, bend=-0.05, wide=0.7, dark=0.6)
+            else:
+                cs.add(foot + along * L * 0.06, along, face, L * 1.02, int(lr.integers(4)), ao * 0.95, sw, ph, crown, ball=0.5, bend=up_end, wide=1.15, dark=0.45)
+                if L > 1.0 and lr.random() < 0.6:
+                    d = vl.normalize(along * 0.9 + np.array([0, -0.5, 0]))
+                    cs.add(foot + along * L * 0.15, d, side, L * 0.8, int(lr.integers(4)), ao * 0.6, sw, ph, crown, ball=0.6, wide=0.9, dark=0.6)
+        # The leader.
+        tip = spine[-1]
+        for a in (0.3, 1.9):
+            cs.add(tip - [0, 0.75, 0], np.array([0, 1.0, 0]), np.array([math.cos(a), 0.1, math.sin(a)]), 0.95, 0, 0.95, 0.5, 0.2, np.array([0, 1.0, 0]), ball=0.3, wide=0.5)
+        cs.into(mb)
+        lods.append(mb)
+    return finish(name, lods, leaf_mat, bark_mat, 0.62, 0.22, t0, 0.35)
+
+
+def build_columnar(name, model, H, R, seed, leaf_mat, bark_mat):
+    """An Italian cypress: a spindle of upright plumes round a stem hardly seen."""
+    rng = np.random.default_rng(seed)
+    t0 = time.time()
+    line = old_line(model, 0.75)
+
+    def prof(h):   # how wide at a height, 0..1
+        return R * min(1, (h / 0.10 + 0.25) ** 0.6) * max(0.02, 1 - h ** 2.4) ** 0.8
+
+    lumps = [(rng.uniform(0, 6.28), rng.uniform(0.1, 0.9), rng.uniform(0.08, 0.16)) for _ in range(16)]
+    spots = []
+    for i in range(int(620 * H / 10)):
+        h = rng.random() ** 0.92
+        a = rng.uniform(0, 6.283)
+        d = rng.uniform(0.35, 1.0) ** 0.6
+        k = 1 + sum(w * math.exp(-((math.remainder(a - la, 6.283)) / 0.5) ** 2 - ((h - lh) / 0.09) ** 2) for la, lh, w in lumps) - 0.05
+        rr = max(0.0, prof(h) * k - 0.12) * d
+        spots.append((np.array([math.cos(a) * rr, 0.18 + h * (H - 1.0), math.sin(a) * rr]), a, h, d))
+    lods = []
+    for lod in (0, 1):
+        mb = vl.MeshBuilder()
+        ys = np.r_[line[:, 1], np.linspace(1.5, H * 0.8, 5)]
+        spine = np.c_[np.interp(ys, line[:, 1], line[:, 0]), ys, np.interp(ys, line[:, 1], line[:, 2])]
+        rad = np.r_[line[:, 3], np.linspace(line[-1][3] * 0.9, 0.02, 5)]
+        tube(mb, "bark", spine, rad, 9 if lod == 0 else 5, np.full(len(ys), 0.45), (ys / H) ** 2 * 0.4, 0.1)
+        cs = Cards(leaf_mat[2])
+        lr = np.random.default_rng(seed + 9)
+        for (p, a, h, d) in spots:
+            if lod == 1 and lr.random() > 0.36:
+                continue
+            out = np.array([math.cos(a), 0, math.sin(a)])
+            up = vl.normalize(np.array([0, 1.0, 0]) + out * lr.uniform(0.02, 0.30) * (1 - 0.6 * h) + lr.normal(0, 0.10, 3))
+            face = vl.normalize(out + np.cross(out, [0, 1.0, 0]) * lr.uniform(-0.9, 0.9))
+            size = lr.uniform(0.75, 1.15) * (1.0 - 0.25 * h) * (1.5 if lod == 1 else 1)
+            crown = vl.normalize(out + np.array([0, 0.25 + 0.5 * h * h, 0]))
+            cs.add(p, up, face, size, int(lr.integers(4)), (0.30 + 0.62 * d * d) * (0.72 + 0.28 * h), 0.15 + 0.5 * h * h, (a / 6.283 + h) % 1, crown, ball=0.6, fold=0.3, wide=0.95, dark=0.55)
+        cs.into(mb)
+        lods.append(mb)
+    return finish(name, lods, leaf_mat, bark_mat, 0.7, 0.15, t0, 0.15)
+
+
+def build_cypress(name, scan, seed, leaf_mat, bark_mat, per):
+    """Bald cypress: the scanned tree's own trunk, knees and limbs, in our bark, with new foliage: where the scan hung one flat
+    three-metre card, a bough with feathery sprays off it."""
+    rng = np.random.default_rng(seed)
+    t0 = time.time()
+    j, parts = vl.read_gltf(os.path.join(ROOT, "Tools", "trees", scan + "_lod0.gltf"))
+    wood, leaf = {"cypress_sf0": (("m0",), "m2"), "cypress_sf1": (("m0", "m1"), "m3")}[scan]
+    boughs = []
+    for mat, at, idx, _ in parts:
+        if mat["name"] != leaf:
+            continue
+        P, T = at["POSITION"], at["TEXCOORD_0"]
+        u, inv = np.unique((P * 1000).round().astype(int), axis=0, return_inverse=True)
+        lab = vl.islands(inv.reshape(-1)[idx], len(u))[inv.reshape(-1)]
+        for l in np.unique(lab):
+            q, t = P[lab == l], T[lab == l]
+            lo = q[t[:, 1] <= np.percentile(t[:, 1], 35)].mean(0)
+            hi = q[t[:, 1] >= np.percentile(t[:, 1], 65)].mean(0)
+            if np.hypot(hi[0], hi[2]) < np.hypot(lo[0], lo[2]):
+                lo, hi = hi, lo
+            boughs.append((lo.astype(float), hi.astype(float)))
+    H = max(b[1][1] for b in boughs)
+    base = min(b[1][1] for b in boughs)
+    axis = np.mean([b[0] for b in boughs], 0) * [1, 0, 1]
+    spots = []
+    for (lo, hi) in boughs:
+        d = hi - lo
+        L = np.linalg.norm(d)
+        d = d / L
+        side = vl.normalize(np.cross(d, [0, 1.0, 0]))
+        ph = rng.random()
+        for q in range(per):
+            f = (q + rng.uniform(0.3, 1.0)) / per
+            sg = 1 if q % 2 else -1
+            up = d if q == per - 1 else vl.normalize(d + side * sg * rng.uniform(0.35, 0.95) + [0, rng.uniform(-0.25, 0.18), 0])
+            spots.append((lo + d * L * f * 0.86, up, rng.uniform(1.15, 1.7), f, ph))
+    C = np.array([s[0] + s[1] * s[2] * 0.5 for s in spots])
+    R = np.percentile(np.hypot(C[:, 0] - axis[0], C[:, 2] - axis[2]), 97)
+    ao = occlusion(C, C, scale=len(C) / 46, floor=0.2)
+    lods = []
+    for lod in (0, 1):
+        mb = vl.MeshBuilder()
+        for mat, at, idx, _ in parts:
+            if mat["name"] not in wood:
+                continue
+            P, N, T = at["POSITION"], at["NORMAL"], at["TEXCOORD_0"]
+            I = idx.reshape(-1, 3)
+            if lod == 1:   # the trunk and the great limbs only
+                u, inv = np.unique((P * 1000).round().astype(int), axis=0, return_inverse=True)
+                lab = vl.islands(inv.reshape(-1)[idx], len(u))[inv.reshape(-1)]
+                big = {l for l, c in zip(*np.unique(lab, return_counts=True)) if c > 40 or np.ptp(P[lab == l], axis=0).max() > 5}
+                I = I[[lab[a] in big for a in I[:, 0]]]
+            if not len(I):
+                continue
+            used, inv = np.unique(I, return_inverse=True)
+            hgt = np.clip(P[used][:, 1] / H, 0, 1)
+            mb.add("bark", P[used], N[used], T[used] * 1.4, np.interp(P[used][:, 1], [0, base, H], [0.9, 0.55, 0.6]), np.c_[hgt ** 2 * 0.35, hgt * 0, hgt * 0], inv.reshape(-1))
+        if lod == 0:
+            for (lo, hi) in boughs:
+                mid = (lo + hi) / 2 + [0, 0.06, 0]
+                tube(mb, "bark", [lo, mid, lo + (hi - lo) * 0.92], [0.035, 0.02, 0.006], 3, [0.35, 0.45, 0.6], [0.2, 0.35, 0.5], 0.3)
+        cs = Cards(leaf_mat[2])
+        lr = np.random.default_rng(seed + 3)
+        far = 0.34
+        for (p, up, size, f, ph), a, c in zip(spots, ao, C):
+            if lod == 1 and lr.random() > far:
+                continue
+            out = vl.normalize((c - axis) * [1, 0, 1])
+            h = (c[1] - base) / (H - base)
+            r = min(1.0, np.hypot(*(c - axis)[[0, 2]]) / max(R * (1.05 - 0.7 * max(h, 0)), 0.5))
+            face = vl.normalize(np.array([0, 1.0, 0]) + out * 0.35 + lr.normal(0, 0.42, 3))
+            crown = vl.normalize(out * (0.4 + 0.6 * r) + [0, 0.45, 0])
+            cs.add(p, up, face, size * (1.5 if lod == 1 else 1), int(lr.integers(4)), min(1, a * (0.45 + 0.6 * r)), 0.25 + 0.45 * f, ph, crown, ball=0.6,
+                   rows=1, bend=-0.10, fold=0.18, dark=0.7)
+        cs.into(mb)
+        lods.append(mb)
+    return finish(name, lods, leaf_mat, bark_mat, 0.6, 0.6, t0, 0.0, scan)
+
+
+def build_palm(name, H, seed, leaf_mat, bark_mat, collision):
+    """A Washingtonia fan palm: a slender trunk ringed with old leaf scars, a ball of stiff fans on long stalks, and under it a
+    skirt of last year's, brown."""
+    rng = np.random.default_rng(seed)
+    t0 = time.time()
+    ys = np.array([0, 0.25, 0.6, 1.0, 1.6, 2.5, 4, 6, 8, 10, H - 3.0, H - 2.5])
+    rad = np.array([0.74, 0.68, 0.60, 0.52, 0.46, 0.43, 0.41, 0.38, 0.345, 0.31, 0.29, 0.33])
+    cx = np.interp(ys, [0, 0.6, 2, 9, 13], [0.0, -0.02, 0.08, 0.10, 0.06])
+    cz = np.interp(ys, [0, 0.6, 2, 9, 13], [0.02, -0.06, -0.10, -0.03, 0.02])
+    spine = np.c_[cx, ys, cz]
+    heart = np.array([cx[-1], H - 2.45, cz[-1]])
+    live, dead = [], []
+    n = 46
+    for i in range(n):
+        f = (i + 0.5) / n
+        el = math.radians(84 - 118 * f ** 0.9)
+        a = i * 2.39996 + rng.normal(0, 0.12)
+        live.append((a, el, rng.uniform(2.35, 2.75) * (0.86 + 0.14 * math.sin(math.pi * min(1, f * 1.4))), f))
+    for i in range(30):
+        f = i / 30
+        dead.append((i * 2.39996 + rng.normal(0, 0.2), math.radians(-58 - 20 * f + rng.normal(0, 4)), rng.uniform(1.5, 2.1), f))
+    lods = []
+    for lod in (0, 1):
+        mb = vl.MeshBuilder()
+        k = slice(None) if lod == 0 else [0, 2, 4, 6, 8, 11]
+        tube(mb, "bark", spine[k], rad[k], 14 if lod == 0 else 7, np.interp(ys[k], [0, H - 4, H - 2.5], [0.95, 0.9, 0.4]), (ys[k] / H) ** 2 * 0.5, 0.0, bark_tile=1.0,
+             flare=lambda yy, ang: 1 + 0.07 * math.exp(-max(yy, 0) / 0.5) * math.cos(ang * 7))
+        cs = Cards(leaf_mat[2])
+        lr = np.random.default_rng(seed + 2)
+        for i, (a, el, size, f) in enumerate(live):
+            if lod == 1 and i % 2:
+                continue
+            out = np.array([math.cos(a), 0, math.sin(a)])
+            up = vl.normalize(out * math.cos(el) + np.array([0, math.sin(el), 0]))
+            # The blade looks up and in, and is turned a little on its stalk.
+            face = vl.normalize(np.array([0, 1.0, 0]) * math.cos(el) - out * math.sin(el))
+            face = vl.normalize(face + np.cross(up, face) * lr.normal(0, 0.45))
+            crown = vl.normalize(up + [0, 0.4, 0])
+            cs.add(heart + up * 0.12, up, face, size * (1.25 if lod else 1), i % 2, 0.62 + 0.38 * max(0, math.sin(el)), 0.55, (a / 6.283) % 1, crown, ball=0.35,
+                   rows=3 if lod == 0 else 1, bend=-0.10 - 0.10 * max(0, math.cos(el)), fold=0.30, dark=0.6)
+        for i, (a, el, size, f) in enumerate(dead):
+            if lod == 1 and i % 2:
+                continue
+            out = np.array([math.cos(a), 0, math.sin(a)])
+            up = vl.normalize(out * math.cos(el) + np.array([0, math.sin(el), 0]))
+            face = vl.normalize(out + np.cross(out, [0, 1.0, 0]) * lr.normal(0, 0.4))
+            cs.add(heart + np.array([0, -0.25 - 0.7 * f, 0]) + out * 0.24, up, face, size * (1.2 if lod else 1), 2 + i % 2, 0.42 + 0.2 * f, 0.25, (a / 6.283) % 1, out, ball=0.6, rows=2 if lod == 0 else 1,
+                   bend=-0.05, fold=0.25, dark=0.7)
+        cs.into(mb)
+        lods.append(mb)
+    return finish(name, lods, leaf_mat, bark_mat, 0.4, 0.4, t0, 0.8, collision)
 
 
 # ===================================================================================== the species
@@ -862,43 +1131,38 @@ def many_trunks(n_lo, n_hi, spread, lean, height):
 
 BASE = dict(crown="dome", shell=4.0, lump=0.12, rim_drop=0.0, min_y=0.5, D=0.42, di=3.2, dk=0.75, iters=140,
             inertia=0.35, wiggle=0.12, tropism=(0, 0, 0), pipe=2.45, twig_r=0.012, leaf_r=0.03, inner_leaves=0.35,
-            cards_per_tip=1, card=0.9, card_aspect=1.0, card_lift=0.2, card_normal=0.3, ao_scale=22.0, far_keep=0.32,
-            min_wood=0.02, min_wood_far=0.05, flare=0.25, leaf_rough=0.55, translucency=0.5, cone_power=1.0)
+            cards_per_tip=1, card=0.9, card_aspect=1.0, card_lift=0.2, card_normal=0.35, card_bend=-0.05, ao_scale=22.0, far_keep=0.36,
+            min_wood=0.03, min_wood_far=0.06, flare=0.25, leaf_rough=0.55, translucency=0.5, sheen=0.0, cone_power=1.0,
+            bark_tile=0.75, line=None, trunk_r=0.3, trunks=None)
 
 SPECIES = {
     # Live oak: a short, stout trunk that splits low into long, near-level limbs; a dense, dark evergreen dome twice
     # as wide as it is tall, its rim sweeping down toward the ground.
     "liveoak": Species(**{**BASE, "name": "liveoak", "H": 11.0, "R": 8.5, "cy": 6.0, "ry": 4.6, "base": 2.4,
-                          "rim_drop": 2.6, "min_y": 1.3, "points": 5200, "trunks": one_trunk(2.4, 0.08), "trunk_r": 0.6, "cards_per_tip": 2,
-                          "tropism": (0, -0.12, 0), "inertia": 0.45, "wiggle": 0.16, "card": 1.25, "ao_scale": 40.0,
-                          "inner_leaves": 0.7, "leaf_rough": 0.42, "translucency": 0.35, "shell": 5.0, "lump": 0.16}),
+                          "rim_drop": 2.6, "min_y": 1.3, "points": 5200, "trunks": one_trunk(2.4, 0.08), "trunk_r": 0.6, "cards_per_tip": 3,
+                          "tropism": (0, -0.12, 0), "inertia": 0.45, "wiggle": 0.16, "card": 1.3, "ao_scale": 30.0,
+                          "inner_leaves": 0.8, "leaf_rough": 0.38, "translucency": 0.35, "sheen": 1.0, "shell": 5.0, "lump": 0.16}),
     # Cedar elm: a straight trunk forking into upright limbs, an oval, slightly vase-shaped crown of small leaves,
     # its twig ends hanging a little.
     "cedarelm": Species(**{**BASE, "name": "cedarelm", "H": 13.0, "R": 6.0, "cy": 8.4, "ry": 4.8, "base": 3.4,
-                           "points": 4200, "trunks": one_trunk(3.6, 0.05), "trunk_r": 0.32, "tropism": (0, 0.05, 0), "cards_per_tip": 3,
-                           "inner_leaves": 0.7, "card": 1.1, "card_lift": -0.15, "ao_scale": 24.0, "translucency": 0.55}),
+                           "points": 4200, "trunks": one_trunk(3.6, 0.05), "trunk_r": 0.32, "tropism": (0, 0.05, 0), "cards_per_tip": 4,
+                           "inner_leaves": 0.7, "card": 1.15, "card_lift": -0.15, "card_bend": -0.12, "ao_scale": 24.0, "translucency": 0.6, "sheen": 0.25}),
     # Pecan: tall, with a straight trunk running well up into a tall oval crown of big compound leaves.
     "pecan": Species(**{**BASE, "name": "pecan", "H": 19.0, "R": 7.5, "cy": 12.6, "ry": 6.6, "base": 5.6,
-                        "points": 4800, "trunks": one_trunk(7.5, 0.04), "trunk_r": 0.40, "tropism": (0, 0.14, 0), "cards_per_tip": 3,
-                        "inner_leaves": 0.7, "D": 0.5, "di": 3.8, "dk": 0.9, "card": 1.4, "ao_scale": 22.0, "translucency": 0.6, "lump": 0.18}),
+                        "points": 4800, "trunks": one_trunk(7.5, 0.04), "trunk_r": 0.40, "tropism": (0, 0.14, 0), "cards_per_tip": 4,
+                        "inner_leaves": 0.8, "D": 0.5, "di": 3.8, "dk": 0.9, "card": 1.5, "card_bend": -0.16, "ao_scale": 22.0, "translucency": 0.65, "lump": 0.18, "sheen": 0.3}),
     # Ashe juniper ("cedar"): several crooked stems from the ground, a dense, dark, ragged crown down to the ground.
     "juniper": Species(**{**BASE, "name": "juniper", "H": 9.0, "R": 4.0, "cy": 4.6, "ry": 4.4, "base": 0.6,
                           "points": 2300, "trunks": many_trunks(2, 4, 0.18, 0.14, 1.2), "trunk_r": 0.17, "tropism": (0, 0.1, 0),
-                          "D": 0.34, "di": 2.4, "dk": 0.55, "wiggle": 0.22, "card": 0.8, "inner_leaves": 0.85, "cards_per_tip": 3,
-                          "card_normal": 0.2, "ao_scale": 30.0, "leaf_rough": 0.7, "translucency": 0.15, "lump": 0.24,
+                          "D": 0.34, "di": 2.4, "dk": 0.55, "wiggle": 0.22, "card": 1.0, "inner_leaves": 0.9, "cards_per_tip": 4, "card_lift": 0.45,
+                          "card_normal": 0.3, "card_bend": 0.02, "ao_scale": 26.0, "leaf_rough": 0.7, "translucency": 0.2, "lump": 0.24,
                           "shell": 3.0, "flare": 0.2}),
     # Crepe myrtle: three to five smooth, sinewy stems from the ground in a vase, a small crown of little leaves and
     # pink summer flowers.
     "crepemyrtle": Species(**{**BASE, "name": "crepemyrtle", "H": 6.5, "R": 3.2, "cy": 4.5, "ry": 2.0, "base": 2.2,
                               "points": 1600, "trunks": many_trunks(3, 5, 0.12, 0.38, 2.4), "trunk_r": 0.09, "tropism": (0, 0.15, 0),
-                              "D": 0.3, "di": 2.0, "dk": 0.5, "twig_r": 0.008, "leaf_r": 0.022, "card": 0.8, "cards_per_tip": 3, "inner_leaves": 0.7,
-                              "ao_scale": 18.0, "flare": 0.1, "min_wood": 0.008, "min_wood_far": 0.025}),
-    # Bald cypress: one straight trunk to the top with a flared, fluted foot, in a narrow cone of level branches and
-    # soft feathery foliage.
-    "cypress": Species(**{**BASE, "name": "cypress", "crown": "cone", "H": 22.0, "R": 5.5, "cy": 10.0, "ry": 9.0,
-                          "base": 3.0, "cone_power": 1.1, "points": 3000, "trunks": one_trunk(20.5, 0.02), "trunk_r": 0.52,
-                          "tropism": (0, -0.05, 0), "inertia": 0.5, "D": 0.45, "di": 3.0, "dk": 0.8, "card": 1.3, "cards_per_tip": 3, "inner_leaves": 0.8,
-                          "ao_scale": 22.0, "translucency": 0.55, "flare": 0.9, "leaf_rough": 0.6}),
+                              "D": 0.3, "di": 2.0, "dk": 0.5, "twig_r": 0.008, "leaf_r": 0.022, "card": 0.85, "cards_per_tip": 4, "inner_leaves": 0.8,
+                              "ao_scale": 18.0, "flare": 0.1, "min_wood": 0.012, "min_wood_far": 0.03, "translucency": 0.55, "sheen": 0.4}),
     # A yard shrub (yaupon holly, Texas sage): a dense, rounded mass of small dark leaves on many stems from the ground.
     "bush": Species(**{**BASE, "name": "bush", "H": 1.8, "R": 1.2, "cy": 0.95, "ry": 0.85, "base": 0.15, "min_y": 0.1,
                        "points": 1400, "trunks": many_trunks(4, 6, 0.08, 0.3, 0.25), "trunk_r": 0.03, "twig_r": 0.005,
@@ -908,40 +1172,119 @@ SPECIES = {
 }
 
 
-def leaf_sets():
-    print("leaves")
-    np.random.seed(7)
-    l9 = extract_leaves("LeafSet009")
-    print(f"  {len(l9)} leaves from LeafSet009")
-    out = {}
-    rng = np.random.default_rng(11)
-    twig = (0.30, 0.24, 0.18)
-    # Live oak: small, leathery, dark glossy leaves, narrower than the scans.
-    out["liveoak"] = build_atlas("liveoak", [twig_spray(l9, rng, 120, 44, 1.6, (0.20, 0.27, 0.11), 0.35, twig, spread=60, bright=0.95)
-                                             for _ in range(4)])
-    out["cedarelm"] = build_atlas("cedarelm", [twig_spray(l9, rng, 110, 42, 1.25, (0.29, 0.36, 0.13), 0.45, twig, spread=70)
-                                               for _ in range(4)])
-    out["pecan"] = build_atlas("pecan", [pinnate_spray(l9, rng, (0.33, 0.40, 0.14), 0.4, (0.36, 0.32, 0.22)) for _ in range(4)])
-    out["crepemyrtle"] = build_atlas("crepemyrtle", [twig_spray(l9, rng, 90, 40, 1.35, (0.23, 0.33, 0.12), 0.45, (0.42, 0.33, 0.27),
-                                                                spread=60, flowers=myrtle_flowers if k < 3 else None) for k in range(4)])
-    out["juniper"] = build_atlas("juniper", [scale_spray(rng, (0.17, 0.23, 0.15), (0.10, 0.14, 0.10), berries=k % 2 == 0) for k in range(4)])
-    out["bush"] = build_atlas("bush", [twig_spray(l9, rng, 140, 34, 1.3, (0.18, 0.26, 0.10), 0.35, twig, spread=65, bright=0.95)
-                                       for _ in range(4)])
-    out["cypress"] = build_atlas("cypress", [feather_spray(rng, (0.36, 0.45, 0.16)) for _ in range(4)])
-    return out
+def grown(like, **kw):
+    return Species(**{**BASE, **like, **kw})
+
+
+# The team maps' trees, each in place of a simple model of the same name in Assets/models (which is still what is bumped
+# into): its trunk stands on the old one's line as far as `fork`, and its crown fills the old one's room.
+SMALL = dict(D=0.26, di=2.0, dk=0.46, twig_r=0.008, leaf_r=0.024, min_wood=0.014, min_wood_far=0.035, flare=0.0, inner_leaves=0.8, bark_tile=0.7)
+PROPS = {
+    "fr_birch_a": ("birch", "birch", 4.4, grown(SMALL, H=10.2, R=2.6, cy=7.0, ry=3.2, base=3.9, points=1500, shell=3.0, lump=0.2, tropism=(0, 0.16, 0), inertia=0.5,
+                                                 cards_per_tip=4, card=0.95, card_lift=-0.35, card_bend=-0.2, translucency=0.7, sheen=0.25)),
+    "fr_birch_b": ("birch", "birch", 3.5, grown(SMALL, H=8.2, R=2.3, cy=5.7, ry=2.6, base=3.2, points=1300, shell=3.0, lump=0.2, tropism=(0, 0.16, 0), inertia=0.5,
+                                                 cards_per_tip=4, card=0.9, card_lift=-0.35, card_bend=-0.2, translucency=0.7, sheen=0.25)),
+    "fr_oak_a": ("oak", "oak", 2.3, grown(BASE, H=9.9, R=6.0, cy=6.2, ry=3.7, base=2.9, points=3200, D=0.36, di=2.8, dk=0.64, tropism=(0, 0.0, 0), inertia=0.4, wiggle=0.17,
+                                          shell=4.0, lump=0.18, cards_per_tip=3, inner_leaves=0.8, card=1.35, translucency=0.55, sheen=0.35, flare=0.0)),
+    "fr_pine_a": ("pine", "pine", 7.2, grown(BASE, H=14.6, R=3.1, cy=11.6, ry=2.9, base=8.4, points=620, D=0.34, di=2.8, dk=0.7, shell=2.2, lump=0.3, tropism=(0, 0.14, 0),
+                                             inertia=0.35, wiggle=0.2, cards_per_tip=5, inner_leaves=0.9, card=1.25, card_lift=0.45, card_bend=0.0, translucency=0.25, sheen=0.4, flare=0.0,
+                                             card_normal=0.4, twig_r=0.014, leaf_r=0.04, min_wood=0.02, min_wood_far=0.04)),
+    "fr_pine_b": ("pine", "pine", 6.6, grown(BASE, H=12.5, R=2.8, cy=9.9, ry=2.6, base=7.2, points=520, D=0.34, di=2.8, dk=0.7, shell=2.2, lump=0.3, tropism=(0, 0.14, 0),
+                                             inertia=0.35, wiggle=0.2, cards_per_tip=5, inner_leaves=0.9, card=1.2, card_lift=0.45, card_bend=0.0, translucency=0.25, sheen=0.4, flare=0.0,
+                                             card_normal=0.4, twig_r=0.014, leaf_r=0.04, min_wood=0.02, min_wood_far=0.04)),
+    "cl_olive_a": ("olive", "olive", 1.6, grown(SMALL, H=4.8, R=2.5, cy=3.45, ry=1.3, base=2.15, points=1700, shell=3.0, lump=0.22, wiggle=0.24, cards_per_tip=4, card=0.8,
+                                                 translucency=0.3, sheen=0.5, twig_r=0.009)),
+    "cl_olive_b": ("olive", "olive", 1.6, grown(SMALL, H=4.2, R=2.2, cy=3.1, ry=1.15, base=1.95, points=1500, shell=3.0, lump=0.22, wiggle=0.24, cards_per_tip=4, card=0.78,
+                                                 translucency=0.3, sheen=0.5, twig_r=0.009)),
+}
+# Trees the decorators stand in the pavement and in pots: a stem of the given radius, and a crown in the room of the round
+# ones they were made with (`KitStreet.streetTree`, `KitRooftop.potTree`), a street tree 5.3 m tall.
+STREET = {
+    "street_a": ("maple", "cedarelm", [(0, 0, 0, 0.15), (0.02, 1.4, 0.01, 0.12), (0.0, 2.9, 0.02, 0.10)],
+                 grown(SMALL, H=5.3, R=1.7, cy=4.05, ry=1.3, base=2.75, points=950, D=0.2, di=1.5, dk=0.36, shell=3.0, lump=0.16, tropism=(0, 0.12, 0), cards_per_tip=4, card=0.68,
+                       twig_r=0.006, leaf_r=0.02, translucency=0.6, sheen=0.25, card_lift=0.05)),
+    "street_b": ("cedarelm", "cedarelm", [(0, 0, 0, 0.15), (-0.02, 1.4, 0.02, 0.12), (0.01, 2.8, 0.0, 0.10)],
+                 grown(SMALL, H=5.3, R=1.7, cy=4.0, ry=1.3, base=2.7, points=950, D=0.2, di=1.5, dk=0.36, shell=3.0, lump=0.22, tropism=(0, 0.12, 0), cards_per_tip=4, card=0.72,
+                       twig_r=0.006, leaf_r=0.02, translucency=0.6, sheen=0.25, card_lift=-0.05)),
+    "pot_a": ("olive", "olive", [(0, 0.6, 0, 0.055), (0.015, 1.1, 0.0, 0.045), (0.0, 1.62, 0.01, 0.038)],
+              grown(SMALL, H=2.55, R=0.62, cy=2.05, ry=0.5, base=1.52, points=420, D=0.09, di=0.7, dk=0.17, shell=3.0, lump=0.14, cards_per_tip=3, card=0.42,
+                    twig_r=0.004, leaf_r=0.012, min_wood=0.006, min_wood_far=0.012, translucency=0.35, sheen=0.5, bark_tile=0.3)),
+}
 
 
 def barks():
     print("bark")
     return {
-        "liveoak": build_bark("liveoak", "Bark001", (0.24, 0.21, 0.18), 1.25),
-        "cedarelm": build_bark("cedarelm", "Bark012", (0.40, 0.37, 0.32), 1.1),
-        "pecan": build_bark("pecan", "Bark001", (0.36, 0.32, 0.27), 1.1),
-        "juniper": build_bark("juniper", "Bark014", (0.40, 0.29, 0.22), 1.2),
-        "crepemyrtle": build_bark("crepemyrtle", "Bark006", (0.62, 0.52, 0.42), 0.9),
-        "cypress": build_bark("cypress", "Bark014", (0.45, 0.33, 0.25), 1.1),
+        "liveoak": build_bark("liveoak", "Bark001", (0.33, 0.30, 0.26), 1.25),
+        "cedarelm": build_bark("cedarelm", "Bark012", (0.44, 0.41, 0.36), 1.1),
+        "pecan": build_bark("pecan", "Bark001", (0.42, 0.38, 0.33), 1.1),
+        "juniper": build_bark("juniper", "Bark014", (0.47, 0.38, 0.31), 1.2),
+        "crepemyrtle": build_bark("crepemyrtle", "Bark006", (0.64, 0.54, 0.44), 0.9),
+        "cypress": build_bark("cypress", "Bark014", (0.50, 0.41, 0.33), 1.1),
         "bush": build_bark("bush", "Bark006", (0.36, 0.31, 0.26), 1.0, size=256),
+        "spruce": build_bark("spruce", "Bark012", (0.40, 0.33, 0.27), 1.35, size=512),
+        "pine": build_bark("pine", "Bark001", (0.52, 0.35, 0.24), 1.2, size=512),
+        "oak": build_bark("oak", "Bark001", (0.38, 0.35, 0.29), 1.3, size=512),
+        "olive": build_bark("olive", "Bark012", (0.47, 0.44, 0.38), 1.3, size=512),
+        "birch": birch_bark(),
+        "palm": palm_bark(),
     }
+
+
+def birch_bark(size=512):
+    """White, papery bark over a real one's relief: dark dashes round the stem, and black scars where boughs were."""
+    rng = np.random.default_rng(3)
+    c = vl.to_f(vl.acg_image(RAW, "Bark006", "Color").resize((size, size), Image.LANCZOS)) @ np.array([0.3, 0.59, 0.11])
+    base = 0.80 + (c - c.mean()) * 0.35
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    dark = np.zeros((size, size), np.float32)
+    for k in range(230):
+        x, y, w, h = rng.uniform(0, size), rng.uniform(0, size), rng.uniform(8, 60), rng.uniform(0.8, 2.6)
+        if k < 9:
+            w, h = rng.uniform(26, 60), rng.uniform(9, 20)
+        dx = np.abs((xx - x + size / 2) % size - size / 2)
+        dy = np.abs((yy - y + size / 2) % size - size / 2)
+        d = (dx / w) ** 2 + (dy / h) ** 2
+        dark = np.maximum(dark, np.clip(1.5 - d, 0, 1) * rng.uniform(0.45, 0.95))
+    noise = vl.blur(rng.random((size, size)).astype(np.float32), 2)
+    dark = np.clip(dark * (0.6 + 1.2 * noise), 0, 1)[..., None]
+    out = np.stack([base, base * 0.97, base * 0.90], -1) * (1 - dark) + np.array([0.12, 0.10, 0.09]) * dark
+    vl.to_img(out).save(os.path.join(TEX, "bark_birch_diff.jpg"), quality=90)
+    save_relief(base * 0.15 - dark[..., 0] * 0.25, "bark_birch_nor.jpg")
+    return "../textures/bark_birch_diff.jpg", "../textures/bark_birch_nor.jpg"
+
+
+def palm_bark(size=512):
+    """A palm's trunk: grey-brown fibre, ringed close with the scars of leaves that have dropped."""
+    rng = np.random.default_rng(4)
+    c = vl.to_f(vl.acg_image(RAW, "Bark014", "Color").resize((size, size), Image.LANCZOS)) @ np.array([0.3, 0.59, 0.11])
+    c = (c - c.mean()) / max(c.std(), 1e-3)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    n = 13   # rings to a metre of trunk
+    wob = 0.012 * np.sin(xx * 2 * math.pi * 3 + 1) + 0.008 * np.sin(xx * 2 * math.pi * 7)
+    ph = ((yy + wob) * n) % 1
+    groove = np.exp(-((ph - 0.5) / 0.11) ** 2)
+    lip = np.exp(-((ph - 0.68) / 0.09) ** 2)
+    v = 0.47 + 0.055 * c + 0.05 * lip - 0.20 * groove + 0.06 * (vl.blur(rng.random((size, size)).astype(np.float32), 12) - 0.5) * 6
+    out = np.stack([v, v * 0.90, v * 0.78], -1)
+    vl.to_img(np.clip(out, 0.05, 1)).save(os.path.join(TEX, "bark_palm_diff.jpg"), quality=90)
+    save_relief(lip * 0.35 - groove * 0.5 + c * 0.05, "bark_palm_nor.jpg")
+    return "../textures/bark_palm_diff.jpg", "../textures/bark_palm_nor.jpg"
+
+
+def save_relief(h, name, k=6.0):
+    gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * k
+    gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * k
+    n = vl.normalize(np.stack([-gx, gy, np.ones_like(h)], -1))
+    vl.to_img(n * 0.5 + 0.5).save(os.path.join(TEX, name), quality=90)
+
+
+def bush_leaves():
+    np.random.seed(7)
+    l9 = extract_leaves("LeafSet009")
+    rng = np.random.default_rng(11)
+    d, n = build_atlas("bush", [twig_spray(l9, rng, 140, 34, 1.3, (0.18, 0.26, 0.10), 0.35, (0.30, 0.24, 0.18), spread=65, bright=0.95) for _ in range(4)])
+    return d, n, [(0.0, 1.0, 1.0)] * 4
 
 
 # ============================================================================================ grass
@@ -1040,23 +1383,63 @@ def grass_cards():
 
 
 def main():
-    only = set(sys.argv[2:])
-    leaves = leaf_sets()
+    if "--cuts" in sys.argv:
+        return write_cuts(sys.argv[sys.argv.index("--cuts") + 1])
+    args = sys.argv[2:]
+    work = args.pop(args.index("--work") + 1) if "--work" in args else None
+    only = {a for a in args if not a.startswith("--")}
+
+    def wanted(*names):
+        return not only or any(n in only for n in names)
+
+    if not work:
+        raise SystemExit("--work <folder>: where render_tree_sprays.py put the sprays")
     bark = barks()
-    grass = grass_cards() if not only or "grass" in only else None
-    manifest_path = os.path.join(OUT, "trees.json")
-    manifest = json.load(open(manifest_path)) if os.path.exists(manifest_path) else {"species": {}}
+    leaves = {}
+
+    def leaf(name):
+        if name not in leaves:
+            leaves[name] = bush_leaves() if name == "bush" else rendered_atlas(work, name)
+        return leaves[name]
+
+    grass = grass_cards() if "grass" in only else None
+    path = os.path.join(OUT, "trees.json")
+    manifest = json.load(open(path)) if os.path.exists(path) else {"species": {}}
+    species, props = manifest["species"], manifest.setdefault("props", {})
+    street = manifest.setdefault("street", {})
     for name, sp in SPECIES.items():
-        if only and name not in only:
+        # The yard shrub is as it was: only made again when asked for by name.
+        if not wanted(name) or (name == "bush" and "bush" not in only):
             continue
         print(name)
-        variants = [build_tree(sp, v, 1000 + 97 * k + sum(map(ord, name)), leaves[name], bark[name]) for k, v in enumerate("abc")]
-        manifest["species"][name] = {"variants": variants, "source": "generated"}
+        species[name] = {"variants": [build_tree(sp, f"{name}_{v}", 1000 + 97 * k + sum(map(ord, name)), leaf(name), bark[name],
+                                                 None if name == "bush" else f"{name}_{v}") for k, v in enumerate("abc")], "source": "generated"}
+    if wanted("cypress"):
+        print("cypress")
+        species["cypress"] = {"variants": [build_cypress("cypress_a", "cypress_sf0", 41, leaf("cypress"), bark["cypress"], 5),
+                                           build_cypress("cypress_b", "cypress_sf1", 42, leaf("cypress"), bark["cypress"], 3)], "source": "generated"}
+    if wanted("palm"):
+        print("palm")
+        species["palm"] = {"variants": [build_palm("palm_a", 15.0, 51, leaf("fanpalm"), bark["palm"], "palm_sf0")], "source": "generated"}
+    for name, (lf, bk, fork, sp) in PROPS.items():
+        if wanted(name, lf):
+            sp.line = old_line(name, fork)
+            props[name] = build_tree(sp, name, 700 + sum(map(ord, name)), leaf(lf), bark[bk])
+    for name, H, R, base in (("fr_spruce_a", 13.4, 2.75, 2.5), ("fr_spruce_b", 9.9, 2.15, 2.0), ("fr_spruce_c", 16.4, 3.0, 2.9)):
+        if wanted(name, "spruce"):
+            props[name] = build_spruce(name, name, H, R, base, sum(map(ord, name)), leaf("spruce"), bark["spruce"])
+    for name, H, R in (("cl_cypress_a", 10.5, 1.0), ("cl_cypress_b", 8.5, 0.92)):
+        if wanted(name, "columnar"):
+            props[name] = build_columnar(name, name, H, R, sum(map(ord, name)), leaf("columnar"), bark["juniper"])
+    for name, (lf, bk, line, sp) in STREET.items():
+        if wanted(name, "street"):
+            sp.line = line
+            street[name] = build_tree(sp, name, 300 + sum(map(ord, name)), leaf(lf), bark[bk])
     if grass:
         manifest["grass"] = grass
-    with open(manifest_path, "w") as f:
+    with open(path, "w") as f:
         json.dump(manifest, f, indent=1)
-    print("wrote", manifest_path)
+    print("wrote", path)
 
 
 if __name__ == "__main__":

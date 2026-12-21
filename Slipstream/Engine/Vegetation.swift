@@ -41,6 +41,7 @@ final class Vegetation {
     /// For each `TreeSpecies`, the models it may be drawn with (a missing species falls back to another).
     private var speciesModels: [[Int]] = []
     private var yardShrubs: [Int] = [], wildShrubs: [Int] = [], smallPlants: [Int] = []
+    private var streetModels: [Int] = [], potModels: [Int] = []
     /// Prop model index (the city's) to vegetation model, for the limestone drawn in place of props.
     private(set) var propModel: [Int: Int] = [:]
 
@@ -48,8 +49,6 @@ final class Vegetation {
     private var dsWrite: MTLDepthStencilState!
 
     // Impostors.
-    static let frames = 8
-    static let frameSize = 64
     private var impAlbedo: MTLTexture?
     private var impNormal: MTLTexture?
     private var impLayers: MTLBuffer?
@@ -108,7 +107,7 @@ final class Vegetation {
         var eyeTime = float4.zero
         var wind = float4(0.8, 0.6, 1, 1)
         var lightDir = float4.zero
-        var imp = float4(140, 160, Float(Vegetation.frames), 1)
+        var imp = float4(140, 160, Float(TreeImpostors.frames), 1)
         var grass = float4.zero
         var grassOrigin = float4.zero
     }
@@ -127,7 +126,11 @@ final class Vegetation {
     /// In the wide shadow cascade impostors take over much sooner: a tree's shade far off needs no leaves.
     static let shadowImpFrom: Float = 50
     /// The graphics slider's (`GraphicsQuality.treeDetail`): all three distances above times this.
-    var treeDetail: Float = 1
+    var treeDetail: Float = 1 { didSet { treeDetail *= Vegetation.detailTest } }
+    /// For seeing the levels side by side: SLIPSTREAM_TREE_DETAIL=0.1 brings them all that much nearer.
+    static let detailTest = Float(ProcessInfo.processInfo.environment["SLIPSTREAM_TREE_DETAIL"] ?? "") ?? 1
+    /// Whether the trees by the eye throw the shade of their full meshes (the upper graphics steps).
+    var fineShade = true
     private var shadowImpNear: Float = Vegetation.shadowImpFrom
 
     init?(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary, textures: TextureLibrary, city: CityModel,
@@ -135,7 +138,6 @@ final class Vegetation {
         self.device = device
         self.city = city
         let t0 = Date()
-        bakeLibrary = library
         guard buildPipelines(library) else { return nil }
         loadModels(textures: textures, propNames: propNames)
         guard !models.isEmpty else {
@@ -143,7 +145,8 @@ final class Vegetation {
             return nil
         }
         for _ in 0..<3 { ring.append(device.makeBuffer(length: ringSize, options: .storageModeShared)!) }
-        bakeImpostors(queue: queue)
+        bakeImpostors(queue: queue, library: library)
+        collectPlanted()
         buildImpostorInstances()
         loadGrassCards(textures: textures, queue: queue)
         collectRocks()
@@ -163,7 +166,7 @@ final class Vegetation {
                          Date().timeIntervalSince(started), Double(mask.count) / 1e6))
         }
         print(String(format: "vegetation: %d models, %d impostor views, %d trees, ready in %.2fs; %.0f MB", models.count,
-                     (impAlbedo?.arrayLength ?? 0) * Vegetation.frames * Vegetation.frames, impCount, t1.timeIntervalSince(t0),
+                     (impAlbedo?.arrayLength ?? 0) * TreeImpostors.frames * TreeImpostors.frames, impCount, t1.timeIntervalSince(t0),
                      Double(memoryBytes) / 1e6))
     }
 
@@ -266,6 +269,10 @@ final class Vegetation {
             }
         }
         yardShrubs = speciesModels[Int(TreeSpecies.bush.rawValue)]
+        for (name, e) in (VegetationLoader.manifest("trees.json")?["street"] as? [String: [String: Any]] ?? [:]).sorted(by: { $0.key < $1.key }) {
+            guard let i = add(e, wind: name.hasPrefix("pot") ? 0.05 : 0.16) else { continue }
+            if name.hasPrefix("pot") { potModels.append(i) } else { streetModels.append(i) }
+        }
         for e in scans["shrubs"] as? [[String: Any]] ?? [] { if let i = add(e, wind: 0.08) { wildShrubs.append(i) } }
         for e in scans["small"] as? [[String: Any]] ?? [] { if let i = add(e, wind: 0.04) { smallPlants.append(i) } }
         // Limestone in place of the boulder props (same sizes, so their collision still fits) and the new ledges.
@@ -280,102 +287,43 @@ final class Vegetation {
         }
     }
 
-    /// Bakes each tree's impostor: 8 x 8 views over the upper half of a sphere round it (hemi-octahedral: the views
-    /// spread evenly from level to straight down), its colour, coverage, normal and sky light in each.
-    private func bakeImpostors(queue: MTLCommandQueue) {
-        var treeModels: [Int] = []
+    /// Each tree's impostor, drawn from its near mesh (`TreeImpostors`).
+    private func bakeImpostors(queue: MTLCommandQueue, library: MTLLibrary) {
+        var trees: [Int] = []
         for s in TreeSpecies.allCases where s != .bush {
-            for m in speciesModels[Int(s.rawValue)] where !treeModels.contains(m) { treeModels.append(m) }
+            for m in speciesModels[Int(s.rawValue)] where !trees.contains(m) { trees.append(m) }
         }
-        bakeWith(treeModels, queue: queue)
+        for m in streetModels + potModels where !trees.contains(m) { trees.append(m) }
+        guard let baked = TreeImpostors(device: device, queue: queue, library: library, meshes: trees.map { models[$0].lod0 }) else { return }
+        for (layer, m) in trees.enumerated() { models[m].impostorLayer = layer }
+        (impAlbedo, impNormal, impLayers) = (baked.albedo, baked.normal, baked.layers)
     }
 
-    private var bakeLibrary: MTLLibrary?
+    /// The trees the decorators stood in the pavements and in pots (`CityBox.tree`): a real one in the place of each, as tall
+    /// as it was made. Its boxes are still what is bumped into; the mesher leaves them undrawn.
+    private struct Planted {
+        var position: float3
+        var yaw: Float
+        var scale: Float
+        var model: Int
+        /// The part of a building it stands on, or 0: it goes when that does.
+        var part: UInt32
+    }
+    private var planted: [[Planted]] = []
 
-    private func bakeWith(_ treeModels: [Int], queue: MTLCommandQueue) {
-        guard !treeModels.isEmpty, let lib = bakeLibrary else { return }
-        let N = Vegetation.frames, F = Vegetation.frameSize, S = N * F
-        func array(_ format: MTLPixelFormat) -> MTLTexture {
-            let d = MTLTextureDescriptor()
-            d.textureType = .type2DArray
-            d.pixelFormat = format
-            d.width = S
-            d.height = S
-            d.arrayLength = treeModels.count
-            d.mipmapLevelCount = Int(log2(Double(S))) + 1
-            d.usage = [.shaderRead, .renderTarget]
-            d.storageMode = .private
-            return device.makeTexture(descriptor: d)!
+    private func collectPlanted() {
+        planted = [[Planted]](repeating: [], count: city.chunksPerSide * city.chunksPerSide)
+        for b in city.boxes where b.tree == CityBox.streetTree || b.tree == CityBox.potTree {
+            let street = b.tree == CityBox.streetTree
+            let list = street ? streetModels : potModels
+            guard !list.isEmpty else { continue }
+            let c = b.center, u = PlaceHash.unit(c.x, c.z, 7), v = PlaceHash.unit(c.x, c.z, 8)
+            // A street tree's trunk was built to 2.2 m under its top; the model is 5.3 m tall. A pot's stands on the pot's soil.
+            let foot = street ? b.min.y : b.min.y - 0.64
+            let scale = street ? (b.max.y - b.min.y + 2.2) / 5.3 : 1
+            planted[city.chunkIndex(c.x, c.z)].append(Planted(position: float3(c.x, foot, c.z), yaw: v * 6.2832, scale: scale,
+                                                              model: list[Swift.min(list.count - 1, Int(u * Float(list.count)))], part: b.part))
         }
-        impAlbedo = array(.rgba8Unorm)
-        impNormal = array(.rgba8Unorm)
-        let dd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: S, height: S, mipmapped: false)
-        dd.usage = .renderTarget
-        dd.storageMode = .private
-        let depth = device.makeTexture(descriptor: dd)!
-        let pd = MTLRenderPipelineDescriptor()
-        pd.vertexFunction = lib.makeFunction(name: "veg_bake_vs")
-        pd.fragmentFunction = lib.makeFunction(name: "veg_bake_fs")
-        pd.colorAttachments[0].pixelFormat = .rgba8Unorm
-        pd.colorAttachments[1].pixelFormat = .rgba8Unorm
-        pd.depthAttachmentPixelFormat = .depth32Float
-        guard let pBake = try? device.makeRenderPipelineState(descriptor: pd), let cb = queue.makeCommandBuffer() else { return }
-        var layers: [float4] = []
-        for (layer, mi) in treeModels.enumerated() {
-            let mesh = models[mi].lod0
-            let mid = (mesh.boundsMin.y + mesh.boundsMax.y) * 0.5
-            let R = mesh.viewRadius * 1.02
-            layers.append(float4(mid, R, 0, 0))
-            models[mi].impostorLayer = layer
-            let rp = MTLRenderPassDescriptor()
-            rp.colorAttachments[0].texture = impAlbedo
-            rp.colorAttachments[0].slice = layer
-            rp.colorAttachments[1].texture = impNormal
-            rp.colorAttachments[1].slice = layer
-            for k in 0..<2 {
-                rp.colorAttachments[k].loadAction = .clear
-                rp.colorAttachments[k].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-                rp.colorAttachments[k].storeAction = .store
-            }
-            rp.depthAttachment.texture = depth
-            rp.depthAttachment.loadAction = .clear
-            rp.depthAttachment.clearDepth = 1
-            rp.depthAttachment.storeAction = .dontCare
-            guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
-            enc.setRenderPipelineState(pBake)
-            enc.setDepthStencilState(dsWrite)
-            enc.setCullMode(.none)
-            enc.setVertexBuffer(mesh.vertexBuffer, offset: 0, index: 0)
-            let C = float3(0, mid, 0)
-            for j in 0..<N {
-                for i in 0..<N {
-                    let a = Float(i) / Float(N - 1) * 2 - 1, b = Float(j) / Float(N - 1) * 2 - 1
-                    let px = (a + b) * 0.5, pz = (a - b) * 0.5
-                    let D = normalize(float3(px, Swift.max(0, 1 - abs(px) - abs(pz)), pz))
-                    let view = float4x4.lookAt(eye: C + D * R * 2, target: C, up: float3(0, 1, 0))
-                    var vp = float4x4.ortho(left: -R, right: R, bottom: -R, top: R, near: 0.01, far: R * 4) * view
-                    enc.setViewport(MTLViewport(originX: Double(i * F), originY: Double(j * F), width: Double(F), height: Double(F), znear: 0, zfar: 1))
-                    enc.setScissorRect(MTLScissorRect(x: i * F, y: j * F, width: F, height: F))
-                    enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
-                    for part in mesh.parts {
-                        var m = part.material
-                        enc.setFragmentBytes(&m, length: MemoryLayout<VegMaterialGPU>.stride, index: 2)
-                        enc.setFragmentTexture(part.albedo, index: 0)
-                        enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32, indexBuffer: mesh.indexBuffer,
-                                                  indexBufferOffset: part.start * 4)
-                    }
-                }
-            }
-            enc.endEncoding()
-        }
-        if let blit = cb.makeBlitCommandEncoder() {
-            blit.generateMipmaps(for: impAlbedo!)
-            blit.generateMipmaps(for: impNormal!)
-            blit.endEncoding()
-        }
-        cb.commit()
-        cb.waitUntilCompleted()
-        impLayers = device.makeBuffer(bytes: layers, length: layers.count * MemoryLayout<float4>.stride, options: .storageModeShared)
     }
 
     /// Which of its species' models a tree is drawn with: picked by where it stands.
@@ -393,12 +341,15 @@ final class Vegetation {
     private func buildImpostorInstances() {
         var list: [ImpInstanceGPU] = []
         list.reserveCapacity(city.trees.count)
-        for t in city.trees {
-            guard let mi = modelIndex(t), models[mi].impostorLayer >= 0 else { continue }
+        func add(_ position: float3, _ yaw: Float, _ scale: Float, _ mi: Int) {
+            guard models[mi].impostorLayer >= 0 else { return }
             let m = models[mi]
-            list.append(ImpInstanceGPU(posScale: float4(t.position, t.scale),
-                                       info: float4(Float(m.impostorLayer), t.yaw, 1, 1 / sizeFactor(m, t.scale))))
+            list.append(ImpInstanceGPU(posScale: float4(position, scale),
+                                       info: float4(Float(m.impostorLayer), yaw, 1, 1 / sizeFactor(m, scale))))
         }
+        for t in city.trees { if let mi = modelIndex(t) { add(t.position, t.yaw, t.scale, mi) } }
+        // (A building's own are left out: they go with it, and are too small to miss from as far off as this.)
+        for t in planted.joined() where t.part == 0 { add(t.position, t.yaw, t.scale, t.model) }
         impCount = list.count
         if !list.isEmpty {
             impInstances = device.makeBuffer(bytes: list, length: list.count * MemoryLayout<ImpInstanceGPU>.stride, options: .storageModeShared)
@@ -642,7 +593,7 @@ final class Vegetation {
         frame.eyeTime = float4(eye, time)
         let lod1From = Vegetation.lod1From * treeDetail, impFrom = Vegetation.impFrom * treeDetail
         shadowImpNear = Vegetation.shadowImpFrom * treeDetail
-        frame.imp = float4(impFrom, impFrom + Vegetation.impBand, Float(Vegetation.frames), zoom)
+        frame.imp = float4(impFrom, impFrom + Vegetation.impBand, Float(TreeImpostors.frames), zoom)
         func visible(_ c: float3, _ r: Float) -> Bool {
             for p in planes {
                 let l = length(float3(p.x, p.y, p.z))
@@ -669,39 +620,39 @@ final class Vegetation {
         let cz0 = Swift.max(0, Int(((eye.z - maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
         let cz1 = Swift.min(cps - 1, Int(((eye.z + maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
         var meshCount = 0
+        let down = city.damage?.current.down
+        func stand(_ position: float3, _ yaw: Float, _ scale: Float, _ mi: Int) {
+            let m = models[mi]
+            let sf = sizeFactor(m, scale)
+            let dist = length(position - eye)
+            let d = dist * zoom / sf
+            let isBush = m.impostorLayer < 0
+            let f01 = smoothstep(lod1From, lod1From + Vegetation.lod1Band, d)
+            let far = isBush ? smoothstep(150, 170, d) : smoothstep(impFrom, impFrom + Vegetation.impBand, d)
+            if far >= 1 { return }
+            let h = m.lod0.height * scale
+            let r = Swift.max(h * 0.6, m.lod0.viewRadius * scale)
+            let phase = PlaceHash.unit(position.x, position.z, 3) * 6.28
+            if visible(position + float3(0, h * 0.5, 0), r) {
+                if f01 < 1 { scene[mi * 2].append(inst(position, yaw, scale, f01, 2, 1, phase)); meshCount += 1 }
+                if f01 > 0 { scene[mi * 2 + 1].append(inst(position, yaw, scale, far, f01, 1, phase)); meshCount += 1 }
+            }
+            // Shadows from the light mesh, but for the trees right by the eye on the upper graphics steps: there the full one's,
+            // so the light on the ground comes through between its leaves. In the wide cascade, only close by: past that the
+            // impostors throw it.
+            let sFar = isBush ? far : smoothstep(shadowImpNear, shadowImpNear + 10, d)
+            if dist < reach0 + r { shadow0[mi * 2 + (fineShade && dist < 16 + r ? 0 : 1)].append(inst(position, yaw, scale, isBush ? far : 0, 2, 1, phase)) }
+            if dist < reach1 + r && sFar < 1 { shadow1[mi * 2 + 1].append(inst(position, yaw, scale, sFar, 2, 1, phase)) }
+        }
         if cx0 <= cx1 && cz0 <= cz1 {
             for cz in cz0...cz1 {
                 for cx in cx0...cx1 {
                     let ci = cz * cps + cx
                     let chunk = city.chunks[ci]
                     for t in city.trees[chunk.trees] {
-                        guard let mi = modelIndex(t) else { continue }
-                        let m = models[mi]
-                        let sf = sizeFactor(m, t.scale)
-                        let d = length(t.position - eye) * zoom / sf
-                        let isBush = m.impostorLayer < 0
-                        let f01 = smoothstep(lod1From, lod1From + Vegetation.lod1Band, d)
-                        let far = isBush ? smoothstep(150, 170, d) : smoothstep(impFrom, impFrom + Vegetation.impBand, d)
-                        if far >= 1 { continue }
-                        let h = m.lod0.height * t.scale
-                        let r = Swift.max(h * 0.6, m.lod0.viewRadius * t.scale)
-                        let phase = PlaceHash.unit(t.position.x, t.position.z, 3) * 6.28
-                        let dist = length(t.position - eye)
-                        let inView = visible(t.position + float3(0, h * 0.5, 0), r)
-                        if f01 < 1 {
-                            let i = inst(t.position, t.yaw, t.scale, f01, 2, 1, phase)
-                            if inView { scene[mi * 2].append(i); meshCount += 1 }
-                        }
-                        if f01 > 0 {
-                            let i = inst(t.position, t.yaw, t.scale, far, f01, 1, phase)
-                            if inView { scene[mi * 2 + 1].append(i); meshCount += 1 }
-                        }
-                        // Shadows from the light mesh: its leaves throw nearly the same shade as the full one's. In the
-                        // wide cascade, only close by: past that the impostors throw it.
-                        let sFar = isBush ? far : smoothstep(shadowImpNear, shadowImpNear + 10, d)
-                        if dist < reach0 + r { shadow0[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, isBush ? far : 0, 2, 1, phase)) }
-                        if dist < reach1 + r && sFar < 1 { shadow1[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, sFar, 2, 1, phase)) }
+                        if let mi = modelIndex(t) { stand(t.position, t.yaw, t.scale, mi) }
                     }
+                    for t in planted[ci] where !(t.part != 0 && down?.has(box: t.part) == true) { stand(t.position, t.yaw, t.scale, t.model) }
                     if ready {
                         for s in scatter[ci] {
                             let m = models[Int(s.model)]

@@ -63,6 +63,7 @@ struct CityMesher {
             let b = city.boxes[i]
             let light = lights.isEmpty || b.part == 0 ? nil : lights[PartID.id(b.part)]
             if b.flags & CityBox.hidden != 0 || (down.has(box: b.part) && light == nil) { continue }
+            if b.tree != 0 && !CityMesher.simpleTrees { continue }
             switch lod {
             case .full:
                 if b.flags & CityBox.shell != 0 { continue }

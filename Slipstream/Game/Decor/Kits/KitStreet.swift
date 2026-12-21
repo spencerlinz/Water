@@ -264,6 +264,7 @@ extension KitStreet {
         let c: Float = 0.6
         p.stBox(-0.55, 0.55, c - 0.55, c + 0.55, 0, 0.03, .graphite, solid: false)
         p.stCyl(0, c, 0.36, 0.03, 0.045, .soil, solid: false)
+        let first = p.b.city.boxes.count
         p.stCyl(0, c, 0.15, 0, ht - 2.2, .wood)
         // A lumpy crown of overlapping domes, two greens.
         let k = ht - 2.6
@@ -272,6 +273,7 @@ extension KitStreet {
         p.stBox(0.0, 1.9, c - 0.9, c + 1.3, 2.6 + k * 0.3, 2.6 + k * 0.92, light, solid: false, shape: .dome)
         p.stBox(-1.9, -0.1, c - 1.2, c + 0.9, 2.6 + k * 0.25, 2.6 + k * 0.85, .leaf, solid: false, shape: .dome)
         p.stBox(-0.8, 0.9, c - 0.7, c + 0.8, 2.6 + k * 0.5, 2.6 + k, light, solid: false, shape: .dome)
+        p.tree(CityBox.streetTree, since: first)
         return true
     }
 

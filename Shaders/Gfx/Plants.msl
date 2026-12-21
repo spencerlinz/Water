@@ -32,6 +32,8 @@ vertex BladeOut plant_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     float3 root = I.posScale.xyz;
     float away = length(root - frame.cameraPos);
     float s = I.posScale.w * smoothstep(I.info.z, I.info.z * 0.8, away);
+    // Fewer of them further off, each a little larger.
+    if (I.info.w < 0.5) s *= 1.0 + 0.6 * smoothstep(8.0, 45.0, away);
     if (s <= 0.0 || hexRuin(root, frame) > 0.4) return o;
     float c = cos(I.info.x), sn = sin(I.info.x);
     float3 p = float3(v.pos), n = float3(v.nrm);

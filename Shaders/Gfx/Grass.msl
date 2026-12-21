@@ -194,6 +194,8 @@ vertex BladeOut blade_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
         lean = float2(cos(turn), sin(turn));
         tone.color *= mix(0.84, 1.16, cl.z);
     }
+    // Where the wildflowers have come up they stand over it.
+    if (type != 12u) H *= 1.0 - 0.30 * saturate(abs(f.b - 0.502) * 2.0);
     H *= m * smoothstep(0.0, 1.0, keep) * smoothstep(bf.reach.y, bf.reach.x, dist);
     if (H < 0.012) return o;
     // Fewer and wider with distance, and never thinner than the picture can hold.

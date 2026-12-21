@@ -265,7 +265,7 @@
    "lod0": "yard/rosemary_a_lod0.gltf",
    "lod1": "yard/rosemary_a_lod1.gltf",
    "height": 2.4812355041503906,
-   "radius": 2.1100234985351562,
+   "radius": 2.080270767211914,
    "kind": "plant"
   },
   {
@@ -288,8 +288,8 @@
    "name": "sotol_a",
    "lod0": "yard/sotol_a_lod0.gltf",
    "lod1": "yard/sotol_a_lod1.gltf",
-   "height": 1.6461265087127686,
-   "radius": 1.8294302225112915,
+   "height": 1.6455360651016235,
+   "radius": 1.7850674390792847,
    "kind": "plant"
   }
  ],

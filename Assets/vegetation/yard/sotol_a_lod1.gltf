@@ -67,7 +67,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 79200,
+   "byteLength": 57600,
    "uri": "sotol_a_lod1.bin"
   }
  ],
@@ -75,37 +75,37 @@
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 15840,
+   "byteLength": 11520,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 15840,
-   "byteLength": 15840,
+   "byteOffset": 11520,
+   "byteLength": 11520,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 31680,
-   "byteLength": 10560,
+   "byteOffset": 23040,
+   "byteLength": 7680,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 42240,
-   "byteLength": 5280,
+   "byteOffset": 30720,
+   "byteLength": 3840,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 47520,
-   "byteLength": 15840,
+   "byteOffset": 34560,
+   "byteLength": 11520,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 63360,
-   "byteLength": 15840,
+   "byteOffset": 46080,
+   "byteLength": 11520,
    "target": 34963
   }
  ],
@@ -113,47 +113,47 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 1320,
+   "count": 960,
    "type": "VEC3",
    "min": [
-    -1.787736415863037,
+    -1.6372414827346802,
     0.014999999664723873,
-    -1.6271384954452515
+    -1.7375884056091309
    ],
    "max": [
-    1.6479358673095703,
-    1.6461265087127686,
-    1.7062379121780396
+    1.5832680463790894,
+    1.6455360651016235,
+    1.7391208410263062
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1320,
+   "count": 960,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1320,
+   "count": 960,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5126,
-   "count": 1320,
+   "count": 960,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1320,
+   "count": 960,
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5125,
-   "count": 3960,
+   "count": 2880,
    "type": "SCALAR"
   }
  ]

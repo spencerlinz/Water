@@ -10,7 +10,7 @@ import simd
 /// tile is worked out the first time the eye comes near it, and kept.
 final class PlantField {
     enum Kind: Int, CaseIterable {
-        case bluebonnet, paintbrush, blanket, daisy, leaves, twig, pebbles, reeds, sedge, weed, tallWeed
+        case bluebonnet, paintbrush, blanket, daisy, leaves, twig, pebbles, reeds, sedge, straw, weed, tallWeed
         /// How far off it is drawn, metres, and where its lighter mesh takes over.
         var range: Float {
             switch self {
@@ -18,11 +18,12 @@ final class PlantField {
             case .leaves: return 34
             case .twig, .pebbles: return 26
             case .reeds: return 120
-            case .sedge, .tallWeed: return 60
+            case .sedge, .straw, .tallWeed: return 60
             case .weed: return 40
             }
         }
         var near: Float { self == .reeds ? 22 : self == .leaves ? 11 : 9 }
+        var blooms: Bool { rawValue <= Kind.daisy.rawValue }
         var lies: Bool { self == .leaves || self == .twig || self == .pebbles }
     }
 
@@ -209,12 +210,12 @@ final class PlantField {
             }
         case .leaves:
             // Live oak and elm leaves in a loose drift, curled as they dried; an acorn or two.
-            for k in 0..<(full ? 17 : 8) {
-                let a = Float(k) * 2.4, r = 0.36 * (Float(k) + 0.4).squareRoot() / 4.1 * m.r.range(0.75, 1.25)
-                let l = m.r.range(0.045, 0.080), t = m.r.range(0, 6.283)
+            for k in 0..<(full ? 26 : 11) {
+                let a = Float(k) * 2.4, r = 0.40 * (Float(k) + 0.4).squareRoot() / (full ? 5.1 : 3.4) * m.r.range(0.7, 1.3)
+                let l = m.r.range(0.036, 0.066) * (full ? 1 : 1.25), t = m.r.range(0, 6.283)
                 let p = ring(a) * r + float3(0, m.r.range(0.004, 0.016), 0)
                 let roll = m.r.float()
-                let c = roll < 0.45 ? float3(0.190, 0.108, 0.050) : roll < 0.75 ? float3(0.120, 0.070, 0.036) : roll < 0.92 ? float3(0.270, 0.180, 0.085) : float3(0.150, 0.150, 0.045)
+                let c = roll < 0.45 ? float3(0.150, 0.093, 0.050) : roll < 0.75 ? float3(0.100, 0.064, 0.038) : roll < 0.92 ? float3(0.225, 0.160, 0.088) : float3(0.150, 0.150, 0.045)
                 m.leaf(p, ring(t) * l + float3(0, m.r.range(-0.002, 0.014), 0), l * (full ? 0.42 : 0.7), bend: float3(0, m.r.range(-0.006, 0.014), 0), from: c * 0.8, to: c * 1.15,
                        through: 0.12, segs: full ? 3 : 1, widest: 0.45, sway: 0)
             }
@@ -256,10 +257,11 @@ final class PlantField {
                 m.stick(top, top + float3(0, 0.15, 0), 0.012, 0.011, float3(0.105, 0.052, 0.024), sides: full ? 6 : 3)
                 m.stick(top + float3(0, 0.15, 0), top + float3(0, 0.23, 0), 0.0022, 0.001, float3(0.26, 0.20, 0.09))
             }
-        case .sedge:
+        case .sedge, .straw:
+            let dry = kind == .straw
             for k in 0..<(full ? 34 : 13) {
-                let d = ring(Float(k) * 2.4), h = m.r.range(0.24, 0.46), out = m.r.range(0.10, 0.36)
-                let c = m.r.float() < 0.2 ? float3(0.24, 0.20, 0.09) : float3(0.075, 0.122, 0.036) * m.r.range(0.8, 1.3)
+                let d = ring(Float(k) * 2.4), h = m.r.range(0.24, 0.46) * (dry ? 0.75 : 1), out = m.r.range(0.10, 0.36)
+                let c = m.r.float() < (dry ? 0.8 : 0.2) ? float3(0.27, 0.215, 0.115) * m.r.range(0.7, 1.15) : float3(0.075, 0.115, 0.036) * m.r.range(0.8, 1.3)
                 m.leaf(d * 0.05 * m.r.float(), d * out * 0.5 + float3(0, h, 0), full ? 0.008 : 0.019, bend: d * out * 0.6 + float3(0, -h * 0.35, 0), up: float3(d.z, 0, -d.x),
                        from: c * 0.7, to: c * 1.2, segs: full ? 4 : 2, widest: 0.3)
             }
@@ -375,7 +377,9 @@ final class PlantField {
         let m = city.coverSize / 2
         var r = SplitMix(UInt64(truncatingIfNeeded: id) &* 0x9E3779B97F4A7C15 &+ 77)
         func put(_ k: Kind, _ x: Float, _ z: Float, _ scale: Float, sink: Float = 0) {
-            out[k.rawValue].append(InstanceGPU(posScale: float4(x, city.heightAt(x, z) - sink, z, scale), info: float4(r.float() * 6.2832, r.float(), k.range, k.lies ? 1 : 0)))
+            // Of the flowers fewer and fewer are drawn further off, each to its own distance; the ground has their colour.
+            let far = k.blooms ? k.range * (0.22 + 0.78 * r.float()) : k.range
+            out[k.rawValue].append(InstanceGPU(posScale: float4(x, city.heightAt(x, z) - sink, z, scale), info: float4(r.float() * 6.2832, r.float(), far, k.lies ? 1 : 0)))
         }
         func at(_ x: Float, _ z: Float) -> (type: UInt8, wild: Float, bloom: Float, litter: Float, stands: Float)? {
             guard let k = city.coverIndex(x, z) else { return nil }
@@ -386,8 +390,8 @@ final class PlantField {
         let bare: Set<UInt8> = [GroundType.dirt.rawValue, GroundType.forest.rawValue, GroundType.gravel.rawValue, GroundType.sand.rawValue, GroundType.rock.rawValue, GroundType.mud.rawValue]
         // Flowers.
         if let c = at(ox + 2, oz + 2), c.stands > 0 || c.bloom != 0 {
-            for _ in 0..<200 {
-                let x = ox + r.float() * T, z = oz + r.float() * T, roll = r.float(), pick = r.float(), size = r.range(0.8, 1.2)
+            for _ in 0..<420 {
+                let x = ox + r.float() * T, z = oz + r.float() * T, roll = r.float(), pick = r.float(), size = r.range(0.95, 1.45)
                 guard let g = at(x, z), g.stands > 0.4, grassy.contains(g.type), abs(g.bloom) > 0.05 else { continue }
                 // In knots within the drift.
                 let knot = smoothstep(-0.25, 0.45, Noise.value(x / 1.1, z / 1.1, seed: 31) + 0.5 * Noise.value(x / 4, z / 4, seed: 32))
@@ -396,7 +400,7 @@ final class PlantField {
             }
         }
         // Leaves, twigs, stones.
-        for _ in 0..<44 {
+        for _ in 0..<54 {
             let x = ox + r.float() * T, z = oz + r.float() * T, roll = r.float(), size = r.range(0.8, 1.35)
             guard let g = at(x, z) else { continue }
             let paved = !grassy.contains(g.type) && !bare.contains(g.type) && g.type != GroundType.turf.rawValue
@@ -404,10 +408,16 @@ final class PlantField {
         }
         for _ in 0..<5 {
             let x = ox + r.float() * T, z = oz + r.float() * T, roll = r.float(), size = r.range(0.6, 1.6)
-            guard let g = at(x, z), !(city.waterLevel > city.heightAt(x, z)) else { continue }
+            guard let g = at(x, z), Swift.max(city.waterLevel, city.water?.surface(x, z) ?? -1000) < city.heightAt(x, z) else { continue }
             if roll < g.litter * 0.55 { put(.twig, x, z, size) }
             if bare.contains(g.type) && roll > 0.45 { put(.pebbles, x + r.range(-0.4, 0.4), z + r.range(-0.4, 0.4), size) }
-            if g.type == GroundType.forest.rawValue && r.float() < 0.35 { put(.sedge, x + 0.3, z - 0.2, size * 0.7) }
+        }
+        // Tufts on the cedar brakes' floor, in the thinner places.
+        for _ in 0..<14 {
+            let x = ox + r.float() * T, z = oz + r.float() * T, roll = r.float(), size = r.range(0.5, 1.05)
+            guard let g = at(x, z), g.type == GroundType.forest.rawValue, city.heightAt(x, z) > city.waterLevel else { continue }
+            let thick = Noise.value(x / 7, z / 7, seed: 51) + 0.6 * Noise.value(x / 1.9, z / 1.9, seed: 52)
+            if roll < 0.12 + 0.75 * smoothstep(-0.1, 0.9, thick) { put(r.float() < 0.68 ? .straw : .sedge, x, z, size) }
         }
         // Weeds at the walls' feet.
         if let w = wallWeeds[id] {
@@ -427,6 +437,7 @@ final class PlantField {
                 if h < s + 0.12 && clump > 0.42 && roll < 0.75 { put(.reeds, x, z, size) } else if h > s - 0.05 && clump > -0.1 && roll < 0.5 { put(.sedge, x, z, size) }
             }
         }
+        for k in Kind.allCases where k.blooms { out[k.rawValue].sort { $0.info.z > $1.info.z } }
         return out
     }
 
@@ -465,7 +476,14 @@ final class PlantField {
                     }
                     guard let t = tiles[id] else { continue }
                     for k in kinds.indices where !t[k].isEmpty && d - 3 < kinds[k].range {
-                        lists[k * 2 + ((d - 2) * zoom < kinds[k].near * detail ? 0 : 1)].append((id, t[k].count))
+                        var n = t[k].count
+                        if kinds[k].blooms {
+                            // Those that are drawn as far as this come first.
+                            var lo = 0
+                            while lo < n { let m = (lo + n) / 2; if t[k][m].info.z > d - 3 { lo = m + 1 } else { n = m } }
+                            if n == 0 { continue }
+                        }
+                        lists[k * 2 + ((d - 2) * zoom < kinds[k].near * detail ? 0 : 1)].append((id, n))
                     }
                 }
             }

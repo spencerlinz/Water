@@ -34,6 +34,7 @@ or no-redistribution license is used.
 | [SirDraco65, "Desert Eagle"](https://opengameart.org/content/desert-eagle-0) | Desert Eagle mesh and PBR textures | `Assets/models/desert_eagle/` | CC0 |
 
 | [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) | Austin's vegetation and limestone: bark, leaf, grass and weed sets, scanned shrubs, weeds and rock faces, built into trees, shrubs, grass cards and ledges by `Tools/build_austin_trees.py` and `Tools/build_veg_scans.py` | `Assets/vegetation/`, `Assets/models/ls_*` | CC0; full list in [Docs/credits/vegetation.md](Docs/credits/vegetation.md) |
+| Original work | Austin's yard shrubs (yaupon, Texas sage, rosemary, lantana, century plant, sotol), made by `Tools/build_yard_shrubs.py` | `Assets/vegetation/yard/`, `Assets/vegetation/textures/leaf_yard_*`, `leaf_agave_*` | CC0 |
 | [Poly Haven](https://polyhaven.com) | 65 scanned props for the decor kits (furniture, kitchen, office, workshop, street, yard, waterfront), decimated into three levels by `Tools/blender/build_props.py` | `Assets/models/` | CC0; full list in [Docs/credits/props.md](Docs/credits/props.md) |
 | [Poly Haven](https://polyhaven.com) | Modular urban apartment and factory facades, fire escape, roller shutters and gutters, cut into window units and trim by `Tools/build_facade_models.py` | `Assets/models/facade_kit/` | CC0; full list in [Docs/credits/facades.md](Docs/credits/facades.md) |
 

@@ -174,7 +174,7 @@ def yaupon(rng, k, solid):
 def sage(rng, k, solid):
     """Texas sage: felted silver leaves, close-set; in flower after rain, purple bells."""
     s = Sheet()
-    silver = (0.175, 0.205, 0.130)
+    silver = (0.112, 0.142, 0.084)
     if solid:
         for _ in range(900):
             s.leaf((rng.uniform(-0.05, 1.05), rng.uniform(-0.1, 1.0)), rng.uniform(-3.1, 3.1), rng.uniform(0.08, 0.12), rng.uniform(0.05, 0.07),
@@ -221,7 +221,7 @@ def rosemary(rng, k, solid):
             side = 1 if i % 2 else -1
             s.leaf(at, b + side * rng.uniform(0.35, 0.95), rng.uniform(0.065, 0.10) * (1 - 0.45 * t), 0.0135, vary(rng, pale if rng.random() < 0.28 else dark), tilt=(side * 0.3, 0.1), rib=0.25, profile=0.6, shade=0.7)
         if k == 2 and not solid:
-            for _ in range(5):
+            for _ in range(2):
                 t = rng.uniform(0.35, 0.9)
                 s.dot((along(t)[0] + rng.uniform(-0.03, 0.03), along(t)[1]), 0.013, (0.28, 0.30, 0.62), petals=4, turn=rng.uniform(0, 3))
     return s
@@ -454,10 +454,10 @@ def main():
         ("yaupon_b", lambda r, far: leafy(r, 0, 2.25, 1.6, 420 if far else 1300, 0.62 if far else 0.40, count=8, flowers=0.45, far=far)),
         ("yaupon_ball", lambda r, far: leafy(r, 0, 2.1, 1.55, 400 if far else 1500, 0.52 if far else 0.31, count=3, tight=0.75, flowers=0.0, far=far)),
         ("sage_a", lambda r, far: leafy(r, 1, 2.2, 1.65, 420 if far else 1300, 0.62 if far else 0.42, count=7, upright=0.4, flowers=0.6, far=far)),
-        ("rosemary_a", lambda r, far: leafy(r, 2, 2.0, 1.7, 420 if far else 1200, 0.74 if far else 0.52, count=7, upright=1.1, flowers=0.3, far=far)),
+        ("rosemary_a", lambda r, far: leafy(r, 2, 2.0, 1.7, 420 if far else 1200, 0.74 if far else 0.52, count=7, upright=1.1, flowers=0.2, far=far)),
         ("lantana_a", lambda r, far: leafy(r, 3, 2.0, 1.75, 380 if far else 1100, 0.66 if far else 0.46, count=8, upright=0.2, flowers=0.62, far=far)),
         ("agave_a", lambda r, far: rosette(r, 2.0, 1.75, 34 if far else 46, 0.44, 0, 0.10, 0.10, far=far, skirt=0 if far else 5)),
-        ("sotol_a", lambda r, far: rosette(r, 1.9, 1.7, 110 if far else 260, 0.14 if far else 0.07, 1, 0.22, 0.6, far=far, skirt=0 if far else 30)),
+        ("sotol_a", lambda r, far: rosette(r, 1.9, 1.7, 80 if far else 260, 0.24 if far else 0.075, 1, 0.22, 0.6, far=far, skirt=0 if far else 30)),
     ]
     entries = []
     for k, (name, make) in enumerate(plans):

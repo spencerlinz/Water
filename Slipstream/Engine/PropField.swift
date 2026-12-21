@@ -256,7 +256,7 @@ final class PropField {
                 placed.append(Placed(matrix: (float4(m.columns.0.x, m.columns.1.x, m.columns.2.x, m.columns.3.x),
                                               float4(m.columns.0.y, m.columns.1.y, m.columns.2.y, m.columns.3.y),
                                               float4(m.columns.0.z, m.columns.1.z, m.columns.2.z, m.columns.3.z)),
-                                     center: center, reach: PropField.dressReach, scale: scale, kind: Int32(ki),
+                                     center: center, reach: d.interior ? simd_clamp(k.radius * scale * 80, 28, 100) : PropField.dressReach, scale: scale, kind: Int32(ki),
                                      skyVis: d.interior ? 0.38 : 0.85, paintBits: Float(bitPattern: d.paint.map { PropField.paintBits($0, metallic: 0) } ?? 0),
                                      interior: d.interior, onGround: false, burnt: d.burnt, dressOf: chunkOf[Int(d.group)]))
                 let cx = Swift.min(cellsPerSide - 1, Swift.max(0, Int((center.x + half) / PropField.cellSize)))
@@ -407,7 +407,7 @@ final class PropField {
                         }
                         // Fading out at the end of the range.
                         let out0 = p.reach * 0.85
-                        let keep: Float = d > out0 && p.dressOf < 0 ? Swift.max(0.02, 1 - (d - out0) / (p.reach - out0)) : 1
+                        let keep: Float = d > out0 && (p.dressOf < 0 || p.interior) ? Swift.max(0.02, 1 - (d - out0) / (p.reach - out0)) : 1
                         func inst(_ fade: Float) -> Instance {
                             Instance(r0: p.matrix.0, r1: p.matrix.1, r2: p.matrix.2, extra: float4(fade, p.skyVis, p.paintBits, (p.onGround ? 1 : 0) + (p.burnt ? 2 : 0) + (kind.packed ? 4 : 0)))
                         }

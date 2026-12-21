@@ -1,0 +1,386 @@
+// ============================================================ doors (Engine/DoorStream.swift, Game/Doors.swift)
+//
+// Every doorway's frame and leaves, drawn many at a time. The models (Tools/build_door_models.py) say of each point what
+// it is made of and which leaf it is on; each door brings its colours, its metal, how worn it is, what signs it has and
+// the angles its leaves stand at. The surfaces are made here: grain and brush strokes, paint chipped at the edges, boot
+// marks along the foot, hands' grease round the handles, rust under chips in steel. Uses Facades.msl's helpers.
+
+struct DoorVertex {
+    packed_float3 p;
+    uint nrm;            // snorm8 x, y, z; unorm8 shade
+    packed_float2 uv;
+    uint info;           // material 0-4, part 5-6, a worn edge 7, which sign 8-10
+};
+
+struct DoorInstance {
+    float4 place;        // origin; which way it faces (north, south, west, east)
+    float4 pose;         // the leaves' angles; which are gone (1 A, 2 B); its own noise
+    uint4 look;          // leaf colour, metal; trim colour, wear, painted; signs, lamps lit; number
+};
+
+struct DoorStyle {
+    float4 hang;         // the posts, how far out and how deep; where the leaves meet; an inner door
+    float4 lampA, lampB; // in the doorway's frame; how bright
+};
+
+struct DoorOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float2 uv;
+    float3 at;           // in the doorway's frame, as it stands
+    float2 shut;         // ... and across and up it with the leaves shut
+    float ao;
+    uint info [[flat]];
+    float3 leaf [[flat]];
+    float3 trim [[flat]];
+    float4 own [[flat]]; // metal, wear, noise, painted
+    uint2 marks [[flat]];
+    float2 meet [[flat]]; // where the leaves meet; an inner door
+    float3 out [[flat]];
+    float4 lampA [[flat]];
+    float4 lampB [[flat]];
+};
+
+static float3 doorBytes(uint c) {
+    float3 s = float3(float(c & 255u), float((c >> 8) & 255u), float((c >> 16) & 255u)) / 255.0;
+    return s * s * (s * 0.305 + 0.695);
+}
+
+static float3 doorFacing(float f) {
+    return f < 0.5 ? float3(0, 0, -1) : f < 1.5 ? float3(0, 0, 1) : f < 2.5 ? float3(-1, 0, 0) : float3(1, 0, 0);
+}
+
+// A point (or, `way`, a direction) of a leaf turned on its post. Leaf A swings in one way round, leaf B the other.
+static float3 doorTurn(float3 p, uint part, constant DoorStyle &st, constant DoorInstance &d, bool way) {
+    if (part == 0u) return p;
+    float a = part == 1u ? d.pose.x : -d.pose.y;
+    float3 post = way ? float3(0.0) : float3(part == 1u ? -st.hang.x : st.hang.x, 0.0, st.hang.y);
+    float c = cos(a), s = sin(a);
+    float3 q = p - post;
+    return post + float3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
+}
+
+static bool doorGone(uint part, constant DoorInstance &d) {
+    return part != 0u && (uint(d.pose.z) & part) != 0u;
+}
+
+vertex DoorOut door_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                       constant DoorVertex *verts [[buffer(0)]],
+                       constant FrameUniforms &frame [[buffer(1)]],
+                       constant DoorInstance *doors [[buffer(2)]],
+                       constant DoorStyle &st [[buffer(4)]]) {
+    constant DoorVertex &v = verts[vid];
+    constant DoorInstance &d = doors[iid];
+    uint part = (v.info >> 5) & 3u;
+    float3 out = doorFacing(d.place.w), right = float3(out.z, 0.0, -out.x);
+    float3 p = doorTurn(float3(v.p), part, st, d, false);
+    float3 n = doorTurn(facadeNormal(v.nrm), part, st, d, true);
+    DoorOut o;
+    o.world = hexCollapse(d.place.xyz + right * p.x + float3(0, p.y, 0) + out * p.z, frame);
+    o.position = doorGone(part, d) ? float4(0, 0, -1, 1) : frame.viewProj * float4(o.world, 1.0);
+    o.normal = right * n.x + float3(0, n.y, 0) + out * n.z;
+    o.uv = float2(v.uv);
+    o.at = p;
+    o.shut = float2(v.p.x, v.p.y);
+    o.ao = float((v.nrm >> 24) & 0xFFu) / 255.0;
+    o.info = v.info;
+    o.leaf = doorBytes(d.look.x);
+    o.trim = doorBytes(d.look.y);
+    o.own = float4(float(d.look.x >> 24), float((d.look.y >> 24) & 15u) / 15.0, d.pose.w, float((d.look.y >> 28) & 1u));
+    o.marks = uint2(d.look.z, d.look.w);
+    o.meet = float2(st.hang.z, st.hang.w);
+    o.out = out;
+    float lit = ((d.look.z >> 25) & 1u) != 0u ? 1.0 : 0.0;
+    o.lampA = float4(d.place.xyz + right * st.lampA.x + float3(0, st.lampA.y, 0) + out * st.lampA.z, st.lampA.w * lit);
+    o.lampB = float4(d.place.xyz + right * st.lampB.x + float3(0, st.lampB.y, 0) + out * st.lampB.z, st.lampB.w * lit);
+    return o;
+}
+
+vertex float4 door_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                             constant DoorVertex *verts [[buffer(0)]],
+                             constant matrix_float4x4 &lightVP [[buffer(1)]],
+                             constant DoorInstance *doors [[buffer(2)]],
+                             constant DoorStyle &st [[buffer(4)]],
+                             constant HexRuinUniforms &ruin [[buffer(9)]]) {
+    constant DoorVertex &v = verts[vid];
+    constant DoorInstance &d = doors[iid];
+    uint part = (v.info >> 5) & 3u;
+    if (doorGone(part, d)) return float4(0, 0, -1, 1);
+    float3 out = doorFacing(d.place.w), right = float3(out.z, 0.0, -out.x);
+    float3 p = doorTurn(float3(v.p), part, st, d, false);
+    return lightVP * float4(hexCollapse(d.place.xyz + right * p.x + float3(0, p.y, 0) + out * p.z, ruin), 1.0);
+}
+
+constant float3 doorLampColor = float3(1.0, 0.66, 0.34);
+
+// How much sky reaches a point: all of it outside, little of it a step indoors.
+static float doorSky(DoorOut in, float3 N) {
+    if (in.meet.y > 0.5) return 0.36;
+    return mix(0.34, 1.0, smoothstep(-0.85, 0.05, in.at.z + dot(N, in.out) * 0.3));
+}
+
+// Its own lamps' light on it at night.
+static float3 doorLamps(DoorOut in, float3 N, float3 albedo, float night) {
+    float3 sum = 0.0;
+    for (int k = 0; k < 2; ++k) {
+        float4 l = k == 0 ? in.lampA : in.lampB;
+        if (l.w <= 0.0) continue;
+        float3 d = l.xyz - in.world;
+        float d2 = dot(d, d);
+        // (Wrapped a little round: the lamps light the wall and the steps, and those light the door.)
+        float n = saturate(dot(N, d * rsqrt(d2 + 1e-4)) * 0.75 + 0.25);
+        sum += l.w * n / (d2 + 0.09);
+    }
+    return albedo * doorLampColor * sum * night * 0.55;
+}
+
+static float3 doorMetal(float kind) {
+    return kind < 0.5 ? float3(0.80, 0.56, 0.24) : kind < 1.5 ? float3(0.62, 0.62, 0.61) : kind < 2.5 ? float3(0.27, 0.17, 0.10) : float3(0.055, 0.053, 0.052);
+}
+
+fragment float4 door_fs(DoorOut in [[stage_in]],
+                        constant FrameUniforms &frame [[buffer(1)]],
+                        texture2d<float> sky [[texture(3)]],
+                        depth2d_array<float> shadowMap [[texture(4)]],
+                        texture2d<float> detail [[texture(8)]],
+                        texture2d<float> slopes [[texture(9)]]) {
+    uint mat = in.info & 31u;
+    float edge = float((in.info >> 7) & 1u);
+    float3 Ng = normalize(in.normal);
+    float camDist = length(frame.cameraPos - in.world);
+    float wear = in.own.y;
+    float night = frame.weather.z;
+
+    float2 uv = in.uv;
+    float2 shift = float2(in.own.z * 7.3, in.own.z * 3.1);
+    float4 d = detail.sample(linearRepeat, uv + shift);
+    float stained = 0.0, bump = 0.0, painty = 0.0;
+
+    float3 albedo;
+    float rough, metal = 0.0, specular = 1.0;
+
+    // Where boots and hands go.
+    float low = 1.0 - smoothstep(0.04, 0.42, in.shut.y);
+    float dx = in.shut.x - in.meet.x, dy = in.shut.y - 1.08;
+    float hand = (in.info & 0x60u) != 0u ? exp(-(dx * dx * 34.0 + dy * dy * 16.0)) : 0.0;
+
+    bool trimmed = mat == 1u || mat == 3u || mat == 15u;
+    float3 base = trimmed ? in.trim : in.leaf;
+    if ((mat == 2u || mat == 3u) && in.own.w < 0.5) {
+        // Stained and varnished: the grain dark in the pores, the varnish gone dull and pale where it is worn.
+        stained = 1.0;
+        float g = d.r;
+        albedo = base * mix(0.42, 1.38, g);
+        albedo = mix(albedo, albedo * albedo * 2.2, 0.25);
+        // (Brown before it is orange: a stain sits over the timber's own grey.)
+        albedo = mix(albedo, float3(dot(albedo, float3(0.35, 0.5, 0.15))) * float3(1.08, 0.98, 0.86), 0.34);
+        float worn = smoothstep(0.86 - 0.24 * wear, 0.98 - 0.20 * wear, d.g + edge * 0.16 + low * 0.14 + hand * 0.12);
+        albedo = mix(albedo, float3(0.34, 0.25, 0.165) * mix(0.55, 1.1, g), worn * 0.55);
+        rough = mix(0.30, 0.44, 1.0 - g) + worn * 0.32;
+        bump = 0.55;
+    } else if (mat <= 3u || mat == 6u || mat == 15u) {
+        // Painted: timber, or steel.
+        bool steel = mat == 6u || mat == 15u;
+        albedo = base * (steel ? 0.97 + 0.05 * d.b : 0.90 + 0.17 * d.b) * mix(1.0, 0.86, d.a);
+        rough = steel ? 0.46 : 0.36 + 0.14 * d.b;
+        float t = 0.83 - 0.15 * wear - edge * (0.10 + 0.20 * wear) - low * 0.09 * wear;
+        float chip = smoothstep(t, t + 0.025, d.g);
+        float3 under;
+        if (steel) {
+            float rust = saturate(d.a * 1.4 - 0.1);
+            under = mix(float3(0.20, 0.19, 0.18), float3(0.26, 0.105, 0.04) * mix(0.5, 1.2, d.r), rust);
+            // Rust weeps down from the chips.
+            float weep = smoothstep(0.62, 0.95, detail.sample(linearRepeat, uv * float2(1.7, 0.16) + shift).b) * smoothstep(0.45, 0.8, d.a) * wear;
+            albedo = mix(albedo, float3(0.22, 0.10, 0.045), weep * 0.5);
+            rough = mix(rough, 0.8, weep * 0.6);
+        } else {
+            under = float3(0.36, 0.27, 0.18) * mix(0.45, 1.1, d.r);
+        }
+        // A line of older paint round each chip.
+        float ring = smoothstep(t - 0.03, t, d.g) - chip;
+        albedo = mix(albedo, base * 0.55 + 0.16, ring * 0.45);
+        albedo = mix(albedo, under, chip * 0.92);
+        rough = mix(rough, 0.82, chip);
+        painty = steel ? 0.10 : 0.55;
+    } else if (mat == 4u) {
+        float3 m = doorMetal(in.own.x);
+        float tarnish = saturate(d.a * 0.9 + (1.0 - in.ao) * 0.9 - 0.25);
+        tarnish *= in.own.x < 0.5 ? 1.0 : 0.5;
+        albedo = m * mix(1.08, 0.40, tarnish) * (0.92 + 0.14 * d.g);
+        if (in.own.x < 0.5) albedo = mix(albedo, albedo * float3(0.86, 0.96, 0.92), tarnish);
+        rough = mix(0.20, 0.52, tarnish) + 0.10 * d.g;
+        metal = in.own.x > 2.5 ? 0.35 : 1.0;
+        // Rubbed bright on the edges.
+        albedo *= 1.0 + edge * 0.25;
+    } else if (mat == 5u) {
+        albedo = float3(0.036, 0.035, 0.034) * (0.7 + 0.8 * d.g);
+        rough = 0.50 + 0.2 * d.a;
+        metal = 0.25;
+    } else if (mat == 7u) {
+        // Brushed stainless, scuffed.
+        float b = detail.sample(linearRepeat, uv.yx * float2(3.0, 0.4) + shift).b;
+        albedo = float3(0.58, 0.575, 0.56) * (0.86 + 0.18 * b) * mix(1.0, 0.72, d.a * saturate(low + 0.3) * (0.5 + wear));
+        rough = 0.27 + 0.16 * b + 0.14 * d.g;
+        metal = 1.0;
+    } else if (mat == 8u) {
+        albedo = base * (0.94 + 0.1 * d.b) * mix(1.0, 0.88, d.a);
+        rough = 0.34 + 0.12 * d.g;
+        metal = 0.85;
+        albedo = mix(albedo, float3(0.5), smoothstep(0.93, 0.99, d.g + edge * 0.1 * wear) * 0.6);
+    } else if (mat == 9u) {
+        albedo = float3(0.022) * (0.7 + 0.8 * d.g);
+        rough = 0.72;
+    } else if (mat == 10u) {
+        albedo = float3(0.33, 0.315, 0.285) * (0.72 + 0.36 * d.g) * mix(1.0, 0.72, d.a);
+        rough = 0.78;
+        specular = 0.7;
+    } else if (mat == 11u) {
+        // Coir: short stiff fibres, a dark border, trodden flat down the middle.
+        float2 q = uv * 190.0;
+        float f = facadeNoise2(q) * 0.55 + facadeNoise2(q.yx * 0.43 + 9.0) * 0.45;
+        f = mix(0.5, f, saturate(1.0 - camDist / 9.0));
+        albedo = float3(0.20, 0.128, 0.066) * (0.35 + 1.15 * f) * mix(1.0, 0.7, d.a);
+        rough = 0.95;
+        specular = 0.3;
+    } else {
+        // The lamps' glass.
+        albedo = float3(0.74, 0.72, 0.66);
+        rough = 0.24;
+    }
+
+    // Dirt: kicked along the foot, thumbed in round the handle, washed in to every corner.
+    if (mat <= 3u || mat == 6u || mat == 15u || mat == 8u) {
+        float grime = saturate(low * (0.25 + 0.75 * d.a) * (0.35 + 0.8 * wear) + hand * (0.22 + 0.4 * wear) + (1.0 - in.ao) * 0.40);
+        albedo = mix(albedo, albedo * 0.34 + float3(0.022, 0.018, 0.013), grime * 0.75);
+        rough = mix(rough, 0.68, grime * 0.6);
+    }
+
+    float3 N = Ng;
+    if (frame.gfx.x > 1.5 && camDist < 9.0 && bump + painty > 0.0) {
+        float4 s = slopes.sample(linearRepeat, uv + shift) * 2.0 - 1.0;
+        float fade = 1.0 - smoothstep(5.0, 9.0, camDist);
+        float2 t = stained > 0.0 ? s.xy * bump : s.zw * painty;
+        N = perturb(Ng, in.world, uv, float3(t * fade, 1.0), 1.0);
+    }
+
+    float soot = 0.94 * hexRuin(in.world, frame);
+    albedo *= 1.0 - soot;
+    float occl = mix(0.25, 1.0, in.ao);
+    float3 c = shadeWorld(albedo, rough, metal, specular, occl, doorSky(in, Ng), N, Ng, in.world, frame, sky, shadowMap);
+    if (night > 0.0 && in.lampA.w > 0.0 && soot < 0.3) {
+        float3 l = doorLamps(in, N, albedo * occl, night);
+        if (mat == 12u) l = doorLampColor * float3(1.0, 1.1, 1.25) * 5.5 * night * (0.7 + 0.3 * saturate(dot(Ng, normalize(frame.cameraPos - in.world))));
+        float haze = saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+        c += l * (1.0 - haze);
+    }
+    return float4(c, 1.0);
+}
+
+// Panes; signs, numbers and gilt lettering stuck on them or on the door; and the lamps' light on the wall round them.
+fragment float4 door_glass_fs(DoorOut in [[stage_in]],
+                              float4 under [[color(0)]],
+                              constant FrameUniforms &frame [[buffer(1)]],
+                              texture2d<float> sky [[texture(3)]],
+                              depth2d_array<float> shadowMap [[texture(4)]],
+                              texture2d<float> detail [[texture(8)]],
+                              texture2d<float> signs [[texture(10)]]) {
+    uint mat = in.info & 31u;
+    float3 Ng = normalize(in.normal);
+    float3 toCam = frame.cameraPos - in.world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float ruin = hexRuin(in.world, frame);
+    if (ruin > 0.3) return float4(0.0);
+    bool behind = dot(Ng, V) < 0.0;
+    if (behind) Ng = -Ng;
+
+    if (mat == 20u) {
+        // The lamp's light on the wall it hangs on: brightens what is drawn there already, by how bright it is (so the
+        // brick stays brick), most just round it and more below than over its roof. None in the open doorway.
+        if (frame.weather.z <= 0.0 || in.lampA.w <= 0.0 || behind || (abs(in.at.x) < 0.81 && in.at.y < 2.46)) return float4(0.0);
+        float e = 0.0;
+        for (int k = 0; k < 2; ++k) {
+            float4 l = k == 0 ? in.lampA : in.lampB;
+            float3 to = l.xyz - in.world;
+            float d2 = dot(to, to);
+            float3 dir = to * rsqrt(d2 + 1e-4);
+            e += l.w * saturate(dot(Ng, dir)) / (d2 + 0.045) * (1.0 - 0.8 * smoothstep(0.35, 0.8, -dir.y));
+        }
+        float edge = saturate(1.0 - dot(in.uv, in.uv));
+        e *= smoothstep(0.0, 0.7, edge);
+        float haze = saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+        float3 wall = under.rgb / (dot(under.rgb, float3(0.3, 0.5, 0.2)) + 0.030);
+        return float4(doorLampColor * wall * (e / (1.0 + 0.20 * e)) * 0.36 * frame.weather.z * (1.0 - haze), 0.0);
+    }
+
+    float skyVis = doorSky(in, Ng);
+    if (mat == 16u || mat == 17u || mat == 18u) {
+        float seed = floor(in.own.z * 97.0);
+        float4 g = facadeGlass(Ng, V, in.world, float3(0.86, 0.90, 0.88), 0.0, mat == 17u ? 0.30 : 0.03, seed, frame, sky, shadowMap);
+        // Indoors there is little for a pane to mirror.
+        g *= mix(0.35, 1.0, smoothstep(0.34, 0.9, skyVis));
+        float3 c = g.rgb;
+        float a = g.a;
+        float4 d = detail.sample(linearRepeat, in.uv * 0.8 + in.own.z * 5.0);
+        float3 ambient = skyAmbient(Ng, sky) * frame.ambient * skyVis + frame.sunColor * saturate(dot(Ng, frame.sunDir)) * 0.12 * step(0.9, skyVis);
+        // Never quite clean: a film, smears where hands push it.
+        float dx = in.shut.x - in.meet.x, dy = in.shut.y - 1.15;
+        float film = 0.02 + 0.05 * d.a + 0.10 * exp(-(dx * dx * 12.0 + dy * dy * 9.0)) * d.g;
+        if (mat == 17u) film = 0.62 + 0.10 * d.b;
+        c += ambient * 0.42 * film * (1.0 - a);
+        a += film * (1.0 - a);
+        if (mat == 18u) {
+            // Wired: a mesh of fine steel in it, an eighth of a metre in ten squares.
+            float2 q = in.uv / 0.0135;
+            float2 w = fwidth(q);
+            float2 l = saturate((0.045 + w * 0.5 - abs(fract(q) - 0.5)) / max(w, 1e-4)) * saturate(0.09 / max(w, 1e-4));
+            float wire = saturate(max(l.x, l.y)) * 0.8;
+            c = mix(c, ambient * 0.20, wire);
+            a = mix(a, 1.0, wire);
+        }
+        if (frame.weather.z > 0.0 && mat == 17u) c += doorLampColor * 0.03 * frame.weather.z;
+        return float4(c, a);
+    }
+
+    float2 uv = in.uv;
+    float3 albedo;
+    float alpha, rough = 0.5, metal = 0.0;
+    if (mat == 14u || mat == 21u) {
+        // The number, however many figures it has, in the middle of the place for four.
+        uint n = in.marks.y;
+        if (n == 0u) return float4(0.0);
+        int len = n < 10u ? 1 : n < 100u ? 2 : n < 1000u ? 3 : 4;
+        float x = uv.x - (4.0 - float(len)) * 0.5;
+        int k = int(floor(x));
+        if (k < 0 || k >= len) return float4(0.0);
+        uint digit = n;
+        for (int i = k; i < len - 1; ++i) digit /= 10u;
+        digit %= 10u;
+        float fx = (fract(x) - 0.5) * 0.80 + 0.5;
+        float2 q = float2((float(digit) + fx) * 204.0 / 2048.0, (7.0 + uv.y) / 8.0);
+        alpha = signs.sample(linearClamp, q, gradient2d(dfdx(uv) * float2(0.08, 0.125), dfdy(uv) * float2(0.08, 0.125))).a;
+        albedo = mat == 21u ? float3(0.82, 0.60, 0.26) : max(doorMetal(in.own.x), float3(0.5, 0.42, 0.26) * step(2.5, in.own.x));
+        metal = 0.8;
+        rough = 0.34;
+    } else {
+        uint slot = (in.info >> 8) & 7u;
+        uint k = (in.marks.x >> (slot * 5u)) & 31u;
+        if (k > 27u) return float4(0.0);
+        float2 cell = float2(float(k & 3u), float(k >> 2)) + clamp(uv, 0.004, 0.996);
+        float4 s = signs.sample(linearClamp, cell / float2(4.0, 8.0), gradient2d(dfdx(uv) / float2(4.0, 8.0), dfdy(uv) / float2(4.0, 8.0)));
+        alpha = s.a;
+        albedo = s.rgb;
+        if (mat == 19u) {
+            metal = 0.8;
+            rough = 0.32;
+            albedo *= 1.15;
+        } else if (behind) {
+            albedo = float3(0.52, 0.50, 0.45);   // the back of the paper
+        }
+    }
+    if (alpha < 0.01) return float4(0.0);
+    float3 c = shadeWorld(albedo, rough, metal, 0.8, 1.0, skyVis, Ng, Ng, in.world, frame, sky, shadowMap);
+    if (frame.weather.z > 0.0 && in.lampA.w > 0.0) c += doorLamps(in, Ng, albedo, frame.weather.z);
+    return float4(c * alpha, alpha);
+}

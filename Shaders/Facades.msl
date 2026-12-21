@@ -593,3 +593,5 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
         emit += max(street - skyEnv, float3(-1.0)) * F * frame.ambient;
     }
 }
+
+#include "Gfx/Doors.msl"

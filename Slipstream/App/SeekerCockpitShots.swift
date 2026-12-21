@@ -149,6 +149,12 @@ enum SeekerCockpitShots {
             board(false, stops: stops)
             play(me, game, render, seconds: 1)
             snap("eye_seated")
+            // Where the camera is in its torso's frame (the parts' units), and how far it looks up in it.
+            let tp = game.pose(of: m).torso
+            let local = tp.inverse.transformPoint(frame.eye) / k
+            let look = normalize(tp.inverse.transformDir(float3(-sin(frame.yaw) * cos(frame.pitch), sin(frame.pitch), -cos(frame.yaw) * cos(frame.pitch))))
+            print(String(format: "seated: eye (%.3f, %.3f, %.3f) in the torso, looking %.1f° up in it", local.x, local.y, local.z,
+                         asin(simd_clamp(look.y, -1, 1)) * 180 / .pi))
             // Looking down, left and right from the seat.
             for (name, dy, dp): (String, Float, Float) in [("down", 0, -0.6), ("left", 0.9, -0.1), ("right", -0.9, -0.1), ("up", 0, 0.5)] {
                 let yaw = m.yaw + dy, pitch = dp
@@ -233,6 +239,22 @@ enum SeekerCockpitShots {
                 cab("cab_\(name)_side", u: u, side: true, close: 0.6)
                 Presenter.seekerEyesDark = false
             }
+        }
+        // From the seat as the hatch shuts in front of them, held at each moment (`seat`, only when asked for).
+        if only.contains("seat") {
+            for u: Float in [0.74, 0.78, 0.82, 0.85, 0.88, 0.91, 1.0] {
+                reset()
+                m.pilot = me.id
+                me.mechID = m.id
+                m.embarkT = u
+                presenter.directedCamera = nil
+                me.yaw = m.yaw
+                me.pitch = 0
+                settle()
+                snap("seat_\(Int(u * 100))")
+                print(String(format: "seat u %.2f: hatch %.1f°", u, Game.seekerHatchAngle(m) * 180 / .pi))
+            }
+            reset()
         }
         // The pilot set down on the step and ducking in, square from the side, close.
         if only.isEmpty || only.contains("pilot") {

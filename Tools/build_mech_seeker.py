@@ -142,8 +142,9 @@ THIGH = 1.55
 SHIN = 1.6
 ANKLE = 0.33
 SHOULDER = (1.6, 1.7, 0.15)
-EYE = (0.0, 2.09, -0.5)     # the pilot's eyes in the seat in the robot's head (the game's cockpit point; `SEAT_EYE`)
+EYE = (0.0, 2.11, -0.62)    # the pilot's eyes in the seat in the robot's head (the game's cockpit point; `SEAT_EYE`)
 EYE_DX = 0.24
+GOGGLE = 0.85            # the goggles' size, of the dome head's
 VINE_FRONT = (0.0, 0.3, -0.8)
 VINE_BACK = (0.0, 2.1, 0.7)
 UPPER = 1.5
@@ -1228,12 +1229,13 @@ HEAD_AXES = ((0, 1, 0), (1, 0, 0), (0, 0, -1))
 SHELL = 0.035                 # the head's shell, and the hatch's
 HT0, HT1 = 1.2, 2.3           # the hatch from the brow band's lower edge (T from the head's top) down to the chin
 HP = 1.05                     # its sides, round from the front either way (P, about the head's up axis)
-WT0, WT1, WP = 1.30, 1.704, 0.42  # the window in it (its foot just over the instrument dash inside)
+WT0, WT1, WP = 1.25, 1.704, 0.42  # the window in it (its foot just over the instrument dash inside)
+SEAT_DZ = -0.12               # the seat, its consoles and controls: this far forward of where they were first, the eye near the glass
 TREAD_T = 1.96                # the rubber tread inside the chin, from here down: the step
 HINGE_S = np.array([0.0, 1.85, -0.645])    # the hatch's hinge pin, along X, at the front of the collar
 SEAT_EYE = np.array(EYE)                 # the pilot's eyes, seated
 RAM_BASE = np.array([0.18, 2.0, -0.32])   # each ram's clevis on the head's inside wall (x mirrored)
-RAM_LUG = np.array([0.15, 1.93, -0.0])    # each ram's lug on the hatch: x, y as shut; z on its inner face (set below)
+RAM_LUG = np.array([0.16, 1.93, -0.0])    # each ram's lug on the hatch: x, y as shut; z on its inner face (set below)
 LATCH_P = 0.55                # the two latch bolts in the top rail, round from the front
 HATCH_OPEN = math.pi / 2
 FRONT = math.pi / 2           # P of the head's front
@@ -1246,6 +1248,34 @@ def head_pt(T, P, grow=0.0):
 def head_grid(t0, t1, p0, p1, nt, np_, grow=0.0):
     T, P = np.meshgrid(np.linspace(t0, t1, nt), np.linspace(p0, p1, np_), indexing="ij")
     return head_pt(T, P, grow)
+
+
+# The hatch's outline narrows at the chin: below JAW_T its sides come in from HP to JAW_P at its foot, so that nothing of
+# it lies far behind the hinge line (those parts would swing up into the cab, through the pilot's consoles, as it
+# opens). The fixed shell fills the corners either side.
+JAW_T, JAW_P = 1.96, 0.62
+
+
+def jaw_half(T):
+    """How far round from the front the hatch reaches at T (its half-width, in P)."""
+    u = np.clip((np.asarray(T, dtype=np.float64) - JAW_T) / (HT1 - JAW_T), 0, 1)
+    return HP + (JAW_P - HP) * u * u * (3 - 2 * u)
+
+
+def jaw_grid(t0, t1, side, nt, np_, grow=0.0, inner=True):
+    """The chin's grid: the hatch's own (side 0, from one edge to the other), or a corner the fixed shell fills
+    (side -1 or 1: from the hatch's edge out to HP)."""
+    Ts = np.linspace(t0, t1, nt)
+    rows = []
+    for T in Ts:
+        h = float(jaw_half(T))
+        if side == 0:
+            P = np.linspace(FRONT - h, FRONT + h, np_)
+        else:
+            a, b = sorted((FRONT + side * h, FRONT + side * HP))
+            P = np.linspace(a, b, np_)
+        rows.append(head_pt(np.full(np_, T), P, grow))
+    return np.array(rows)
 
 
 def inner_z(x, y, grow=-SHELL):
@@ -1294,6 +1324,9 @@ def cab_fixed(m):
     # The crown, down to the brow band's lower edge; round the sides and back between the hatch's two sides.
     plate(m, head_grid(0.0, HT0, -math.pi, math.pi, nt, 49), SHELL, "paint", RB_C)
     plate(m, head_grid(HT0, HT1, FRONT + HP, FRONT - HP + 2 * math.pi, 13, 37), SHELL, "paint", RB_C)
+    # (And the two corners either side of the hatch's chin, where its outline narrows.)
+    for side in (-1, 1):
+        plate(m, jaw_grid(JAW_T, HT1, side, 6, 5), SHELL, "paint", RB_C)
     # The collar under it: from the ring the hatch's foot closes on, down into the chest plate.
     ring = head_grid(HT1, HT1, -math.pi, math.pi, 1, 33)[0]
     rings = []
@@ -1315,10 +1348,10 @@ def cab_fixed(m):
     smooth_grid(m, W, "paint2", axis - W)
     bm.polygon(m, sq[:-1:4][::-1] + np.array([0, 1.52, 0]), "rubber", outward=(0, 1, 0))
     # The seat: a bucket low in the head, a headrest behind the pilot's head; a console with a stick at each hand.
-    bm.box(m, -0.1, 0.1, 1.79, 1.82, -0.53, -0.39, "rubber", bevel=0.012)
-    bm.obox(m, (0, 1.98, -0.385), ((1, 0, 0), unit((0, 1, 0.1)), unit((0, -0.1, 1))), (0.1, 0.16, 0.018), "rubber", bevel=0.012)
-    bm.obox(m, (0, 2.1, -0.44), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.055, 0.045, 0.018), "rubber", bevel=0.012)
-    bm.box(m, -0.012, 0.012, 1.8, 2.08, -0.42, -0.4, "frame", bevel=0.004)
+    bm.box(m, -0.1, 0.1, 1.79, 1.82, -0.585, -0.48, "rubber", bevel=0.012)
+    bm.obox(m, (0, 1.98, -0.385 + SEAT_DZ), ((1, 0, 0), unit((0, 1, 0.1)), unit((0, -0.1, 1))), (0.1, 0.16, 0.018), "rubber", bevel=0.012)
+    bm.obox(m, (0, 2.1, -0.44 + SEAT_DZ), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.055, 0.045, 0.018), "rubber", bevel=0.012)
+    bm.box(m, -0.012, 0.012, 1.8, 2.08, -0.42 + SEAT_DZ, -0.4 + SEAT_DZ, "frame", bevel=0.004)
     # The hinge: three knuckles on brackets at the front of the collar, a chrome pin through them and the hatch's two.
     for x0, x1 in ((-0.17, -0.11), (-0.025, 0.025), (0.11, 0.17)):
         cylinder(m, HINGE_S + (x0, 0, 0), HINGE_S + (x1, 0, 0), 0.022, "frame", 12)
@@ -1427,7 +1460,8 @@ def hatch_instruments(m):
         y = 2.115
         T = math.acos((y - RB_C[1]) / RB_R[0])
         p = head_pt(T, FRONT - sx * 0.55, -SHELL - 0.004)
-        Rc, Uc, Nc = _axes_facing(SEAT_EYE - p)
+        # (Turned to a point a hand behind the pilot's eye: turned to the eye itself, so close, they'd stand edge-on.)
+        Rc, Uc, Nc = _axes_facing(SEAT_EYE + np.array([0.0, 0.0, 0.12]) - p)
         P = (p, Rc, Uc, Nc)
         obox(m, p - Nc * 0.003, (Rc, Uc, Nc), (0.019, 0.045, 0.006), "panel", bevel=0.003)
         small_lamp(m, P, 0.0, 0.032, 0.009, 0.004, BLOOD, 0.25)
@@ -1445,7 +1479,7 @@ def hatch_instruments(m):
                  np.array([sx * 0.07, 1.99, inner_z(0.07, 1.99) + 0.004])], 0.0065, rng, thorns=0.3, wiggle=0.3, sides=5)
         y = 2.115
         p = head_pt(math.acos((y - RB_C[1]) / RB_R[0]), FRONT - sx * 0.55, -SHELL - 0.004)
-        Rc, Uc, Nc = _axes_facing(SEAT_EYE - p)
+        Rc, Uc, Nc = _axes_facing(SEAT_EYE + np.array([0.0, 0.0, 0.12]) - p)
         out = Rc if np.dot(Rc, (sx, 0, 0)) > 0 else -Rc
         vine(S, [p + Uc * 0.07 + out * 0.03 - Nc * 0.004, p + Uc * 0.04 + out * 0.024 + Nc * 0.008,
                  p + out * 0.025 + Nc * 0.01, p - Uc * 0.045 + out * 0.023 + Nc * 0.007, p - Uc * 0.075 + out * 0.03 - Nc * 0.004],
@@ -1454,24 +1488,18 @@ def hatch_instruments(m):
 
 
 def cab_controls(m):
-    """The consoles at the pilot's hips, the stick on the right and the throttle on the left, each with switches and a
-    small display at its front end turned up to the pilot; and the panel overhead, in the brow."""
-    e = SEAT_EYE
+    """A rail at each of the pilot's thighs with the stick on the right and the throttle on the left, switches and a knob
+    behind each; and the panel overhead, in the brow. (The rails are low and inboard: the rams run above them, and the
+    rams' lugs on the hatch sit just in front of the stick's grip, rising away from it as the hatch opens.)"""
     for sx in (-1, 1):
-        bm.box(m, sx * 0.11, sx * 0.19, 1.84, 1.91, -0.46, -0.34, "panel", bevel=0.008)
-        top = (np.array([sx * 0.15, 1.91, -0.4]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
-        pod_at = np.array([sx * 0.15, 1.925, -0.455])
-        Rp, Up, Np = _axes_facing(e - pod_at)
-        obox(m, pod_at - Np * 0.008, (Rp, Up, Np), (0.034, 0.024, 0.008), "panel", bevel=0.003)
-        bm.box(m, sx * 0.125, sx * 0.175, 1.905, 1.925, -0.46, -0.44, "frame", bevel=0.003)
-        small_mfd(m, (pod_at, Rp, Up, Np), 0.0, 0.0, 0.024, 0.0155, "status" if sx > 0 else "engine",
-                  EMBER if sx > 0 else BLOOD, 50 + sx, keys=2)
+        bm.box(m, sx * 0.1, sx * 0.135, 1.80, 1.845, -0.53, -0.39, "panel", bevel=0.006)
+        top = (np.array([sx * 0.1175, 1.845, -0.44]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
         for k in range(3):
-            small_toggle(m, top, -0.02 + k * 0.02, -0.05, 1 if k % 2 else -1)
-        bm._knob(m, top, 0.022, -0.028, 0.008)
+            small_toggle(m, top, 0.0, -0.03 + k * 0.016, 1 if k % 2 else -1)
+        bm._knob(m, top, 0.0, -0.043, 0.007)
     # The stick, on the right: a rubber boot, the shaft and a grip a hand high (about 12 cm), hat, button and trigger.
-    base = np.array([0.15, 1.91, -0.41])
-    lathe(m, base, (0, 1, 0), [(0, 0.02), (0.006, 0.019), (0.011, 0.014), (0.015, 0.009), (0.017, 0.006)], "rubber", 12)
+    base = np.array([0.11, 1.845, -0.505])
+    lathe(m, base, (0, 1, 0), [(0, 0.016), (0.006, 0.015), (0.011, 0.011), (0.015, 0.008), (0.017, 0.006)], "rubber", 12)
     tip = base + np.array([0.0, 0.034, -0.005])
     cylinder(m, base + (0, 0.012, 0), tip, 0.0045, "chrome", 8)
     gax = unit(np.array([0.0, 1.0, -0.15]))
@@ -1482,13 +1510,19 @@ def cab_controls(m):
     obox(m, grip - fwd * 0.0115 + gax * 0.005, ((1, 0, 0), gax, fwd), (0.0042, 0.0065, 0.0028), "frame", bevel=0.0014)
     cylinder(m, grip + gax * 0.011 + np.array([-0.009, 0, 0]), grip + gax * 0.011 + np.array([-0.012, 0, 0]), 0.0026, "red", 8)
     # The throttle, on the left: a slotted quadrant and two levers with T-handles.
-    for dx in (-0.016, 0.016):
-        bm.box(m, -0.15 + dx - 0.005, -0.15 + dx + 0.005, 1.91, 1.919, -0.445, -0.375, "frame", bevel=0.002)
-    for x, z in ((-0.156, -0.425), (-0.144, -0.415)):
-        a = np.array([x, 1.912, z])
+    for dx in (-0.008, 0.008):
+        bm.box(m, -0.1175 + dx - 0.004, -0.1175 + dx + 0.004, 1.845, 1.853, -0.53, -0.465, "frame", bevel=0.002)
+    for x, z in ((-0.1215, -0.505), (-0.1135, -0.495)):
+        a = np.array([x, 1.847, z])
         b = a + np.array([0.0, 0.036, -0.012])
         cylinder(m, a, b, 0.003, "chrome", 8)
-        cylinder(m, b + np.array([-0.009, 0, 0]), b + np.array([0.009, 0, 0]), 0.0048, "horn", 10)
+        cylinder(m, b + np.array([-0.007, 0, 0]), b + np.array([0.007, 0, 0]), 0.0045, "horn", 10)
+    S = Strands()
+    rng = vrng(312)
+    for sx in (-1, 1):
+        vine(S, [np.array([sx * 0.2, 1.87, -0.38]), np.array([sx * 0.16, 1.85, -0.41]), np.array([sx * 0.137, 1.835, -0.45]),
+                 np.array([sx * 0.138, 1.825, -0.48]), np.array([sx * 0.132, 1.805, -0.52])], 0.007, rng, thorns=0.3, wiggle=0.3, sides=5)
+    S.flush(m)
     # Overhead, in the brow between the latches' keepers: breakers, the dome lamp, and the hatch's manual release (it
     # bleeds the rams and draws the bolts; the hatch falls open on its own weight).
     T = 0.98
@@ -1510,14 +1544,12 @@ def cab_controls(m):
         cylinder(m, h + Ro * (sx * 0.018), h + Ro * (sx * 0.018) + No * 0.016, 0.0028, "chrome", 6)
     obox(m, h + No * 0.016, (Ro, Uo, No), (0.024, 0.005, 0.004), "red", bevel=0.002, tags={"hazard": True})
     bm._label(m, over, 0.03, 0.004, "HATCH", 0.0045)
-    # Its vines in here too: down the back wall over each console's outer edge to the floor, and along the overhead.
+    # Its vines in here too: down the back wall over each console's outer edge to the floor (above), and along the
+    # overhead.
     S = Strands()
-    rng = vrng(312)
-    for sx in (-1, 1):
-        vine(S, [np.array([sx * 0.2, 2.02, -0.36]), np.array([sx * 0.195, 1.93, -0.37]), np.array([sx * 0.192, 1.918, -0.41]),
-                 np.array([sx * 0.19, 1.9, -0.45]), np.array([sx * 0.17, 1.83, -0.47])], 0.008, rng, thorns=0.3, wiggle=0.35, sides=5)
+    rng = vrng(313)
     vine(S, [head_pt(0.6, FRONT + 0.4, -SHELL - 0.004), _on(over, 0.078, 0.03, 0.004), _on(over, 0.08, -0.01, 0.006),
-             _on(over, 0.076, -0.036, 0.004), head_pt(1.12, FRONT - 0.2, -SHELL - 0.006)], 0.006, rng, thorns=0.2, wiggle=0.3, sides=5)
+             _on(over, 0.076, -0.036, 0.004), head_pt(1.06, FRONT - 0.2, -SHELL - 0.006)], 0.006, rng, thorns=0.2, wiggle=0.3, sides=5)
     S.flush(m)
 
 
@@ -1543,7 +1575,8 @@ def hatch():
     nt, np_ = 5, 9
     # The shell round the window: above it, below it, and either side.
     plate(m, head_grid(HT0, WT0, FRONT - HP, FRONT + HP, 3, 17), SHELL, "paint", RB_C)
-    plate(m, head_grid(WT1, HT1, FRONT - HP, FRONT + HP, 7, 17), SHELL, "paint", RB_C)
+    plate(m, head_grid(WT1, JAW_T, FRONT - HP, FRONT + HP, 4, 17), SHELL, "paint", RB_C)
+    plate(m, jaw_grid(JAW_T, HT1, 0, 6, 17), SHELL, "paint", RB_C)
     plate(m, head_grid(WT0, WT1, FRONT + WP, FRONT + HP, nt, np_), SHELL, "paint", RB_C)
     plate(m, head_grid(WT0, WT1, FRONT - HP, FRONT - WP, nt, np_), SHELL, "paint", RB_C)
     # The visor: gunmetal plates either side of the window, out to the goggles and past them; a frame round the glass.
@@ -1558,12 +1591,16 @@ def hatch():
     # The goggle eyes, standing out of the visor plates, their red lenses: the creature's eyes, which go down with it.
     for sg in (-1, 1):
         p, n = eye_spot(sg)
-        lathe(m, p - n * 0.13, n, [(0, 0.118), (0.1, 0.118), (0.1, 0.098), (0.08, 0.092)], ["frame", "frame", "dark"], 14,
-              caps=False)
-        lathe(m, p - n * 0.05, n, [(0, 0.092), (0.025, 0.088), (0.04, 0.068), (0.048, 0.04), (0.052, 0.0)], "eye", 14,
+        # (A shallow socket: deep, it stood inside the cab either side of the pilot's face; and a little smaller than
+        # the dome head's, so that from the seat they are out to the sides, past the window's edge.)
+        g = GOGGLE
+        lathe(m, p - n * 0.065, n, [(0, 0.118 * g), (0.035, 0.118 * g), (0.035, 0.098 * g), (0.015, 0.092 * g)],
+              ["frame", "frame", "dark"], 14, caps=False)
+        lathe(m, p - n * 0.05, n, [(0, 0.092 * g), (0.025, 0.088 * g), (0.04, 0.068 * g), (0.048, 0.04 * g), (0.052, 0.0)], "eye", 14,
               caps=False, tags={"glow_core": True})
     # The grille, a mouth under the window.
-    rsheet(m, face_surface, [(-0.12, 1.89), (0.12, 1.89), (0.16, 1.965), (-0.16, 1.965)], 0.012, 0.03, "paint", nu=6, nv=3,
+    # (Thin enough to stay within the shell: thicker, its back stood into the cab and swept the stick opening.)
+    rsheet(m, face_surface, [(-0.12, 1.89), (0.12, 1.89), (0.16, 1.965), (-0.16, 1.965)], 0.012, 0.016, "paint", nu=6, nv=3,
            inset=0.02, step=0.06)
     for x in np.linspace(-0.1, 0.1, 5):
         pa, na = face_surface(x, 1.905)

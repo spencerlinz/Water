@@ -212,12 +212,31 @@ final class NightLights {
         let c = chance(p, 11)
         let v = 0.9 + 0.2 * chance(p, 12)
         if old { return mix(warm, sodium, t: 0.25 + 0.3 * c) * v }
-        let downtown = abs(p.x) < 560 && p.z > -820 && p.z < 420
-        let congress = abs(p.x) < 60
-        let patch = Noise.value(p.x / 260, p.z / 260, seed: 77)
-        let led = congress ? Float(0.96) : downtown ? 0.35 + 0.4 * patch : 0.3 + 0.5 * patch
-        if c < led { return mix(neutral, cool, t: chance(p, 13) * (congress ? 0.35 : 0.6)) * v }
-        return mix(sodium, warm, t: 0.15 * chance(p, 14)) * v * 1.12
+        // The nearest part of town.
+        var part = -1, best = Float.greatestFiniteMagnitude
+        if DecorSections.custom == nil {
+            for (k, a) in DecorSections.anchors.enumerated() {
+                guard let a, length_squared(a - float2(p.x, p.z)) < best else { continue }
+                best = length_squared(a - float2(p.x, p.z))
+                part = k
+            }
+        }
+        let led: Float, white: Float   // how many are LEDs, and how cold those are
+        switch part {
+        case 0: (led, white) = (0.88, 0.35)     // downtown
+        case 1: (led, white) = (0.05, 0)        // Sixth Street
+        case 2, 3: (led, white) = (0.55, 0.15)  // the Capitol, the campus
+        case 5: (led, white) = (0.96, 0.75)     // Mueller, all new
+        case 10: (led, white) = (0.8, -0.55)    // South Congress: warm ones
+        default:
+            let patch = Noise.value(p.x / 260, p.z / 260, seed: 77)
+            (led, white) = (patch > 0.25 ? 0.85 : 0.08, 0.3)
+        }
+        if c < led {
+            let t = white + 0.25 * chance(p, 13)
+            return (t < 0 ? mix(neutral, warm, t: -t) : mix(neutral, cool, t: t)) * v
+        }
+        return mix(sodium, warm, t: 0.15 * chance(p, 14)) * v * 1.15
     }
 
     private static func mix(_ a: float3, _ b: float3, t: Float) -> float3 { a + (b - a) * t }
@@ -237,8 +256,10 @@ final class NightLights {
             case .lamp:
                 for p in at {
                     let color = NightLights.tone(p, old: false)
-                    var s = Source(gpu: NightLights.light(p - float3(0, 0.04, 0), reach: 31, color: color * 108, kind: .lamp, dir: float3(0, -1, 0), outer: 0.05,
-                                                          inner: 0.42, spill: 0.035, soft: 1, lens: 0.2), kind: .lamp)
+                    // Thrown out over the road.
+                    let over = float2(p.x - l.foot.x, p.z - l.foot.z), out = length(over) > 0.2 ? over / length(over) : .zero
+                    var s = Source(gpu: NightLights.light(p - float3(0, 0.04, 0), reach: 33, color: color * 108, kind: .lamp, dir: normalize(float3(out.x * 0.5, -1, out.y * 0.5)), outer: 0.02,
+                                                          inner: 0.42, spill: 0.035, soft: 5, lens: 0.2), kind: .lamp)
                     s.gpu.look.x = l.foot.y
                     s.lamp = Int32(k)
                     sources.append(s)
@@ -246,7 +267,7 @@ final class NightLights {
             case .post:
                 guard !at.isEmpty else { continue }
                 let p = at.reduce(float3.zero, +) / Float(at.count)
-                var s = Source(gpu: NightLights.light(p, reach: 20, color: NightLights.tone(p, old: true) * (at.count > 1 ? 46 : 34), kind: .post, soft: 0.8,
+                var s = Source(gpu: NightLights.light(p, reach: 20, color: NightLights.tone(p, old: true) * (at.count > 1 ? 46 : 34), kind: .post, soft: 1.6,
                                                       lens: 0.15), kind: .post)
                 s.gpu.look.x = l.foot.y
                 s.lamp = Int32(k)
@@ -320,6 +341,21 @@ final class NightLights {
             }
         }
 
+        // Houses: a light left on by the front door of half of them.
+        let houses = DecorPass.records.filter { $0.spec.facade == .house && !$0.doors.isEmpty && NightLights.chance($0.doors[0], 35) < 0.55 }
+        let walls = NightWalls(c, near: houses.map(\.spec))
+        for r in houses {
+            let s = r.spec, d = r.doors[0], c0 = NightLights.chance(d, 36)
+            let out: float3 = abs(d.z - s.z0) < 0.05 ? float3(0, 0, -1) : abs(d.z - s.z1) < 0.05 ? float3(0, 0, 1) : abs(d.x - s.x0) < 0.05 ? float3(-1, 0, 0) : float3(1, 0, 0)
+            let right = float3(out.z, 0, -out.x) * (c0 < 0.5 ? -0.85 : 0.85)
+            guard let part = walls.part(at: d + right + float3(0, 2, 0) - out * 0.12) else { continue }
+            var g = Source(gpu: NightLights.light(d + right + out * 0.16 + float3(0, 2.05, 0), reach: 12, color: NightLights.mix(NightLights.warm, NightLights.neutral, t: c0 * 0.6) * (7 + 5 * c0), kind: .door,
+                                                  soft: 0.5, lens: 0.06), kind: .door)
+            g.gpu.look.x = d.y
+            g.part = part
+            sources.append(g)
+        }
+
         // The towers: their lobbies' light round the foot, a wash up the crown of some, a red beacon on each of the tall.
         for b in st.buildings where b.tower {
             let mid = b.center, h = b.roofTop - b.base
@@ -375,7 +411,7 @@ final class NightLights {
                 for u in [-w * 0.3, 0, w * 0.3] {
                     let at = float3(b.center.x, b.min.y - 0.3, b.center.z) + f.out * 2 + f.right * u
                     var s = Source(gpu: NightLights.light(at, reach: 11, color: NightLights.neutral * 26, kind: .billboard, dir: normalize(float3(0, 1, 0) - f.out * 0.75), outer: 0.1,
-                                                          inner: 0.7, soft: 2), kind: .billboard)
+                                                          inner: 0.7, soft: 6), kind: .billboard)
                     s.glares = false
                     s.part = b.part
                     sources.append(s)
@@ -404,6 +440,7 @@ final class NightLights {
         guard !signs.vertices.isEmpty else { return }
         signBuffer = signs.vertices.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
         signBuffer?.label = "neon signs"
+        if CommandLine.arguments.contains("--gfx-shots") { print("night: signs at", signs.signs.map { "\($0.picture)@\(Int($0.at.x)),\(Int($0.at.y)),\(Int($0.at.z))" }.joined(separator: " ")) }
         print("night: \(signs.signs.count) neon signs, \(signs.vertices.count / 3) triangles")
     }
 
@@ -672,8 +709,8 @@ final class NightLights {
         on = float2(smoothstep(0.5, 0.8, k), smoothstep(0.2, 0.5, k) * (0.35 + 0.65 * smoothstep(0.3, 0.8, k)))
         rain = e.rain
         // Clear air scatters a little; a storm's, thick with rain and spray, far more.
-        scatter = (0.0045 + 0.012 * e.rain) * (1 + 0.4 * e.wet)
-        if city == nil { scatter = 0.009 }
+        scatter = 0.0045 * (1 + 0.9 * e.rain)
+        if city == nil { scatter = 0.008 }
         u.nightInfo = float4(on.x, on.y, scatter, Float(step >= 3 ? NightLights.mostPerCell : 12))
         let lights = lb.contents().bindMemory(to: NightLightGPU.self, capacity: sources.count)
         settle(lights)

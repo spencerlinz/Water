@@ -50,19 +50,8 @@ struct NightSigns {
         let sixth = DecorSections.find("Sixth Street") ?? -1, congress = DecorSections.find("South Congress") ?? -1
 
         // The walls they could hang on, and what is on those already.
-        let size: Float = 16
-        func square(_ x: Float, _ z: Float) -> SIMD2<Int32> { SIMD2(Int32((x / size).rounded(.down)), Int32((z / size).rounded(.down))) }
-        var wanted = Set<SIMD2<Int32>>()
-        for r in shops {
-            let a = square(r.spec.x0 - 1, r.spec.z0 - 1), b = square(r.spec.x1 + 1, r.spec.z1 + 1)
-            for z in a.y...b.y { for x in a.x...b.x { wanted.insert(SIMD2(x, z)) } }
-        }
-        var walls: [SIMD2<Int32>: [Int]] = [:]
-        for (i, b) in c.boxes.enumerated() where b.part != 0 && b.shape == .box && b.flags & (CityBox.interior | CityBox.small) == 0 {
-            let lo = square(b.min.x, b.min.z), hi = square(b.max.x, b.max.z)
-            guard hi.x - lo.x < 8, hi.y - lo.y < 8 else { continue }
-            for z in lo.y...hi.y { for x in lo.x...hi.x where wanted.contains(SIMD2(x, z)) { walls[SIMD2(x, z), default: []].append(i) } }
-        }
+        let walls = NightWalls(c, near: shops.map(\.spec))
+        func square(_ x: Float, _ z: Float) -> SIMD2<Int32> { NightWalls.square(x, z) }
         var trims: [SIMD2<Int32>: [FacadePiece]] = [:]
         for p in c.facades?.pieces ?? [] {
             switch p.module {
@@ -70,20 +59,21 @@ struct NightSigns {
             default: break
             }
             let s = square(p.origin.x, p.origin.z)
-            if wanted.contains(s) { trims[s, default: []].append(p) }
+            if walls.wanted.contains(s) { trims[s, default: []].append(p) }
         }
-        func wall(_ p: float3) -> UInt32? {
-            for i in walls[square(p.x, p.z)] ?? [] {
-                let b = c.boxes[i]
-                if p.x > b.min.x && p.x < b.max.x && p.y > b.min.y && p.y < b.max.y && p.z > b.min.z && p.z < b.max.z { return PartID.id(b.part) }
-            }
-            return nil
-        }
-
+        let lamps = (c.structure?.lights.all ?? []).filter { $0.kind == .lamp }.map { float2($0.foot.x, $0.foot.z) }
         var lastTall = -1, lastLong = -1
         for r in shops {
             let s = r.spec, door = r.doors[0]
-            let front: float3 = abs(door.z - s.z0) < 0.05 ? float3(0, 0, -1) : abs(door.z - s.z1) < 0.05 ? float3(0, 0, 1) : abs(door.x - s.x0) < 0.05 ? float3(-1, 0, 0) : float3(1, 0, 0)
+            // Its front: the side a street lamp stands nearest to (it may have doors and windows at the back too).
+            let cx = (s.x0 + s.x1) * 0.5, cz = (s.z0 + s.z1) * 0.5
+            let sides: [(float3, float2)] = [(float3(0, 0, -1), float2(cx, s.z0 - 5)), (float3(0, 0, 1), float2(cx, s.z1 + 5)),
+                                             (float3(-1, 0, 0), float2(s.x0 - 5, cz)), (float3(1, 0, 0), float2(s.x1 + 5, cz))]
+            var front = float3.zero, nearest: Float = 45
+            for l in lamps where abs(l.x - cx) < 60 && abs(l.y - cz) < 60 {
+                for (way, at) in sides where length(l - at) < nearest { (front, nearest) = (way, length(l - at)) }
+            }
+            if front == .zero { continue }
             let right = float3(front.z, 0, -front.x)
             let mid = float3((s.x0 + s.x1) * 0.5, 0, (s.z0 + s.z1) * 0.5)
             let half = front.x != 0 ? (s.z1 - s.z0) * 0.5 : (s.x1 - s.x0) * 0.5, deep = front.x != 0 ? (s.x1 - s.x0) * 0.5 : (s.z1 - s.z0) * 0.5
@@ -116,7 +106,7 @@ struct NightSigns {
                     let at = (k % 2 == 0 ? end : -end) * t
                     if t > 0, free(at) { u = at }
                 }
-                if let u, h > 2, let part = wall(face + right * u - front * 0.12 + float3(0, y + h * 0.4, 0)) {
+                if let u, h > 2, let part = walls.part(at: face + right * u - front * 0.12 + float3(0, y + h * 0.4, 0)) {
                     var k = longs + Int(c2 * Float(talls) * 0.999)
                     if k == lastTall { k = longs + (k - longs + 3) % talls }
                     lastTall = k
@@ -125,7 +115,7 @@ struct NightSigns {
             }
             if s.floors <= 2 && c2 < longShare && half > 3.4 {
                 let w = Swift.min(6.4, half * 2 - 1.2), h = w * 192 / 1024
-                if let part = wall(face - front * 0.12 + float3(0, top - 0.4, 0)) {
+                if let part = walls.part(at: face - front * 0.12 + float3(0, top - 0.4, 0)) {
                     var k = Int(chance(door, 75) * Float(longs) * 0.999)
                     if k == lastLong { k = (k + 5) % longs }
                     lastLong = k
@@ -184,5 +174,36 @@ struct NightSigns {
         // (`right` is to the right as one faces out of the wall: the other way round for one reading it from the street.)
         quad(b, a, a + up, b + up, front, uv: place, 2)
         signs.append(Sign(at: o + float3(0, foot + h * 0.5, 0) + front * 0.3, out: front, picture: k, part: part, vertices: first..<vertices.count, chance: chance))
+    }
+}
+
+/// Which part of a building is at a point of its walls: what a light or a sign fixed there goes with.
+struct NightWalls {
+    static let size: Float = 16
+    static func square(_ x: Float, _ z: Float) -> SIMD2<Int32> { SIMD2(Int32((x / size).rounded(.down)), Int32((z / size).rounded(.down))) }
+
+    let city: CityModel
+    private(set) var wanted = Set<SIMD2<Int32>>()
+    private var walls: [SIMD2<Int32>: [Int]] = [:]
+
+    init(_ c: CityModel, near specs: [BuildingSpec]) {
+        city = c
+        for s in specs {
+            let a = NightWalls.square(s.x0 - 1, s.z0 - 1), b = NightWalls.square(s.x1 + 1, s.z1 + 1)
+            for z in a.y...b.y { for x in a.x...b.x { wanted.insert(SIMD2(x, z)) } }
+        }
+        for (i, b) in c.boxes.enumerated() where b.part != 0 && b.shape == .box && b.flags & (CityBox.interior | CityBox.small) == 0 {
+            let lo = NightWalls.square(b.min.x, b.min.z), hi = NightWalls.square(b.max.x, b.max.z)
+            guard hi.x - lo.x < 8, hi.y - lo.y < 8 else { continue }
+            for z in lo.y...hi.y { for x in lo.x...hi.x where wanted.contains(SIMD2(x, z)) { walls[SIMD2(x, z), default: []].append(i) } }
+        }
+    }
+
+    func part(at p: float3) -> UInt32? {
+        for i in walls[NightWalls.square(p.x, p.z)] ?? [] {
+            let b = city.boxes[i]
+            if p.x > b.min.x && p.x < b.max.x && p.y > b.min.y && p.y < b.max.y && p.z > b.min.z && p.z < b.max.z { return PartID.id(b.part) }
+        }
+        return nil
     }
 }

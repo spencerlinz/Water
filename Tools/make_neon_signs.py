@@ -36,7 +36,7 @@ class Sign:
         m = Image.new("L", (self.w, self.h), 0)
         return m, ImageDraw.Draw(m)
 
-    def text(self, s, name, size, at, color, line=2.4, bright=1.0, fill=0.0, wide=None):
+    def text(self, s, name, size, at, color, line=3.6, bright=1.0, fill=0.0, wide=None):
         """Letters as tubes round their outline."""
         f = font(name, size * S)
         big, d = self.blank()
@@ -52,13 +52,13 @@ class Sign:
         if fill:
             self.light += (np.asarray(big, np.float32) / 255)[..., None] * np.array(color, np.float32) * fill
 
-    def down(self, s, name, size, x, y0, y1, color, line=2.6, bright=1.0, fill=0.0):
+    def down(self, s, name, size, x, y0, y1, color, line=3.8, bright=1.0, fill=0.0):
         n = len(s)
         for i, ch in enumerate(s):
             if ch != " ":
                 self.text(ch, name, size, (x, y0 + (y1 - y0) * (i + 0.5) / n), color, line, bright, fill)
 
-    def path(self, pts, color, line=3.2, closed=False, bright=1.0):
+    def path(self, pts, color, line=4.6, closed=False, bright=1.0):
         m, d = self.blank()
         p = [(x * S, y * S) for x, y in pts]
         if closed: p.append(p[0])
@@ -67,11 +67,11 @@ class Sign:
         for x, y in p: d.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=255)
         self.tube(m, color, bright)
 
-    def ring(self, x, y, rx, ry, color, a0=0, a1=360, line=3.2, bright=1.0):
+    def ring(self, x, y, rx, ry, color, a0=0, a1=360, line=4.6, bright=1.0):
         t = np.radians(np.linspace(a0, a1, 60))
         self.path([(x + rx * np.cos(a), y + ry * np.sin(a)) for a in t], color, line, bright=bright)
 
-    def frame(self, inset, color, r=22, line=3.0, bright=0.8):
+    def frame(self, inset, color, r=22, line=4.0, bright=0.8):
         m, d = self.blank()
         d.rounded_rectangle((inset * S, inset * S, self.w - inset * S, self.h - inset * S), r * S, outline=255, width=int(line * S))
         self.tube(m, color, bright)
@@ -99,14 +99,14 @@ def talls():
     def new():
         s = Sign(204, 896); out.append(s); return s
     s = new(); s.down("BAR", "futura", 170, 102, 60, 690, RED); s.path([(40, 730), (164, 730), (102, 800), (40, 730)], CYAN); s.path([(102, 800), (102, 856)], CYAN); s.path([(66, 858), (138, 858)], CYAN); s.frame(8, PINK, 30)
-    s = new(); s.down("MERIDA", "din", 150, 102, 150, 870, AMBER); s.text("HOTEL", "futura", 48, (102, 80), CYAN, line=2.0, wide=160); s.frame(8, RED, 14)
+    s = new(); s.down("MERIDA", "din", 150, 102, 150, 870, AMBER); s.text("HOTEL", "futura", 48, (102, 80), CYAN, line=2.8, wide=160); s.frame(8, RED, 14)
     s = new(); s.down("BLUES", "impact", 150, 102, 40, 760, BLUE); s.path([(70, 860), (70, 790), (134, 776), (134, 846)], AMBER); s.ring(56, 860, 16, 12, AMBER); s.ring(120, 846, 16, 12, AMBER); s.frame(8, CYAN, 90)
     s = new(); s.down("EAT", "round", 170, 102, 60, 660, GREEN); s.path([(24, 690), (24, 800), (170, 800)], RED); s.path([(132, 762), (174, 800), (132, 838)], RED); s.path([(46, 690), (46, 778), (112, 778)], AMBER)
-    s = new(); s.down("VINYL", "futura", 130, 102, 200, 880, PINK); s.ring(102, 100, 78, 78, VIOLET); s.ring(102, 100, 54, 54, VIOLET, line=2.0, bright=.6); s.ring(102, 100, 20, 20, AMBER)
-    s = new(); s.down("OPEN LATE", "din", 104, 102, 30, 870, WHITE, line=2.2); s.frame(8, ORANGE, 24)
+    s = new(); s.down("VINYL", "futura", 130, 102, 200, 880, PINK); s.ring(102, 100, 78, 78, VIOLET); s.ring(102, 100, 54, 54, VIOLET, line=2.8, bright=.6); s.ring(102, 100, 20, 20, AMBER)
+    s = new(); s.down("OPEN LATE", "din", 104, 102, 30, 870, WHITE, line=3.2); s.frame(8, ORANGE, 24)
     s = new(); s.down("SODA", "round", 150, 102, 40, 660, MINT); s.path([(50, 700), (66, 870), (138, 870), (154, 700)], PINK, closed=True); s.path([(110, 740), (140, 670)], WHITE)
     s = new(); s.down("SALOON", "type", 112, 102, 30, 670, ORANGE); s.ring(102, 780, 62, 26, AMBER); s.path([(62, 766), (76, 706), (102, 722), (128, 706), (142, 766)], AMBER); s.frame(8, RED, 20)
-    s = new(); s.down("BILLIARDS", "din", 106, 102, 30, 740, GREEN, line=2.2); s.ring(102, 816, 56, 56, WHITE); s.text("8", "round", 60, (102, 816), RED, line=2.0)
+    s = new(); s.down("BILLIARDS", "din", 106, 102, 30, 740, GREEN, line=3.2); s.ring(102, 816, 56, 56, WHITE); s.text("8", "round", 60, (102, 816), RED, line=2.8)
     s = new(); s.down("INK", "impact", 176, 102, 60, 600, VIOLET); s.path([(102, 640), (150, 720), (150, 780), (102, 830), (54, 780), (54, 720)], RED, closed=True); s.frame(8, BLUE, 40)
     return out
 

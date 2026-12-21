@@ -2,6 +2,9 @@
 // or a headlight lights up on its way, worked out exactly along each pixel's line of sight (no marching), and the glare
 // of every lens, from beside it to miles off.
 
+// How much of what each kind of light gives is seen in the air it crosses.
+constant float nightHaze[15] = { 0.62, 0.2, 0.12, 0.0, 0.3, 0.5, 0.3, 0.45, 0.3, 0.3, 0.0, 0.3, 0.0, 0.5, 0.35 };
+
 struct NightAirOut {
     float4 position [[position]];
     float3 ray;                      // from the eye through here, as long as its way ahead is 1
@@ -66,12 +69,14 @@ fragment float4 night_air_fs(NightAirOut in [[stage_in]],
     // Inside its cone: along the line the cosine to the light's axis is R cos(angle - turn), so each edge is two angles.
     // The soft edge is three of them, one in another.
     float sum = b - a;
-    if (l.dir.w > -1.0) {
+    // (A street lamp's haze keeps to the bright middle of what it throws down: the cone one sees.)
+    float2 rim = l.look.y == 0.0 ? float2(0.40, 0.90) : float2(l.dir.w, l.shape.x);
+    if (rim.x > -1.0) {
         float A = dot(l.dir.xyz, -across) / h, B = dot(l.dir.xyz, v);
         float R = max(sqrt(A * A + B * B), 1e-4), turn = atan2(B, A);
         float in3 = 0.0;
         for (int k = 0; k < 3; ++k) {
-            float c = mix(l.dir.w, l.shape.x, (float(k) + 0.5) / 3.0);
+            float c = mix(rim.x, rim.y, (float(k) + 0.5) / 3.0);
             float w2 = acos(clamp(c / R, -1.0, 1.0));
             in3 += max(min(b, turn + w2) - max(a, turn - w2), 0.0);
             // (Round the back of the circle, for a wide one.)
@@ -83,7 +88,9 @@ fragment float4 night_air_fs(NightAirOut in [[stage_in]],
     float edge = 1.0 - h2 / r2;
     // Haze throws light on, forward, more than back: brighter looking toward it.
     float phase = 0.75 + 0.6 * saturate(b - 0.4) * saturate(t0 / (h + abs(t0)));
-    float lit = air.lens.z * sum / (4.0 * h) * edge * edge * phase * l.color.w * nightGain[uint(l.look.y)];
+    float lit = air.lens.z * sum / (4.0 * h) * edge * edge * phase * l.color.w * nightGain[uint(l.look.y)] * nightHaze[uint(l.look.y)];
+    // One behind another down a street would add up to a wall of fog, and hide who is in it: the far ones thin out.
+    lit /= 1.0 + dot(w, w) * (1.0 / 1600.0);
     // Rain gives it streaks, falling.
     if (air.forward.w > 0.0) {
         float2 s = in.position.xy * air.size.w * 1080.0;
@@ -133,7 +140,8 @@ vertex NightGlowOut night_glow_vs(uint vid [[vertex_id]], uint iid [[instance_id
     if (seen <= 0.0) return out;
     float on = l.color.w * nightGain[uint(l.look.y)] * (l.look.y < NIGHT_LAMPS_END ? frame.nightInfo.x : frame.nightInfo.y);
     float c = -dot(d, l.dir.xyz) / dist;
-    float cone = mix(max(l.shape.y, 0.02), 1.0, smoothstep(l.dir.w, l.shape.x, c));
+    // (From over it, what gets out past its hood and off the bracket.)
+    float cone = mix(max(l.shape.y, 0.2), 1.0, smoothstep(l.dir.w, l.shape.x, c));
     // What of it the haze between lets through (`applyFog` of black leaves its share of the fog's own colour).
     float keep = 1.0 - saturate(length(applyFog(float3(0.0), l.pos.xyz, dist, frame)) / max(length(frame.fogColor), 1e-4));
     float top = max(max(l.color.r, l.color.g), max(l.color.b, 1e-3));
@@ -144,16 +152,17 @@ vertex NightGlowOut night_glow_vs(uint vid [[vertex_id]], uint iid [[instance_id
     // point, not a flickering one.
     float r = max(lens, 0.85 * max(scale, 0.8));
     float flux = top * cone * on * fpx * fpx / d2;
-    float core = min(flux / (M_PI_F * r * r), 9.0 * (0.35 + 0.65 * on));
+    float core = min(flux / (M_PI_F * r * r), 4.5);
     // The glare round it grows with how bright it is, slowly, as an eye's does; in rain far more.
     float e = top * cone * on / d2;
-    float halo = clamp(150.0 * pow(e, 0.36), 0.0, 74.0) * scale * air.lens.w;
-    float strength = 0.085 * saturate(e * 90.0 + 0.12) * (1.0 + 0.8 * air.forward.w);
+    float halo = clamp(120.0 * pow(e, 0.36), 0.0, 64.0) * scale * air.lens.w;
+    float strength = 0.06 * saturate(e * 90.0 + 0.12) * (1.0 + 0.8 * air.forward.w);
     // Right beside one, its own cone of haze and the picture's bloom do this.
     strength *= saturate(dist / 9.0);
     if (max(core, strength) * keep < 0.004) return out;
     out.size = float2(r, max(halo, r * 2.0));
-    out.core = (tint * 0.92 + 0.08) * core * keep * seen;
+    tint *= tint * 0.4 + 0.6;
+    out.core = (tint * 0.96 + 0.04) * core * keep * seen;
     out.halo = tint * strength * keep * seen;
     float2 corner = float2((vid == 1 || vid == 2 || vid == 4) ? 1.0 : -1.0, (vid == 2 || vid == 4 || vid == 5) ? 1.0 : -1.0);
     float reach = max(out.size.x + 1.0, strength * keep < 0.004 ? 0.0 : out.size.y);

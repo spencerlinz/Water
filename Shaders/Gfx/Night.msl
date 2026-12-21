@@ -6,10 +6,10 @@
 
 // How bright each kind is (`NightLights.Kind`), of what it was built as: the picture's balance, all in one place.
 constant float nightGain[15] = {
-    1.0, 1.0, 1.0,            // street lamp, globe on a post, moonlight tower
-    1.0, 1.0, 1.0, 1.0,       // shop window, door, headlight, tail light
+    2.6, 2.0, 1.5,            // street lamp, globe on a post, moonlight tower
+    1.9, 1.7, 1.4, 1.6,       // shop window, door, headlight, tail light
     1.0, 1.0, 1.0,            // signal, police, beacon
-    1.0, 1.0, 1.0,            // crown wash, neon, billboard
+    1.5, 2.2, 0.9,            // crown wash, neon, billboard
     1.0, 1.0,                 // lantern, fire
 };
 
@@ -133,7 +133,7 @@ static float3 nightSignal(float3 world, float3 albedo, constant FrameUniforms &f
 static float3 nightLens(float3 world, constant FrameUniforms &frame) {
     float3 c = float3(1.0, 0.72, 0.42);
     float2 g = (world.xz - frame.nightGrid.xy) * frame.nightGrid.z;
-    if (frame.nightGrid.w <= 0.0 || any(g < 0.0) || any(g >= frame.nightGrid.w)) return c * 14.0;
+    if (frame.nightGrid.w <= 0.0 || any(g < 0.0) || any(g >= frame.nightGrid.w)) return c * 6.0;
     uint cell = frame.nightCells[uint(g.y) * uint(frame.nightGrid.w) + uint(g.x)];
     float best = 9.0;
     for (uint k = 0; k < min(cell & 0xFFu, 14u); ++k) {
@@ -144,7 +144,7 @@ static float3 nightLens(float3 world, constant FrameUniforms &frame) {
             c = l.color.rgb / max(max(l.color.r, l.color.g), max(l.color.b, 1e-3));
         }
     }
-    return c * 16.0;
+    return c * c * 7.0;
 }
 
 // The wall art that is lit at night: a shop's hanging sign from inside, and a billboard a little of its own besides the

@@ -58,6 +58,6 @@ fragment float4 neon_fs(NeonOut in [[stage_in]],
     float camDist = length(frame.cameraPos - in.world);
     float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
     // The brighter the glass the whiter the eye sees it, but the light it gives keeps its colour.
-    c += e * e * (6.5 * in.on * frame.nightInfo.y * keep);
+    c += (e * 0.3 + e * e * 0.7) * (13.0 * in.on * frame.nightInfo.y * keep);
     return float4(c, 1.0);
 }

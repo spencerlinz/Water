@@ -1000,6 +1000,13 @@ Every one of the 5,604 buildings is furnished, and the streets, parks, lots and 
   levels of detail in one glTF, block-compressed pictures. A piece with no model keeps its boxes, so a pack plugs in
   by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only. Sources and
   licences: `Docs/credits/props.md`.
+- **Dressed pieces** (`Decor/DecorDress.swift`): crates, the open container, wrecks, bins, post and news boxes,
+  cabinets, meters, bollards, mailboxes, sheds, board fences, tyres, planters, food carts and food trucks are still
+  built of their boxes (`Placer.dressed { ... }`), which are what is bumped into, shot, broken, hashed and drawn from
+  afar; where a chunk is drawn in full, `PropField` draws a model in their place. The models are made by
+  `Tools/build_street_props.py`, their materials by `Tools/build_street_textures.py`; wrecks are the city's own cars,
+  burnt. Cars' paint, glass, cabins, lamps, dust and rain, and the wear on everything else, are in
+  `Shaders/Gfx/Props.msl`.
 - **Wall art** (`Decor/CityArt.swift`, `Decor/DecorArt.swift`): 58 original pictures drawn by Grok Imagine
   (`art/austin-wall-art/`, imported by `Tools/import_wall_art.py`): murals on warehouse walls, gig posters between
   shop windows, picture signs over shop doors and billboards on roofs facing the roads — about 580 placed.

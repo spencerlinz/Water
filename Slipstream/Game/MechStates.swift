@@ -298,6 +298,8 @@ extension Game {
                 kill(pilot, by: s, weapon: by, headshot: false)
                 if let s, s.squad != m.squad { payKillstreakWreck(s) }
             }
+            // Downpour: the other side's mech wrecked counts to the score (`Downpour.swift`).
+            if downpourMode, role != .client { downpourWrecked(m, by: s) }
             m.states.fallDir = fallWay(m, hit: hit, by: s)
             beginWreck(m)
         }

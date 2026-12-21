@@ -115,6 +115,8 @@ extension Game {
     func royaleBackIn(_ v: Soldier, by buyer: Soldier?) {
         // Mech Killstreak brings the fallen back itself, and says so (`MechKillstreak.swift`).
         if royale?.killstreak != nil { killstreakBackIn(v); return }
+        // Downpour brings everyone back all match long: nothing to say (`Downpour.swift`).
+        if royale?.downpour != nil { return }
         // Zombie mode brings the fallen back itself, and says so (`Zombies.swift`).
         guard let me = player, v.squad == me.squad, royale?.zombies == nil else { return }
         if v === me {

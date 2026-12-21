@@ -712,6 +712,25 @@ final class Game {
             onNetEvent?(.buy(soldier: UInt8(p.id)))
             return true
         }
+        // Downpour: the mech to call down next (with Mech Killstreak's codes), and the call itself (`Downpour.swift`).
+        if mode == .royale, downpourMode, item == Downpour.callCode || (item >= Killstreak.pickCode && item < Killstreak.pickCode + Killstreak.kinds.count) {
+            if item == Downpour.callCode {
+                guard downpourCanCall(p) else { return false }
+                if role == .client {
+                    pendingBuy = item
+                    return true
+                }
+                return downpourCall(p) != nil
+            }
+            let kind = Killstreak.pick(item - Killstreak.pickCode)
+            if role == .client {
+                royale?.downpour?.pendingPick = kind
+                royale?.downpour?.pendingSentAt = time
+                pendingBuy = item
+                return true
+            }
+            return pickDownpourMech(p, kind)
+        }
         // Mech Killstreak: the mech to come in next, from anywhere at any time (`MechKillstreak.swift`).
         if mode == .royale, killstreakMode, item >= Killstreak.pickCode, item < Killstreak.pickCode + Killstreak.kinds.count {
             let kind = Killstreak.pick(item - Killstreak.pickCode)

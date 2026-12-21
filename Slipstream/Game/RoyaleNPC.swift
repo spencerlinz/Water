@@ -140,7 +140,9 @@ extension Game {
             let facing = viewForward(yaw: s.yaw, pitch: 0)
             var best: Soldier?
             var bestD = Game.npcSight
-            for t in soldiers where t.alive && !t.npc && !t.kit.aboard {
+            // (Downpour's hired guns fight the other side, its hired guns too: `Downpour.swift`.)
+            let sides = downpourMode
+            for t in soldiers where t.alive && (sides ? isEnemy(s, t) : !t.npc) && !t.kit.aboard {
                 let to = t.pos - s.pos
                 let d = length(to)
                 guard d < bestD else { continue }
@@ -170,7 +172,8 @@ extension Game {
         }
 
         let homeOff = s.pos - m.home
-        let farFromHome = length(float2(homeOff.x, homeOff.z)) > Game.npcLeash
+        // Downpour's hired guns hold close to their side's line as it moves up the street.
+        let farFromHome = length(float2(homeOff.x, homeOff.z)) > (downpourMode ? Game.npcLeash * 0.6 : Game.npcLeash)
         // A mech in sight: the rocket launcher comes out, and that's who they fight.
         if let cmdForMech = npcFightMech(s, &m, dt: dt, farFromHome: farFromHome) { return cmdForMech }
         if m.target >= 0, let t = soldier(m.target), t.alive {
@@ -217,6 +220,16 @@ extension Game {
         }
         m.target = -1
 
+        // Downpour: nothing to fight, and the line has moved on: after it, at a walk.
+        if downpourMode && length(float2(homeOff.x, homeOff.z)) > 4 {
+            let to = m.home - s.pos
+            cmd.yaw = s.yaw + wrapAngle(atan2(-to.x, -to.z) - s.yaw) * Swift.min(1, dt * 4)
+            cmd.pitch = s.pitch * 0.9
+            cmd.forward = 0.75
+            m.wander = nil
+            return cmd
+        }
+
         // Nothing to fight: stand about near home, now and then walking a few metres.
         if let w = m.wander {
             let to = w - s.pos
@@ -253,8 +266,9 @@ extension Game {
         if m.lookT >= 0.24 || m.mech >= 0 && mech(m.mech) == nil {
             // Looked for at the same pace as people.
             let hull = { (o: Mech) in o.shownPos + float3(0, o.spec.hipHeight + o.spec.waist, 0) }
+            let sides = downpourMode
             let seen = mechs.filter { o in
-                o.landed && !o.wrecked && length(o.pos - s.pos) < Game.npcMechSight && (world.lineOfSight(s.eye, hull(o)) || world.lineOfSight(s.eye, o.pos + float3(0, o.spec.hipHeight * 0.5, 0)))
+                (!sides || o.squad != s.squad) && o.landed && !o.wrecked && length(o.pos - s.pos) < Game.npcMechSight && (world.lineOfSight(s.eye, hull(o)) || world.lineOfSight(s.eye, o.pos + float3(0, o.spec.hipHeight * 0.5, 0)))
             }.min { length($0.pos - s.pos) < length($1.pos - s.pos) }
             if let o = seen {
                 if m.mech != o.id { m.react = 0.8 + randf(0, 0.8) }

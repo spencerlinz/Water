@@ -417,7 +417,8 @@ extension Game {
         let suit = suitMoving(s)
         // A flat suit is dead weight: half anyone's speed, and no sprint, no jump (`Suit.swift`).
         let powered = suitPowered(s)
-        let scale: Float = suit ? (powered ? Suit.speedScale : Suit.flatSpeed) : 1
+        // Downpour's quick legs (`Downpour.swift`): a quarter faster everywhere on the ground.
+        let scale: Float = suit ? (powered ? Suit.speedScale : Suit.flatSpeed) : downpourLegs(s) ? Downpour.legSpeed : 1
         let aiming = !suit && (s.scoped || s.adsT > 0 || cmd.fire || s.cooldown > 0)
         let canSprint = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !aiming && s.motion.state != .slide && powered
         s.motion.sprintWind = canSprint ? Swift.min(s.motion.sprintWind + dt, Move.sprintWindUp) : 0
@@ -451,7 +452,7 @@ extension Game {
                     let drop = Swift.max(speed, Move.stopSpeed) * Move.groundFriction * dt
                     horizontal *= Swift.max(speed - drop, 0) / speed
                 }
-                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * maxSpeed, accel: Move.groundAccel * (suit && powered ? Suit.accelScale : 1) * dt)
+                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * maxSpeed, accel: Move.groundAccel * (suit && powered ? Suit.accelScale : downpourLegs(s) ? Downpour.legSpeed : 1) * dt)
             }
         case .slide:
             s.motion.slideT += dt
@@ -480,6 +481,9 @@ extension Game {
             } else if s.motion.jumpBuffer > 0 && suit && s.motion.airJumps < Suit.airJumps {
                 // The suit's thrusters: a second jump in the air, the way the stick points.
                 airJump(s, horizontal: &horizontal, wishDir: wishDir, wishLen: wishLen)
+            } else if s.motion.jumpBuffer > 0 && downpourLegs(s) && s.motion.airJumps < Downpour.airJumps {
+                // Downpour's legs: one more off nothing, the way the stick points.
+                downpourAirJump(s, horizontal: &horizontal, wishDir: wishDir, wishLen: wishLen)
             } else if cmd.forward > 0.3 && touching && facing > 0.5, let ledge = findLedge(s, reach: Move.mantleReach) {
                 beginMantle(s, to: ledge, forward: cmd.forward > 0.3)
                 return
@@ -576,7 +580,7 @@ extension Game {
     private func jump(_ s: Soldier) {
         s.motion.jumpBuffer = 0
         // The suit's legs throw them three times as high, on its battery.
-        s.vel.y = suitMoving(s) ? Suit.jumpSpeed : s.zombie != nil ? Body.zombieJumpSpeed : Body.jumpSpeed
+        s.vel.y = suitMoving(s) ? Suit.jumpSpeed : s.zombie != nil ? Body.zombieJumpSpeed : downpourLegs(s) ? Downpour.jumpSpeed : Body.jumpSpeed
         if suitMoving(s) { drainSuit(s, Suit.jumpDrain) }
         s.motion.airJumps = 0
         s.onGround = false
@@ -594,7 +598,7 @@ extension Game {
     private func startSlide(_ s: Soldier, horizontal: inout float3) {
         let speed = length(horizontal)
         if s.motion.slideCooldown <= 0 && speed > 1e-3 {
-            horizontal *= Swift.max(speed, suitMoving(s) ? Suit.slideBoostSpeed : Move.slideBoostSpeed) / speed
+            horizontal *= Swift.max(speed, suitMoving(s) ? Suit.slideBoostSpeed : downpourLegs(s) ? Downpour.slideBoostSpeed : Move.slideBoostSpeed) / speed
             s.motion.slideCooldown = Move.slideCooldown
         }
         s.motion.slideT = 0

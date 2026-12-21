@@ -163,5 +163,57 @@ enum AnnouncerTest {
                 check("announcer, zombies: a night is set up", false)
             }
         }
+
+        // Downpour: the welcome, the player's cloudburst, the lead changing hands (not more than every 20 s), the river
+        // from both sides, the player away down it, and the match.
+        do {
+            let g = Game(map: GameMap(id: .austinDownpour))
+            g.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 6, seed: 7, skill: 0.5)
+            if let r = g.royale, let d = r.downpour, let me = g.player {
+                let us = me.squad, them = 1 - me.squad
+                var w = AnnouncerWatch()
+                func said(_ expected: [AnnouncerLine], _ name: String) {
+                    let got = w.observe(g)
+                    check("announcer, downpour: " + name, got == expected, names(got))
+                }
+                said([.downpourWelcome], "a new match is welcomed, and not as a battle royale")
+                said([], "and nothing more while nothing happens")
+                d.meter[me.id] = 1
+                said([.cloudburstReady], "the player's cloudburst full")
+                said([], "once")
+                d.meter[me.id] = 0
+                said([], "spent: nothing")
+                g.time += 30
+                d.score[us] = 5
+                said([.leadTaken], "the player's side taking the lead")
+                d.score[them] = 9
+                g.time += 5
+                said([], "the lead lost again within 20 s: not said")
+                g.time += 20
+                said([.leadLost], "and said once 20 s have passed")
+                said([], "once")
+                d.winner = them
+                d.phase = .river
+                said([.riverRun], "the storm lost: run for the river")
+                d.escaped.insert(me.id)
+                said([.madeRiver], "the player away down the river")
+                said([], "once")
+                d.phase = .over
+                said([.matchLost], "the match lost")
+                said([], "once")
+                var w2 = AnnouncerWatch()
+                _ = w2.observe(g)
+                d.phase = .fight
+                d.winner = nil
+                d.escaped.removeAll()
+                _ = w2.observe(g)
+                d.winner = us
+                d.phase = .river
+                let hunt = w2.observe(g)
+                check("announcer, downpour: the storm won: stop them at the river", hunt == [.riverHunt], names(hunt))
+            } else {
+                check("announcer, downpour: a match is set up", false)
+            }
+        }
     }
 }

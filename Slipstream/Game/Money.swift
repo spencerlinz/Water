@@ -75,6 +75,8 @@ extension Game {
     func pay(_ s: Soldier, _ amount: Int, _ reason: MoneyReason) {
         // With the underdog bonus their own money is put by, and what they earn joins it there.
         let have = s.bank ?? s.money
+        // Downpour has no money: nothing to spend it on (`Downpour.swift`).
+        guard !downpourMode else { return }
         let earned = Swift.min(amount, moneyCap - have)
         guard earned > 0 else { return }
         if s.bank != nil { s.bank = have + earned } else { s.money += earned }

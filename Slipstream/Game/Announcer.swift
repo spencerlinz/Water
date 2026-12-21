@@ -23,6 +23,10 @@ enum AnnouncerLine: String, CaseIterable {
     // (`AnnouncerWatch`). The fallen coming back share the battle royale's `backIn` and `mateBack`.
     case nightFalls = "night_falls", waveComing = "wave_coming", waveCleared = "wave_cleared"
     case runners, brutes, lurkers, bruteLeads = "brute_leads", lastStanding = "last_standing", nightLost = "night_lost"
+    // Downpour (`Downpour.swift`): the welcome, the player's cloudburst full, their side taking the lead or losing it,
+    // the river begun for either side, the player away down it, and the match.
+    case downpourWelcome = "downpour_welcome", cloudburstReady = "cloudburst_ready"
+    case leadTaken = "lead_taken", leadLost = "lead_lost", riverRun = "river_run", riverHunt = "river_hunt", madeRiver = "made_river"
 
     /// Seconds left before she says it, for the sound it comes with to be heard first: a wave put down's two-note tone
     /// (`ZombieAudio.waveClearedTone`), whose second note would land on her first word. A wave's horn swells up low,
@@ -66,6 +70,12 @@ struct AnnouncerWatch {
     private var alive: [Int: Bool] = [:]
     private var lastOneWave = -1
     private var nightOver = false
+    // Downpour.
+    private var lead: Int?
+    private var leadSaidAt: Float = -99
+    private var ready = false
+    private var downpourPhase = DownpourState.Phase.fight
+    private var away = false
 
     mutating func observe(_ g: Game) -> [AnnouncerLine] {
         guard let me = g.player else { return [] }
@@ -176,6 +186,36 @@ struct AnnouncerWatch {
         }
     }
 
+    // MARK: Downpour
+
+    /// Downpour's own: the player's cloudburst full, the lead changing hands (not more than every 20 s), the river
+    /// begun, the player away down it, and the match. Nobody is told of everyone coming back, all match long.
+    private mutating func downpourLines(_ g: Game, _ me: Soldier, _ d: DownpourState, _ said: inout [AnnouncerLine]) {
+        defer {
+            downpourPhase = d.phase
+            away = d.escaped.contains(me.id)
+        }
+        if d.phase != downpourPhase {
+            if d.phase == .river, let w = d.winner { said.append(w == me.squad ? .riverHunt : .riverRun) }
+            if d.phase == .over, let w = d.winner { said.append(w == me.squad ? .matchWon : .matchLost) }
+            return
+        }
+        if d.escaped.contains(me.id) && !away {
+            said.append(.madeRiver)
+            return
+        }
+        guard d.phase == .fight else { return }
+        let full = me.alive && me.mechID == nil && g.downpourCanCall(me)
+        if full && !ready { said.append(.cloudburstReady) }
+        ready = full
+        // A lead that changes hands again within 20 s is said when the 20 s are up, if it still stands.
+        if let now = d.leader, now != lead, g.time - leadSaidAt > 20 {
+            said.append(now == me.squad ? .leadTaken : .leadLost)
+            leadSaidAt = g.time
+            lead = now
+        }
+    }
+
     // MARK: the battle royale
 
     private mutating func royaleLines(_ g: Game, _ me: Soldier, fresh: Bool, _ said: inout [AnnouncerLine]) {
@@ -196,6 +236,18 @@ struct AnnouncerWatch {
             squadsLeft = r.squadsLeft
             // Mech Royale says its own welcome, and zombie mode its night falling (`zombieTell`).
             if r.hexes == nil && r.zombies == nil && r.phase == .dropship { said.append(.royaleWelcome) }
+            if let d = r.downpour {
+                lead = d.leader
+                leadSaidAt = g.time
+                ready = d.meter(of: me.id) >= 1
+                downpourPhase = d.phase
+                away = d.escaped.contains(me.id)
+                if d.phase == .fight { said.append(.downpourWelcome) }
+            }
+            return
+        }
+        if let d = r.downpour {
+            downpourLines(g, me, d, &said)
             return
         }
         if r.zombies != nil && r.phase == .ended && !nightOver {

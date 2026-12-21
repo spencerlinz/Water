@@ -19,7 +19,7 @@ extension Game {
             return
         }
         // (Never in Mech Killstreak, where everyone is in a mech and comes back.)
-        guard mode == .royale, royale?.killstreak == nil, v.alive, !v.kit.downed, role != .client, !v.npc,
+        guard mode == .royale, royale?.killstreak == nil, royale?.downpour == nil, v.alive, !v.kit.downed, role != .client, !v.npc,
               soldiers.contains(where: { $0 !== v && $0.squad == v.squad && $0.alive && !$0.kit.downed && !$0.kit.aboard }) else {
             kill(v, by: s, weapon: weapon, headshot: headshot, reward: reward)
             return

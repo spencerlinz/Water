@@ -122,13 +122,14 @@ extension HUD {
                 ui.text(text, W * 0.5, y + 6, size: 18, align: .center)
             }
         }
-        if game.killstreakChoosing(p) { drawMechPicker(ui, k, p, y: H * 0.62) }
+        if game.killstreakChoosing(p) {
+            drawMechPicker(ui, picked: k.pick(of: p, isPlayer: true), when: k.opening > 0 ? "now" : "when you come back in", y: H * 0.62)
+        }
     }
 
-    /// The six mechs in a row, the one picked lit, with the key for each.
-    private func drawMechPicker(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier, y: Float) {
+    /// The mechs in a row, the one picked lit, with the key for each. (Downpour's picker too: `HUDDownpour.swift`.)
+    func drawMechPicker(_ ui: UIBatch, picked: Mech.Kind, when: String, y: Float) {
         let W = ui.size.x
-        let picked = k.pick(of: p, isPlayer: true)
         let n = Float(Killstreak.kinds.count)
         let w: Float = 176, gap: Float = 10
         var x = W * 0.5 - (n * w + (n - 1) * gap) * 0.5
@@ -151,7 +152,6 @@ extension HUD {
             ui.text(note, x + w * 0.5, y + 44, size: Swift.min(12, 12 * (w - 12) / Swift.max(ui.measure(note, size: 12), 1)), color: float4(1, 1, 1, on ? 0.9 : 0.6), align: .center)
             x += w + gap
         }
-        let when = k.opening > 0 ? "now" : "when you come back in"
         ui.text("1 - \(Killstreak.kinds.count) or \(inputName(.swap)) to change. You'll be in it \(when).", W * 0.5, y + 84, size: 14, color: float4(1, 1, 1, 0.7),
                 align: .center)
     }

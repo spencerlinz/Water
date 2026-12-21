@@ -168,6 +168,8 @@ extension BotBrain {
         }
         // Mech Killstreak: after the nearest enemy mech, wherever it is (`MechKillstreak.swift`).
         if goal == nil, foe == nil, let quarry = g.killstreakQuarry(for: me, from: m.pos) { goal = quarry }
+        // Downpour: after the other side, wherever it is (`BotDownpour.swift`).
+        if goal == nil, foe == nil, let quarry = g.downpourQuarry(for: me, from: m.pos) { goal = quarry }
         if goal == nil, foe == nil, let r = g.royale {
             if mind.wander == nil || mind.wanderT <= 0 || flat(mind.wander!) < 12 {
                 mind.wanderT = randf(25, 45)
@@ -183,6 +185,8 @@ extension BotBrain {
             goal = mind.wander
         }
 
+        // Downpour's river: the losers make for the lake whatever is in the way.
+        if let river = g.downpourRiver(for: me, from: m.pos) { goal = river }
         var move = goal.map { mechSteer(g, m, to: $0, mind: &mind) } ?? .zero
         // Stuck on something: off another way for a moment, then a new path.
         if length_squared(move) > 0.01 && mind.unstickT <= 0 {

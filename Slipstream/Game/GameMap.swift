@@ -22,11 +22,16 @@ enum MapID: String, CaseIterable, Codable {
     /// Big Austin whole and open, for Mech Killstreak (`MechKillstreak.swift`): no hexes, no ring. Last in `allCases`,
     /// so every other map's network number stays as it was.
     case austinKillstreak = "austin-killstreak"
+    /// Downtown Austin, for Downpour (`Downpour.swift`): two sides on foot and in mechs, every kill counting. Last in
+    /// `allCases`, so every other map's network number stays as it was.
+    case austinDownpour = "austin-downpour"
 
-    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin, .austinCompact, .hillCountry, .timberfallNight, .austinKillstreak] }
+    static var allCases: [MapID] {
+        [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin, .austinCompact, .hillCountry, .timberfallNight, .austinKillstreak, .austinDownpour]
+    }
 
     /// The battle royale maps.
-    var isRoyale: Bool { self == .austin || self == .austinCompact || self == .hillCountry || self == .austinKillstreak }
+    var isRoyale: Bool { self == .austin || self == .austinCompact || self == .hillCountry || self == .austinKillstreak || self == .austinDownpour }
 
     var title: String {
         switch self {
@@ -42,6 +47,7 @@ enum MapID: String, CaseIterable, Codable {
         case .proving: return "Proving Ground"
         case .timberfallNight: return "Timberfall"
         case .austinKillstreak: return "Austin"
+        case .austinDownpour: return "Austin"
         }
     }
 
@@ -61,6 +67,7 @@ enum MapID: String, CaseIterable, Codable {
         case .proving: return "A movement test course: hills, walls, a wall-kick corridor, a zipline, a jump tower and a pool"
         case .timberfallNight: return "Zombies: the forest of hills and cabins at night, held from the lodge against the dead"
         case .austinKillstreak: return "Mech Killstreak: all of big Austin, open, from the Capitol to Lady Bird Lake"
+        case .austinDownpour: return "Downpour: downtown Austin under one storm, from Guadalupe to Red River and down to the lake"
         }
     }
 }
@@ -186,7 +193,7 @@ final class GameMap {
         case .hillCountry: buildHillCountry()
         case .proving: buildProving()
         case .timberfallNight: buildTimberfallNight()
-        case .austinKillstreak: buildAustin()
+        case .austinKillstreak, .austinDownpour: buildAustin()
         }
         // A match map keeps everyone inside what is fought over, however high they climb. The battle royale maps have
         // their own edge (the ring), and the Proving Ground is a course to try movement on.

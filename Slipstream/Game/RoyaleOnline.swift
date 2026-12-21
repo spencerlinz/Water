@@ -100,6 +100,7 @@ extension Game {
         if let hx = r.hexes { n.hex = hexNet(hx) }
         if let z = r.zombies { n.zombies = zombieNet(z) }
         if let k = r.killstreak { n.killstreak = killstreakNet(k) }
+        if let d = r.downpour { n.downpour = downpourNet(d) }
         n.mechs = mechs.map { m in
             var x = MechNet()
             x.id = UInt8(truncatingIfNeeded: m.id)
@@ -430,7 +431,7 @@ extension Game {
         royaleHexes = n.hex != nil
         // Mech Killstreak puts everyone in their mechs as it starts, which only the host does (`startKillstreak`): this
         // is a client before then, the first time too.
-        if n.killstreak != nil { role = .client }
+        if n.killstreak != nil || n.downpour != nil { role = .client }
         setupRoyale(player: CharacterRoster.fallback, name: "", squads: Int(n.squads), size: Int(n.size),
                     players: n.players > 0 ? Int(n.players) : nil, seed: n.seed)
         role = .client
@@ -483,7 +484,11 @@ extension Game {
             applyKillstreakNet(kn, k)
             if r.phase == .ended && !wasEnded { showKillstreakResult(k) }
         }
-        if r.phase == .ended && !wasEnded, r.zombies == nil, r.killstreak == nil, let winner = r.winnerSquad, let me = player {
+        if let dn = n.downpour, let d = r.downpour {
+            applyDownpourNet(dn, d)
+            if r.phase == .ended && !wasEnded { showDownpourResult(d) }
+        }
+        if r.phase == .ended && !wasEnded, r.zombies == nil, r.killstreak == nil, r.downpour == nil, let winner = r.winnerSquad, let me = player {
             showRoyaleResult(r, winner: winner, me: me, placement: Swift.max(me.kit.placement, 2))
         }
     }

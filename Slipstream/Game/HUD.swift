@@ -379,7 +379,8 @@ final class HUD {
             cueTime = cueSubject == nil ? 0 : 1.6
         }
         cueTime = Swift.max(0, cueTime - dt)
-        if cueTime > 0, let s = cueSubject, spectate.mode != .free {
+        // (Not over Downpour's result, which has the middle of the screen.)
+        if cueTime > 0, let s = cueSubject, spectate.mode != .free, game.royale?.downpour?.phase != .over {
             let a = saturate(cueTime * 2.5)
             let c = s.team.color
             ui.text(game.isEnemy(s, game.player) ? "NOW WATCHING AN ENEMY" : "NOW WATCHING", W * 0.5, H * 0.17, size: 18, color: float4(1, 1, 1, 0.85 * a), align: .center)
@@ -409,6 +410,11 @@ final class HUD {
         }
         // Falling, there is nothing to press yet.
         if spectate.falling {
+            // Away down the river in Downpour: not dead (`Downpour.swift`).
+            if let d = game.royale?.downpour, let me = game.player, d.escaped.contains(me.id) {
+                ui.text("AWAY DOWNRIVER", W * 0.5, H - 90, size: 22, color: HUD.downpourShallows, align: .center)
+                return
+            }
             ui.text("YOU DIED", W * 0.5, H - 90, size: 22, color: float4(0.95, 0.35, 0.3, 1), align: .center)
             return
         }

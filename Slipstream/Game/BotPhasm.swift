@@ -26,9 +26,11 @@ struct PhasmMind {
 extension BotBrain {
     /// Bots in PHASM fire the shotgun within this (m), where most of its pellets still count, and change to it
     /// within `phasmToShotgun`; past `phasmToPistol` they change to the pistol, and fire it within `phasmPistolReach`.
+    /// (It changes to the pistol before the shotgun is out of reach: with a gap between, someone standing in it was
+    /// never fired on, the shotgun held and too far.)
     static let phasmShotgunReach: Float = 40
     static let phasmToShotgun: Float = 32
-    static let phasmToPistol: Float = 45
+    static let phasmToPistol: Float = 38
     static let phasmPistolReach: Float = 450
 
     /// The ambusher over a mech bot's own moves and aim (`mechThink`), changing `cmd` where it does something else.

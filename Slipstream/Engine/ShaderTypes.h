@@ -6,6 +6,14 @@
 // The street lights nearest the eye that light the city at night (Game/Weather.swift, `Renderer.cityLamps`).
 #define CITY_LAMPS 24
 #define TORCHES 4
+// Every light of the city's night, and the grid that says which reach where (Engine/NightLights.swift, Shaders/Gfx/Night.msl).
+// Buffers named by their address on the GPU, so that any shader handed the frame's uniforms can light by them.
+#ifdef __METAL_VERSION__
+#define NIGHT_LIST(T) constant T *
+#else
+#define NIGHT_LIST(T) uint64_t
+#endif
+#define NIGHT_WALLS 128
 #define HAIR_SEGMENTS 6
 
 typedef struct {
@@ -45,6 +53,17 @@ typedef struct {
     vector_float4 base[7];
     vector_float4 time;
 } HexRuinUniforms;
+
+// One light of the night: a street lamp, a shop's window, a car's headlights, a signal.
+typedef struct {
+    vector_float4 pos;     // xyz where; w how far it reaches, metres
+    vector_float4 color;   // rgb how bright; w how much of it is on now, 0..1
+    vector_float4 dir;     // xyz the way it shines; w the cosine of its edge
+    vector_float4 shape;   // x the cosine inside which it is whole; y the share that goes every other way; z its row in
+                           // `nightWalls`, or -1; w how soft it is close up, square metres
+    vector_float4 look;    // x the ground under it (well below that, nothing of it); y its kind (`NightLights.Kind`); z a
+                           // signal's state (0 red, 1 yellow, 2 green), else a number of its own; w its lens's radius
+} NightLightGPU;
 
 typedef struct {
     matrix_float4x4 viewProj;
@@ -89,7 +108,25 @@ typedef struct {
     // The graphics slider's step in x, 0 (faster) to 4 (the full picture): shaders skip their costliest work under a step
     // (`GraphicsQuality.swift`). y, z, w: unused.
     vector_float4 gfx;
+    // The city's night (`NightLights.swift`): every light; for each square of the grid where its list starts and how many
+    // are in it (start << 8 | count); the lists; and how far each light gets, 128 ways round it, before a wall.
+    NIGHT_LIST(NightLightGPU) nightLights;
+    NIGHT_LIST(uint) nightCells;
+    NIGHT_LIST(ushort) nightIndex;
+    NIGHT_LIST(ushort) nightWalls;
+    vector_float4 nightGrid;   // x, y its corner (world x, z), z 1 / a square's side, w squares a side (0: no grid)
+    vector_float4 nightInfo;   // x how much of the street lights is on, y of the rest (windows, signs, cars), z how much
+                               // light the air scatters, w the most lights a point is lit by
+    vector_float4 nightArt;    // the wall art lit from behind (signs), first to last, and from below (billboards)
 } FrameUniforms;
+
+// What the passes that draw light in the air need besides the frame's (Shaders/Gfx/NightAir.msl).
+typedef struct {
+    vector_float4 size;     // the picture's width and height, and one over them
+    vector_float4 lens;     // x the near plane, y half the picture's height over the tangent of half its field, z how much the
+                            // air scatters, w how large the haloes are
+    vector_float4 forward;  // xyz the way the eye looks; w rain, 0..1
+} NightAirUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)
 

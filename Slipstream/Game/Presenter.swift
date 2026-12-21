@@ -2151,7 +2151,7 @@ final class Presenter {
         let vis = game.world.skyVisibility(at: p, samples: lightSamples)
         var lamp = float3.zero
         let fixtures = game.map.lampFixtures
-        for (k, l) in game.map.lamps.enumerated() {
+        for (k, l) in game.map.lamps.enumerated() where !game.map.nightLit {
             let d = length(l.position - p)
             if d < l.radius && game.world.lampReaches(p, l, fixture: k < fixtures.count ? fixtures[k] : nil) {
                 let f = saturate(1 - d / l.radius)

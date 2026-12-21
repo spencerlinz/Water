@@ -257,6 +257,8 @@ final class Renderer {
     /// The big map, drawn in streamed chunks (`WorldStream`) instead of one static buffer.
     private(set) var worldStream: WorldStream?
     private var library: MTLLibrary?
+    /// The lights of a night, and light in the air.
+    private(set) lazy var night = NightLights(device: device)
 
     init?(device: MTLDevice) {
         self.device = device
@@ -383,6 +385,7 @@ final class Renderer {
                 return nil
             }
         }
+        night.makePipelines(lib)
         pScene = make("scene_vs", "scene_fs", color: .rgba16Float, depth: true)
         pCloak = make("scene_vs", "cloak_fs", color: .rgba16Float, depth: true)
         do {
@@ -1036,6 +1039,9 @@ final class Renderer {
             // Thinning with height: about the map's haze at the river, half that 170 m up.
             uniforms.heightFog = float4(environment.fogDensity * 1.1, 0.004, 1, 0)
         }
+        let tanHalf = tan(f.fovY * 0.5)
+        night.update(&uniforms, frame: f, environment: environment, forward: forward, cosCone: 1 / (1 + tanHalf * tanHalf * (1 + aspect * aspect)).squareRoot(),
+                     step: quality.step)
         var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var nLights = 0
@@ -1172,6 +1178,7 @@ final class Renderer {
         rp.depthAttachment.storeAction = .store
         guard var enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
         enc.label = "scene"
+        night.use(enc)
         enc.setFrontFacing(.counterClockwise)
         enc.setCullMode(.back)
         enc.setDepthStencilState(dsWrite)
@@ -1199,6 +1206,7 @@ final class Renderer {
 
         if let ws = worldStream {
             ws.encodeScene(enc)
+            night.encodeSigns(enc)
             enc.setRenderPipelineState(pScene)
             enc.setCullMode(.back)
             enc.setDepthStencilState(dsWrite)
@@ -1314,6 +1322,7 @@ final class Renderer {
                 guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
                 enc = next
                 enc.label = "water"
+                night.use(enc)
                 enc.setFrontFacing(.counterClockwise)
                 enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
                 enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1353,6 +1362,7 @@ final class Renderer {
             guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
             enc = next
             enc.label = "cloak"
+            night.use(enc)
             enc.setFrontFacing(.counterClockwise)
             enc.setCullMode(.back)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1438,6 +1448,7 @@ final class Renderer {
                 sp.colorAttachments[1].storeAction = .store
                 guard let se = cb.makeRenderCommandEncoder(descriptor: sp) else { return cb }
                 se.label = "smoke"
+                night.use(se)
                 se.setRenderPipelineState(ps)
                 se.setCullMode(.none)
                 se.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1462,6 +1473,7 @@ final class Renderer {
                 guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
                 enc = next
                 enc.label = "view model"
+                night.use(enc)
                 // The clouds over the scene, drawn at half size and smoothed back up.
                 enc.setRenderPipelineState(apply)
                 enc.setDepthStencilState(dsAlways)
@@ -1498,6 +1510,7 @@ final class Renderer {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: f.vmParticles.count)
         }
         enc.endEncoding()
+        night.encodeAir(cb, into: hdr, depth: depth, uniforms: uniforms, tanHalf: tanHalf, forward: forward)
 
         // A digital sight's screen: who is in it ---------------------------------------
         let sightQuad = drawSightMarks(f, cb, uniforms: &uniforms, viewProj: viewProj, vmViewProj: vmProj * view, proj: proj, buffers: skinBuffers)

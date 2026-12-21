@@ -242,6 +242,11 @@ extension BotBrain {
                     mind.chargeAim = held
                     aimErr = held * (1 - 0.5 * saturate(m.chargeT / m.chargeTime))
                 }
+                // At someone on foot, short rather than long. From well back its laser comes down onto their feet so
+                // shallow that a little high carries it metres past them, onto a wall behind or the ground beyond, its
+                // blast nowhere near them; a little low puts it down in front of them, where its blast still takes
+                // them in.
+                if theirs == nil { aimErr.y = -abs(aimErr.y) }
             }
             let want = Mech.aim(at: point, from: m, yaw: aimYaw)
             // Tracking: as the mech strafes and they move, the line to them swings, and its aim swings with it the way a

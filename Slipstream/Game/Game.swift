@@ -738,6 +738,17 @@ final class Game {
                 }
                 return pickDownpourMech(p, kind)
             }
+            // Where they come in, from anywhere at any time (`DownpourPick.swift`).
+            if item >= Downpour.pickCode, item < Downpour.pickCode + 1 + Downpour.pickStations {
+                let k = item - Downpour.pickCode - 1
+                if role == .client {
+                    d.pendingSpawn = k
+                    d.pendingSpawnSentAt = time
+                    pendingBuy = item
+                    return true
+                }
+                return pickDownpourStation(p, k)
+            }
             if item >= Downpour.sidearmCode, item < Downpour.sidearmCode + Downpour.sidearms.count {
                 if role == .client {
                     pendingBuy = item
@@ -1632,7 +1643,10 @@ final class Game {
                 zombieDown(v, by: s)
             } else if let s, !s.npc, mode == .royale, downpourMode {
                 // Downpour: the other side's hired guns pay; its own, nothing.
-                if isEnemy(s, v) { pay(s, Downpour.gruntPay, .kill) }
+                if isEnemy(s, v) {
+                    pay(s, Downpour.gruntPay, .kill)
+                    downpourResupply(s)
+                }
             } else if let s, !s.npc, mode == .royale {
                 pay(s, Game.npcPay * (mechRoyale ? HexRules.wreckScale : 1), .local)
             }
@@ -1646,6 +1660,8 @@ final class Game {
                 earn(s, Game.killPoints)
                 resupply(s)
             }
+            // Downpour's kills hand out rounds too (`DownpourShop.swift`).
+            if isEnemy(s, v) && downpourMode { downpourResupply(s) }
             if isEnemy(s, v) {
                 award(s, .kill)
                 if headshot { award(s, .headshot) }

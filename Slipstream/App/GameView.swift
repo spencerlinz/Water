@@ -319,6 +319,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var rollRequest = 0
     private var mouseUI = float2.zero
     private var clicked = false
+    /// Downpour's station picker was up last frame (the pointer is freed while it is).
+    private var pickerWasUp = false
     private var fpsAccum: Float = 0
     private var fpsCount = 0
     private var fps: Float = 0
@@ -819,6 +821,14 @@ final class GameView: MTKView, MTKViewDelegate {
             hud.showBuy = game.canBuy ? !hud.showBuy : false
             return
         }
+        // Downpour, down or not in yet: the station picker is up, and a number picks where to come in (0, nearest the
+        // fight).
+        if downpourPicking, let p = game.player,
+           let n = [kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].firstIndex(of: Int(code)) {
+            let mine = game.downpourPickable(side: p.squad)
+            if n == 0 { pickDownpourStation(-1) } else if n - 1 < mine.count { pickDownpourStation(mine[n - 1]) }
+            return
+        }
         // Territory, dead: the map is up, and a number picks where to come back.
         if game.mode == .territory, !hud.showBuy, game.player?.alive == false, game.phase == .live,
            let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].firstIndex(of: Int(code)) {
@@ -993,6 +1003,39 @@ final class GameView: MTKView, MTKViewDelegate {
             game.buy(Killstreak.pickCode + settings.killstreakMech)
         } else if let want = k.pendingPick, k.picks[p.id] != want, game.time - k.pendingSentAt > 0.6 {
             game.buy(Killstreak.pickCode + Killstreak.index(of: want))
+        }
+    }
+
+    /// Downpour: down or not in yet, with nothing else open over the match: the station picker is up
+    /// (`HUD.drawDownpourPicker`).
+    private var downpourPicking: Bool {
+        guard screen == .playing, let p = game.player, game.downpourWaiting(p) else { return false }
+        return !overlayOpen && chatInput == nil
+    }
+
+    /// Downpour: where to come in picked (-1, nearest the fight), from the picker.
+    private func pickDownpourStation(_ k: Int) {
+        if game.buy(Game.downpourPickCode(k)) { game.onSound?(.buy) }
+    }
+
+    /// Downpour's picker on a controller: the d-pad steps through nearest the fight and the side's stations, A picks.
+    private func downpourPickerPad(_ b: PadButton) {
+        guard let p = game.player else { return }
+        let options = [-1] + game.downpourPickable(side: p.squad)
+        let at = options.firstIndex(of: hud.pickerFocus ?? game.downpourPicked(p)) ?? 0
+        switch b {
+        case .dpadUp, .dpadLeft: hud.pickerFocus = options[(at + options.count - 1) % options.count]
+        case .dpadDown, .dpadRight: hud.pickerFocus = options[(at + 1) % options.count]
+        case .a: pickDownpourStation(options[at])
+        default: break
+        }
+    }
+
+    /// Online, in Downpour: the station picked asked for again until the host has it.
+    private func sendDownpourPick() {
+        guard game.role == .client, let p = game.player, game.pendingBuy == 0, let d = game.royale?.downpour else { return }
+        if let want = d.pendingSpawn, (d.spawnAt[p.id] ?? -1) != want, game.time - d.pendingSpawnSentAt > 0.6 {
+            game.buy(Game.downpourPickCode(want))
         }
     }
 
@@ -1443,6 +1486,12 @@ final class GameView: MTKView, MTKViewDelegate {
         if teamInventory.isOpen {
             held.remove(code)
             teamInventory.pad(b, action: controls.action(for: code))
+            return
+        }
+        // Downpour's station picker: the d-pad and A choose where to come in.
+        if downpourPicking && [.dpadUp, .dpadDown, .dpadLeft, .dpadRight, .a].contains(b) {
+            held.remove(code)
+            downpourPickerPad(b)
             return
         }
         // Reload and Use on one button, Apex's way: with something in front of them to use (`Game.hasUseTarget`), the press
@@ -2310,6 +2359,7 @@ final class GameView: MTKView, MTKViewDelegate {
         stepLoading(dt: dt)
         recordMatch()
         sendKillstreakPick()
+        sendDownpourPick()
         watchZombieNight()
         announceMatch()
         if diagnosticsOn && !selfTesting {
@@ -2335,10 +2385,16 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.inventoryOpen = inventoryOpen
         if inventoryOpen != inventoryWasOpen {
             inventoryWasOpen = inventoryOpen
-            if inventoryOpen { setCapture(false) } else if screen == .playing && !hud.showBuy { setCapture(true) }
+            if inventoryOpen { setCapture(false) } else if screen == .playing && !hud.showBuy && !downpourPicking { setCapture(true) }
         }
         if let opened = buyCenter.sync(open: screen == .playing && hud.showBuy, dt: dt) {
-            if opened { setCapture(false) } else if screen == .playing && !inventoryScreen.isOpen && !teamInventory.isOpen { setCapture(true) }
+            if opened { setCapture(false) } else if screen == .playing && !inventoryScreen.isOpen && !teamInventory.isOpen && !downpourPicking { setCapture(true) }
+        }
+        // Downpour's station picker frees the pointer too, to click a station with.
+        let picking = downpourPicking
+        if picking != pickerWasUp {
+            pickerWasUp = picking
+            if picking { setCapture(false) } else if screen == .playing && !overlayOpen { setCapture(true) }
         }
         // The locker's gun, drawn by itself: the one being looked at, or the one just out of a pack.
         if screen == .locker {
@@ -2442,7 +2498,17 @@ final class GameView: MTKView, MTKViewDelegate {
             drawLocker(ui, dt: dt)
         case .playing:
             hud.afterMatch = gameMasterPlaying != nil ? "Next match" : "Back to the lobby"
+            let picking = downpourPicking
+            hud.pickerMouse = picking && !usingController ? mouseUI * ui.size : float2(-1, -1)
+            if !usingController || !picking { hud.pickerFocus = nil }
             hud.draw(ui, dt: dt, cameraYaw: f.yaw)
+            // A station clicked in Downpour's picker.
+            if picking && clicked && !usingController, let hit = hud.pickerRects.first(where: {
+                let m = mouseUI * ui.size
+                return m.x >= $0.rect.x && m.x <= $0.rect.x + $0.rect.z && m.y >= $0.rect.y && m.y <= $0.rect.y + $0.rect.w
+            }) {
+                pickDownpourStation(hit.k)
+            }
             if gameMasterOut {
                 let left = Int(ceil(Swift.max(GameView.gameMasterOutWait - gameMasterOutTime, 0)))
                 let who = game.royale?.solo == true ? "YOU'RE OUT" : "YOUR SQUAD IS OUT"
@@ -8648,9 +8714,42 @@ extension GameView {
         let people = game.soldiers.filter { !$0.npc }
         check("the match starts: five a side and their hired guns", game.downpourMode && people.count == 10
                 && game.soldiers.filter(\.npc).count == 2 * Downpour.gruntsPerSide, "\(people.count) people")
+        // Where they come in: the map of their side's stations, picked with a number.
+        let mine = game.downpourPickable(side: me.squad)
+        check("the player waits to pick where they come in: their stations on the map and listed, the pointer free",
+              !me.alive && d.starting.contains(me.id) && !captured && mine.count == 3 && hud.pickerRects.count == 1 + 2 * mine.count,
+              "alive \(me.alive), starting \(d.starting.contains(me.id)), captured \(captured), \(hud.pickerRects.count) places to click")
+        shot("downpour_pick_start")
+        tap(kVK_ANSI_1)
+        let atFirst = length(float2(me.pos.x - r.stations[mine[0]].pos.x, me.pos.z - r.stations[mine[0]].pos.z))
+        check("1 picks their first station, and brings them in there at once, the pointer taken back", me.alive && d.spawnAt[me.id] == mine[0] && atFirst < 14 && captured,
+              String(format: "%.1f m from it", atFirst))
         check("the player on foot at their own end, the HOWDAH in hand", me.alive && me.mechID == nil && (me.squad == 0 ? me.pos.x < -150 : me.pos.x > 150)
               && me.sidearm == .pistolShotgun && me.primary == nil)
         shot("downpour_opening")
+
+        // Down: the map again, another station clicked, and back there when the wait is up.
+        if let them = game.soldiers.first(where: { !$0.npc && $0.squad != me.squad }) {
+            game.kill(me, by: them, weapon: "Rifle", headshot: false)
+            frame(3)
+            check("down: the picker again, the first still picked, the pointer free", game.downpourWaiting(me) && game.downpourPicked(me) == mine[0] && !captured
+                  && hud.pickerRects.contains { $0.k == mine[2] })
+            shot("downpour_pick_back")
+            check("station 3's row clicked: picked, still waiting out the time", clickAt(hud.pickerRects.last { $0.k == mine[2] }?.rect)
+                  && d.spawnAt[me.id] == mine[2] && !me.alive)
+            var waited = 0
+            while !me.alive && waited < Int(Downpour.respawnTime * 60) + 30 {
+                frame()
+                waited += 1
+            }
+            let atThird = length(float2(me.pos.x - r.stations[mine[2]].pos.x, me.pos.z - r.stations[mine[2]].pos.z))
+            check("back in there, the pointer taken again", me.alive && atThird < 14 && captured, String(format: "%.1f m from it, %.1f s", atThird, Float(waited) / 60))
+            game.kill(me, by: them, weapon: "Rifle", headshot: false)
+            frame(3)
+            tap(kVK_ANSI_0)
+            check("0: nearest the fight again", game.downpourPicked(me) == -1 && d.spawnAt[me.id] == nil)
+            play(Downpour.respawnTime + 1) { me.alive }
+        }
 
         // A minute and a half of real play, the player's hands a bot's.
         play(90)

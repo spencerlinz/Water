@@ -67,6 +67,8 @@ extension Game {
         }
         // Mech Killstreak: everyone in their mech again, now that the squads are as asked (`MechKillstreak.swift`).
         if let r = royale, let k = r.killstreak { placeKillstreakSquads(r, k) }
+        // Downpour: everyone playing held out to pick where they come in, now that they are known (`DownpourPick.swift`).
+        if let d = royale?.downpour { holdDownpourStart(d) }
         role = .host
         return assignment
     }

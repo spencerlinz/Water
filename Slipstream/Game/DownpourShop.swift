@@ -31,6 +31,8 @@ extension Downpour {
     static let keptGrenades = 3
     /// Boxes of rounds for each gun at each life.
     static let ammoBoxes = 3
+    /// A kill's box of rounds is handed over while they carry fewer than this many: twice what a main gun comes with.
+    static let killBoxesMost = 2 * ammoBoxes
 
     /// A few words on each gun, for its tile.
     static func gunNote(_ k: WeaponKind) -> String {
@@ -43,7 +45,7 @@ extension Downpour {
         case .machineGun: return "100-round belt. Slow to walk with and to reload."
         case .pumpShotgun: return "Every pellet lands: one shot."
         case .autoShotgun: return "Automatic 12-gauge, four shots a second."
-        case .fifty: return "One hit kills. Twelve rounds, all it will ever have."
+        case .fifty: return "One hit kills. Twelve rounds; two back a kill."
         case .pistol: return "Sidearm. Twelve rounds, quick and steady."
         case .pistolShotgun: return "Sidearm. Two shells of 12-gauge, close."
         case .heavyPistol: return "Sidearm. Huge damage, big kick."
@@ -163,6 +165,21 @@ extension Game {
         return true
     }
 
+    /// A kill, a pilot or an enemy hired gun, hands the killer a box of rounds for each gun they carry, up to
+    /// `Downpour.killBoxesMost` boxes; the .50, two of its own. No rockets: those are bought. On the host.
+    func downpourResupply(_ s: Soldier) {
+        guard role != .client, s.alive, !s.npc else { return }
+        if s.primary?.ownRounds == true { s.refillFifty(slot: 0) }
+        var given: [AmmoType] = []
+        for g in [s.primary, s.hasSidearm ? s.sidearm : nil].compactMap({ $0 }) where !g.ownRounds {
+            let a = AmmoType.of(g)
+            guard !given.contains(a) else { continue }
+            given.append(a)
+            let room = a.perBox * Downpour.killBoxesMost - s.kit.bag.count(a.item)
+            if room > 0 { s.kit.bag.add(a.item, Swift.min(a.perBox, room)) }
+        }
+    }
+
     // MARK: what is kept
 
     /// What `s` has bought, taken from them as they fall (their guns and the work on them, their plate, the suit), to
@@ -205,7 +222,9 @@ extension Game {
             s.kit.bag.add(.rockets, 2)
         }
         if let g = k.primary {
-            s.equip(g, mag: Game.moddedMagazine(WeaponDef.def(g).magazine, level: k.primaryMods.magazine), reserve: 0, mods: k.primaryMods)
+            // (The .50 with its own seven to load.)
+            s.equip(g, mag: Game.moddedMagazine(WeaponDef.def(g).magazine, level: k.primaryMods.magazine),
+                    reserve: g.ownRounds ? WeaponDef.def(g).reserve : 0, mods: k.primaryMods)
             if !g.ownRounds {
                 let a = AmmoType.of(g)
                 s.kit.bag.add(a.item, a.perBox * Downpour.ammoBoxes)
@@ -338,7 +357,7 @@ extension Game {
         case .gun:
             guard let k = WeaponKind(rawValue: code - Downpour.gunCode), !s.kit.suit else { return false }
             let d = WeaponDef.def(k)
-            s.equip(k, mag: d.magazine, reserve: 0)
+            s.equip(k, mag: d.magazine, reserve: k.ownRounds ? d.reserve : 0)
             s.drawT = d.drawTime
             if !k.ownRounds {
                 let a = AmmoType.of(k)

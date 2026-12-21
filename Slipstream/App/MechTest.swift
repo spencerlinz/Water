@@ -538,6 +538,10 @@ enum MechTest {
         }
         check("a locked rocket homes on the mech through a dash and hits hard", homing && hullBeforeRocket - mech.health >= Launchers.rocketVsMech * 0.6,
               String(format: "hull %.0f to %.0f", hullBeforeRocket, mech.health))
+        check("and no harder than half what rockets once did to a mech, in every mode: the launcher's, a mech's, the suit's, the hired guns'",
+              hullBeforeRocket - mech.health <= Launchers.rocketVsMech * 1.05 && Launchers.rocketVsMech == 1000 && Mech.rocketVsMech == 450
+                && Suit.rocketVsMech == 350 && Game.npcRocketVsMech == 300
+                && [Projectile.Kind.rocket, .mechRocket, .suitRocket, .localRocket].map(\.blast.mech) == [1000, 450, 350, 300])
         check("the next rocket goes in from those carried", shooter.reloadT > 0 || shooter.mag[2] == 1)
 
         // The main gun's key and the launcher's go between them.

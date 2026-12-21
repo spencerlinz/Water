@@ -7,15 +7,17 @@ import simd
 //
 // - Two sides, MIDLAND from the west and BRAZOS from the east, of people and bots (`Downpour.sides`). Each comes in on
 //   foot at its own end of downtown, with the sidearm they chose in the lobby (the P9 or the HOWDAH; bots by lot), and
-//   comes back `respawnTime` after it falls at one of its side's own buy stations: the one nearest the fight that no
-//   enemy is within `spawnClear` of (`downpourSpawnStation`), again and again, while its side has lives.
+//   comes back `respawnTime` after it falls at one of its side's own buy stations, again and again, while its side has
+//   lives. Everyone playing picks the station on the map, at the start and whenever they are down (`DownpourPick.swift`);
+//   left to the host (and for bots), it is the one nearest the fight that no enemy is within `spawnClear` of
+//   (`downpourSpawnStation`).
 // - Each side has one count of lives for all of it (`DownpourState.lives`), `livesPerPlayer` for each one on it, for a
 //   match of about `timeLimit`. Every one of theirs who goes down costs one; the hired guns cost none. The side out of
 //   lives has lost the storm; at `timeLimit`, the side with fewer left has.
 // - Money, as in the rest of Water: everyone starts with `startMoney` and keeps what they have from life to life. A
 //   pilot down pays `pilotPay`, an enemy hired gun `gruntPay`, a mech wrecked `mechPay`, going down pays the fallen
 //   `deathPay` toward what got them, and the storm pays everyone standing `trickle` every `trickleEvery` seconds. It is spent at the side's own buy stations (`DownpourShop.swift`):
-//   seven in its half (`stationSpots`) and mobile ones bought there, each costing twice the one before. The other
+//   three in its half to start (`stationSpots`) and mobile ones bought there, each costing twice the one before. The other
 //   side's sell them nothing. What is bought is kept (`DownpourKit`): they come back with their guns, the gunsmith's
 //   work on them, plate, grenades and the suit.
 // - The garage: each one picks a mech kind and buys its marks while it stands in no street, then pays its price to
@@ -66,12 +68,11 @@ enum Downpour {
     static let bases: [float2] = [float2(-250, -40), float2(250, -40)]
     /// The east-west streets the hired guns walk (`AustinPlan.gridZ`): Cesar Chavez's block up to Seventh.
     static let lanes: [Float] = [125, 40, -45, -130, -215]
-    /// The buy stations, seven in each side's half (MIDLAND's west of Congress, BRAZOS's east): two at its end, three
-    /// across the streets further up, two near the middle. Each stands on the nearest open ground. They are where the
-    /// side comes back in (`downpourSpawn`), and the other side can't use them.
+    /// The buy stations each side starts with, three in its half (MIDLAND's west of Congress, BRAZOS's east): one at
+    /// its end, two further up across the streets either side of the middle one. Each stands on the nearest open ground.
+    /// They are where the side comes in (`downpourSpawn`), and the other side can't use them; more are bought.
     static let stationSpots: [float2] = [-1, 1].flatMap { (k: Float) in
-        [float2(225 * k, 40), float2(225 * k, -130), float2(150 * k, 125), float2(150 * k, -45), float2(150 * k, -215),
-         float2(70 * k, 40), float2(70 * k, -130)]
+        [float2(225 * k, -45), float2(110 * k, 40), float2(110 * k, -130)]
     }
     /// How far from the nearest enemy (a pilot, a mech) a station has to be to come back in at.
     static let spawnClear: Float = 50
@@ -160,6 +161,14 @@ final class DownpourState {
     /// snapshot), and the garage's mech as the shop shows it (`Game.downpourGarage`).
     var bought: [Int: [Mech.Kind: Mech.Loadout]] = [:]
     var garage: [Int: Mech] = [:]
+    /// The station each playing has picked to come in at, by soldier id (none: nearest the fight); the player's own pick
+    /// on a client that the host hasn't confirmed yet (-1, nearest the fight), and when it was last asked for
+    /// (`DownpourPick.swift`).
+    var spawnAt: [Int: Int] = [:]
+    var pendingSpawn: Int?
+    var pendingSpawnSentAt: Float = -10
+    /// Those playing not yet in since the match began: they come in when they pick, or after `Downpour.startWait`.
+    var starting: Set<Int> = []
     /// How many mobile buy stations each has bought: the next costs twice the last.
     var stationsBought: [Int: Int] = [:]
     /// When each side last lost a life, as the match's clock had it (the screen flashes its count).
@@ -222,7 +231,32 @@ extension Game {
         // (`Game.buy`, `Downpour.sidearmCode`).
         for s in soldiers where !s.npc && s.brain != nil { d.startSidearm[s.id] = Downpour.sidearms[s.id % 2] }
         for s in soldiers where !s.npc { downpourSpawn(s, d, first: true) }
+        holdDownpourStart(d)
         d.log.append("downpour: \(soldiers.filter { !$0.npc }.count) pilots in 2 sides, \(soldiers.filter(\.npc).count) hired guns")
+    }
+
+    /// Whether `s` is someone playing (here or online), who picks where they come in, rather than a bot.
+    func downpourPerson(_ s: Soldier) -> Bool { !s.npc && (s.remoteControlled || (s === player && !playerAutopilot)) }
+
+    /// At the start, on the host: everyone playing held out until they pick where they come in (or `startWait` has
+    /// gone by), and the bots at their own end (again, if a side was swapped for someone online).
+    func holdDownpourStart(_ d: DownpourState) {
+        guard role != .client else { return }
+        for s in soldiers where !s.npc {
+            if downpourPerson(s) {
+                guard !d.starting.contains(s.id) else { continue }
+                d.starting.insert(s.id)
+                s.alive = false
+                s.health = 0
+                s.deadFor = 0
+                s.pos = downpourFirstSpot(s)
+                s.vel = .zero
+                d.back[s.id] = Downpour.startWait
+            } else if s.alive {
+                s.pos = downpourFirstSpot(s)
+                s.vel = .zero
+            }
+        }
     }
 
     /// Each side's hired guns, at the end of the soldiers (after everyone playing), as the royale's own people are.
@@ -292,14 +326,15 @@ extension Game {
         if let g = s.primary { s.mag[0] = WeaponDef.def(g).magazine }
     }
 
-    /// Someone in on foot, armed with all they have bought (`DownpourKit`): the first time spread along their end; after,
-    /// at the station of their side's nearest the fighting, but `spawnClear` from any enemy. On the host.
+    /// Someone in on foot, armed with all they have bought (`DownpourKit`): a bot the first time spread along their end;
+    /// after, and everyone playing, at the station they picked or the one nearest the fighting but `spawnClear` from any
+    /// enemy. On the host.
     func downpourSpawn(_ s: Soldier, _ d: DownpourState, first: Bool = false) {
         let at: float3
         var face = Downpour.center
         if first {
             at = downpourFirstSpot(s)
-        } else if let st = downpourSpawnStation(for: s) {
+        } else if let st = downpourStation(for: s, d) {
             let front = float2(sin(st.yaw), cos(st.yaw))
             let side = float2(front.y, -front.x) * (Float(s.id % 5) - 2) * 1.4
             let p = float2(st.pos.x, st.pos.z) + front * 3.5 + side
@@ -347,6 +382,7 @@ extension Game {
         s.anim.reset()
         s.brain?.reset()
         d.back[s.id] = nil
+        d.starting.remove(s.id)
         if wasDead { onNetEvent?(.respawn(soldier: UInt8(clamping: s.id))) }
     }
 
@@ -656,7 +692,8 @@ extension Game {
         n.livesStart = d.livesStart.map { UInt16(clamping: $0) }
         let people = soldiers.filter { !$0.npc }
         n.back = people.map { s in d.back[s.id].map { UInt8(clamping: Int(($0 * 10).rounded(.up)) + 1) } ?? 0 }
-        n.flags = people.map { s in (d.escaped.contains(s.id) ? 1 : 0) | (d.caught.contains(s.id) ? 2 : 0) }
+        n.flags = people.map { s in (d.escaped.contains(s.id) ? 1 : 0) | (d.caught.contains(s.id) ? 2 : 0) | (d.starting.contains(s.id) ? 4 : 0) }
+        n.spawnAt = people.map { s in d.spawnAt[s.id].map { UInt8(clamping: $0) } ?? 255 }
         n.tally = d.tally.flatMap { $0 }.map { UInt16(clamping: $0) }
         // Each one's garage: the kind picked and what is bought for it; and how many stations they have bought.
         n.garage = people.map { s in
@@ -686,11 +723,18 @@ extension Game {
         let people = soldiers.filter { !$0.npc }
         d.escaped.removeAll()
         d.caught.removeAll()
+        d.starting.removeAll()
         for (i, s) in people.enumerated() {
             if i < n.back.count { d.back[s.id] = n.back[i] == 0 ? nil : Float(Int(n.back[i]) - 1) / 10 }
             if i < n.flags.count {
                 if n.flags[i] & 1 != 0 { d.escaped.insert(s.id) }
                 if n.flags[i] & 2 != 0 { d.caught.insert(s.id) }
+                if n.flags[i] & 4 != 0 { d.starting.insert(s.id) }
+            }
+            if i < n.spawnAt.count {
+                let k = n.spawnAt[i] == 255 ? -1 : Int(n.spawnAt[i])
+                d.spawnAt[s.id] = k >= 0 ? k : nil
+                if s === player && d.pendingSpawn == k { d.pendingSpawn = nil }
             }
             if i < n.garage.count {
                 let g = n.garage[i], kind = Killstreak.pick(Int(g.kind))
@@ -716,7 +760,8 @@ extension Game {
 
 /// Downpour as the host has it (`DownpourState`): the phase, the clock, the river's, who won the storm, each side's lives
 /// (and what it started with) and what it has done to the other, and for each one playing (in roster order) their wait
-/// to come back, and whether they made the river or were caught short of it.
+/// to come back, whether they made the river or were caught short of it or are not in yet at the start, and the station
+/// they picked to come in at.
 struct DownpourNet: Equatable {
     var phase: UInt8 = 0
     var clock: Float = 0
@@ -727,6 +772,8 @@ struct DownpourNet: Equatable {
     var tally: [UInt16] = []
     var back: [UInt8] = []
     var flags: [UInt8] = []
+    /// Each one's station picked (255: nearest the fight), in roster order.
+    var spawnAt: [UInt8] = []
     /// Each one's garage (in roster order): the kind picked (`Killstreak.kinds`), what is bought for it, and how many
     /// mobile stations they have bought.
     struct Garage: Equatable {
@@ -753,6 +800,7 @@ struct DownpourNet: Equatable {
         for i in 0..<Swift.min(back.count, 255) {
             w.u8(back[i])
             w.u8(i < flags.count ? flags[i] : 0)
+            w.u8(i < spawnAt.count ? spawnAt[i] : 255)
         }
         w.u8(UInt8(clamping: garage.count))
         for g in garage.prefix(255) { w.u8(g.kind); w.u8(g.features); w.u16(g.marks); w.u8(g.stations) }
@@ -775,6 +823,7 @@ struct DownpourNet: Equatable {
         for _ in 0..<Int(r.u8()) {
             back.append(r.u8())
             flags.append(r.u8())
+            spawnAt.append(r.u8())
         }
         for _ in 0..<Int(r.u8()) { garage.append(Garage(kind: r.u8(), features: r.u8(), marks: r.u16(), stations: r.u8())) }
         for _ in 0..<Int(r.u8()) { shields.append(r.u8()) }

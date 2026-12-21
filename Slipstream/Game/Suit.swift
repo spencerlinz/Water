@@ -118,7 +118,8 @@ enum Suit {
     static let rocketCone: Float = 0.14
     static let rocketRange: Float = 350
     /// What one does going off: to a mech, and a small blast to people round it.
-    static let rocketVsMech: Float = 700
+    /// (Half what it once was, as every rocket's against a mech is.)
+    static let rocketVsMech: Float = 350
     static let rocketBlast: Float = 3.2
     static let rocketVsSoldier: Float = 40
     static let rocketName = "ROCKET PISTOL"

@@ -22,7 +22,8 @@ enum Launchers {
     static let rocketSpeed: Float = 62
     static let grenadeSpeed: Float = 42
     /// Against a mech: a rocket, then a grenade (soldiers take what `Projectile.Kind.blast` says).
-    static let rocketVsMech: Float = 2000
+    /// Rockets do half against a mech what they once did (this was 2000), in every mode, as every rocket does.
+    static let rocketVsMech: Float = 1000
     static let grenadeVsMech: Float = 450
 }
 

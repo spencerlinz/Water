@@ -220,20 +220,8 @@ final class HUD {
         ui.text(banner.sub, W * 0.5, H * 0.2 + 72, size: 19, color: float4(1, 1, 1, 0.9 * a), align: .center)
     }
 
-    /// The first-person test branch's build, by when it was built, faint in the top left corner.
-    static let buildTag: String = {
-        let f = DateFormatter()
-        f.dateFormat = "MMM d  HH:mm"
-        let built = BuildInfo.number > 0 ? f.string(from: Date(timeIntervalSince1970: TimeInterval(BuildInfo.number))).uppercased() : "DEV"
-        return "FIRST-PERSON TEST  -  BUILT \(built)"
-    }()
-
-    private func drawBuildTag(_ ui: UIBatch) {
-        ui.text(HUD.buildTag, 12, 8, size: 11, color: float4(1, 1, 1, 0.45))
-    }
-
     func draw(_ ui: UIBatch, dt: Float, cameraYaw: Float) {
-        defer { drawCareer(ui, dt: dt); drawBuildTag(ui) }
+        defer { drawCareer(ui, dt: dt) }
         rightStackTop = ui.size.y - 110
         centreBusy = false
         pulse += dt

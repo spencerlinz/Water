@@ -81,7 +81,7 @@ extension Mech {
     static let spearBackSpeed: Float = 150
     static let spearRange: Float = 260
     static let spearAutoBack: Float = 15
-    static let spearCooldown: Float = 7.5
+    static let spearCooldown: Float = 8
     /// What it does to a mech it goes through, and to someone on foot, each way; how near its line a body is struck.
     static let spearVsMech: Float = 800
     static let spearVsSoldier: Float = 90

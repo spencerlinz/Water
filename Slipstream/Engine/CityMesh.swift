@@ -35,6 +35,12 @@ extension CityModel {
 /// Turns a chunk of the city into triangles.
 struct CityMesher {
     let city: CityModel
+    /// Says which faces are buildings' outer walls and roofs, for their materials (`WallSurfaces.swift`).
+    let walls: WallMarks
+    init(city: CityModel) {
+        self.city = city
+        walls = WallMarks(city)
+    }
     /// Whether chunks carry their trees as simple shapes (only when the vegetation's models are missing).
     static var simpleTrees = true
 
@@ -65,7 +71,10 @@ struct CityMesher {
             if b.flags & CityBox.hidden != 0 || (down.has(box: b.part) && light == nil) { continue }
             switch lod {
             case .full:
-                if b.flags & CityBox.shell != 0 { continue }
+                if b.flags & CityBox.shell != 0 {
+                    if !ruined(b.part) { walls.sign(b, in: &m, lod: lod) }
+                    continue
+                }
             case .shell, .far:
                 if b.flags & CityBox.shell != 0 && ruined(b.part) { continue }
                 let standing = b.flags & CityBox.detail != 0 && b.flags & CityBox.interior == 0 && !PartID.isRider(b.part) && ruined(b.part)
@@ -81,7 +90,9 @@ struct CityMesher {
             if let light, let l = structure?.lights.light(ofPart: PartID.id(b.part)).map({ structure!.lights.all[Int($0)] }) {
                 emitLight(b, l, light, into: &m, lod: lod)
             } else {
+                let first = m.vertices.count
                 emit(b, into: &m, lod: lod)
+                walls.mark(b, from: first, in: &m, lod: lod)
             }
         }
         if lod != .far {

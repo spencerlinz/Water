@@ -1530,10 +1530,12 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
                    thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
                    thread float &occl, thread float3 &emit);
 
+#include "Gfx/Walls.msl"
+
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
-                        texture2d<float> waterLevels, float soot);
+                        texture2d<float> waterLevels, texture2d_array<float> wallTex, float soot);
 
 fragment float4 city_fs(CityOut in [[stage_in]],
                         constant FrameUniforms &frame [[buffer(1)]],
@@ -1544,8 +1546,9 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         texture2d<float> sky [[texture(3)]],
                         depth2d_array<float> shadowMap [[texture(4)]],
                         texture2d_array<float> artArr [[texture(7)]],
-                        texture2d<float> waterLevels [[texture(8)]]) {
-    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, 0.0);
+                        texture2d<float> waterLevels [[texture(8)]],
+                        texture2d_array<float> wallTex [[texture(24)]]) {
+    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, wallTex, 0.0);
 }
 
 // The same, for a chunk with holes blown in its walls: what is in one is left out (or, on a building's outside drawn from
@@ -1561,19 +1564,20 @@ fragment float4 city_holes_fs(CityOut in [[stage_in]],
                               texture2d<float> sky [[texture(3)]],
                               depth2d_array<float> shadowMap [[texture(4)]],
                               texture2d_array<float> artArr [[texture(7)]],
-                              texture2d<float> waterLevels [[texture(8)]]) {
+                              texture2d<float> waterLevels [[texture(8)]],
+                              texture2d_array<float> wallTex [[texture(24)]]) {
     float soot;
     if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) {
         if ((holeList[0] & HOLE_DARKEN) == 0u) discard_fragment();
         soot = 0.97;
     }
-    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, soot);
+    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, wallTex, soot);
 }
 
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
-                        texture2d<float> waterLevels, float soot) {
+                        texture2d<float> waterLevels, texture2d_array<float> wallTex, float soot) {
     // Mech Royale: bombed flat, it is charred through, with embers in it.
     float burnt = hexRuin(in.world, frame);
     soot = max(soot, 0.94 * burnt);
@@ -1582,16 +1586,24 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     uint fac = (in.info >> 16) & 0xFFu;
     float3 Ng = normalize(in.normal);
     bool side = abs(Ng.y) < 0.5;
-    float4 mp = city.mat[mat];
-    float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
-    float3 albedo = albedoArr.sample(linearRepeat, tuv, mat).rgb * city.tint[tint].rgb;
-    float3 arm = armArr.sample(linearRepeat, tuv, mat).rgb;
-    float3 ts = normalArr.sample(linearRepeat, tuv, mat).xyz * 2.0 - 1.0;
-    float3 N = perturb(Ng, in.world, tuv, ts, mp.z);
-    float occl = arm.r;
-    float rough = clamp(arm.g * mp.y, 0.06, 1.0);
-    float metal = clamp(arm.b, 0.0, 1.0);
-    float specular = mp.w;
+    float3 albedo, N;
+    float occl, rough, metal, specular;
+    if (wallTakes(mat, side || (fac & 15u) == 15u ? fac & 15u : 0u, in.facade, in.ao, in.world.y)) {
+        // What a building's outside is made of (Gfx/Walls.msl).
+        wallSurface(in.world, Ng, in.uv, in.facade, side ? fac & 15u : 0u, mat, tint, false, in.ao, frame, city, wallTex,
+                    albedo, N, rough, metal, specular, occl);
+    } else {
+        float4 mp = city.mat[mat];
+        float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
+        albedo = albedoArr.sample(linearRepeat, tuv, mat).rgb * city.tint[tint].rgb;
+        float3 arm = armArr.sample(linearRepeat, tuv, mat).rgb;
+        float3 ts = normalArr.sample(linearRepeat, tuv, mat).xyz * 2.0 - 1.0;
+        N = perturb(Ng, in.world, tuv, ts, mp.z);
+        occl = arm.r;
+        rough = clamp(arm.g * mp.y, 0.06, 1.0);
+        metal = clamp(arm.b, 0.0, 1.0);
+        specular = mp.w;
+    }
 
     uint style = fac & 15u;
     float3 emit = float3(0.0);

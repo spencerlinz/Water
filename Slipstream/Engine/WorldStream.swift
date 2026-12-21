@@ -69,6 +69,8 @@ final class WorldStream {
     private var artArr: MTLTexture!
     private var normalArr: MTLTexture!
     private var armArr: MTLTexture!
+    /// What walls and roofs are made of (`WallSurfaces`, Shaders/Gfx/Walls.msl).
+    private var wallTex: MTLTexture?
     private var uniforms: MTLBuffer!
     private var gridVB: MTLBuffer!
     private var gridIB: MTLBuffer!
@@ -231,6 +233,7 @@ final class WorldStream {
         uploadGround()
         let t1 = Date()
         buildMaterialArrays(queue: queue, library: library)
+        wallTex = WallSurfaces.texture(device: device, queue: queue, library: library)
         let t2 = Date()
         buildTerrainGrid()
         buildNodeLevels()
@@ -1280,6 +1283,7 @@ final class WorldStream {
         enc.setFragmentTexture(normalArr, index: 1)
         enc.setFragmentTexture(armArr, index: 2)
         enc.setFragmentTexture(artArr, index: 7)
+        enc.setFragmentTexture(wallTex, index: 24)
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
             enc.setRenderPipelineState(pTerrain)
             enc.setCullMode(.none)

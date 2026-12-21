@@ -1370,7 +1370,8 @@ extension Game {
                     case 4: uv = float2(-q.x, q.y)
                     default: uv = float2(q.x, q.y)
                     }
-                    quad.append(CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: 0.8, info: info, fw: 0, fh: 0))
+                    quad.append(CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: 0.8, info: info,
+                                           fw: info == c.info && WallMarks.building(info) ? WallMarks.loose : 0, fh: 0))
                 }
                 out += [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
             }

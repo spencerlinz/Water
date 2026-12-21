@@ -629,6 +629,10 @@ extension HUD {
             ui.rect(cx - w * 0.5, y + 31, w * saturate(p.vineFree), 3, float4(0.9, 0.15, 0.12, 1))
             ui.text(text, cx, y + 6, size: 20, color: float4(1, 0.8, 0.75, 1), align: .center)
             return true
+        } else if p.boardCool > 0, p.mechID == nil, p.boarding == nil, let m = game.mechs.first(where: {
+            $0.landed && !$0.wrecked && length(float2($0.pos.x - p.pos.x, $0.pos.z - p.pos.z)) < $0.spec.reach + 1 }) {
+            // Just thrown out (or off): how long before they can climb in or fight for it again.
+            text = "\(m.spec.name)  -  WAIT \(Int(p.boardCool.rounded(.up))) s TO CLIMB IN"
         } else if let m = game.mechToBoard(p) {
             text = "\(inputName(.use))  PILOT \(m.spec.name)"
         } else if let suit = game.suitToEnter(p) {

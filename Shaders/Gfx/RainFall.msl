@@ -12,6 +12,7 @@ struct RainOut {
     float2 uv;
     float4 color;
     float seed [[flat]];
+    float2 size [[flat]];
 };
 
 static float3 rainHash(uint i, uint seed) {
@@ -92,7 +93,7 @@ vertex RainOut rain_drop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     float3 p = mix(tail, head, q.y) + side * ((q.x * 2.0 - 1.0) * drawn);
     o.position = frame.viewProj * float4(p, 1.0);
     o.uv = float2(q.x * 2.0 - 1.0, q.y);
-    float fade = smoothstep(0.3, 1.3, d) * (1.0 - smoothstep(R * 0.72, R, d));
+    float fade = smoothstep(0.5, 2.2, d) * (1.0 - smoothstep(R * 0.72, R, d));
     float thin = u[7].x / drawn;
     float a = u[7].y * fade * min(1.0, sqrt(thin)) * (0.5 + 0.5 * hv);
     float3 lit = u[3].rgb + rainLamps(head, away, frame);
@@ -130,7 +131,8 @@ vertex RainOut rain_sheet_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     p.xz -= u[1].xz / 9.3 * ((q.y * 2.0 - 1.0) * tall);
     o.position = frame.viewProj * float4(p, 1.0);
     o.uv = q;
-    o.seed = h.x * 97.0 + wide;
+    o.size = float2(wide, tall) * 2.0;
+    o.seed = h.x * 97.0;
     float a = u[7].y * smoothstep(11.0, 22.0, d) * (1.0 - smoothstep(R * 0.7, R, d));
     float3 lit = u[3].rgb * 0.9 + rainLamps(float3(xz.x, eye.y + 2.0, xz.y), normalize(float3(to.x, 0.0, to.y)), frame) * 0.6;
     o.color = float4(lit * a, a);
@@ -142,12 +144,14 @@ fragment float4 rain_sheet_fs(RainOut in [[stage_in]], constant FrameUniforms &f
     float2 q = in.uv * 2.0 - 1.0;
     float soft = saturate(1.0 - dot(q, q));
     if (soft <= 0.0) return float4(0.0);
-    float t = frame.time;
-    float x = in.uv.x * 74.0 + in.seed;
-    float s1 = weatherNoise(float2(x, in.uv.y * 2.2 + t * 1.25 + in.seed));
-    float s2 = weatherNoise(float2(x * 2.3 + 9.0, in.uv.y * 3.1 + t * 1.6));
-    float streaks = smoothstep(0.45, 1.0, s1) * 0.9 + smoothstep(0.55, 1.0, s2) * 0.6;
-    return in.color * (soft * soft * (0.18 + streaks));
+    // In metres down and across it: threads a hand apart, a metre or two long.
+    float2 p = in.uv * in.size;
+    float fall = frame.time * 9.3;
+    float s1 = weatherNoise(float2(p.x * 7.0 + in.seed, (p.y + fall) * 0.55));
+    float s2 = weatherNoise(float2(p.x * 13.0 + in.seed + 9.0, (p.y + fall * 1.12) * 0.8));
+    float gust = 0.4 + 0.6 * weatherNoise(float2(p.x * 0.35 + in.seed, (p.y + fall * 0.6) * 0.09));
+    float streaks = smoothstep(0.5, 1.0, s1) + smoothstep(0.6, 1.0, s2) * 0.7;
+    return in.color * (soft * gust * (0.12 + streaks));
 }
 
 // Where drops land: a crown of spray a few centimetres high, there and gone, somewhere new each time.
@@ -193,17 +197,23 @@ vertex RainOut rain_splash_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
 
 fragment float4 rain_splash_fs(RainOut in [[stage_in]]) {
     float age = fract(in.seed);
-    // The crown: thin walls out and up from where it hit, open at the top; and drops thrown clear of it.
+    // A burst of fine spray, thinnest at its top, a few drops thrown clear of it, and the ring at its foot.
     float x = in.uv.x, y = in.uv.y;
-    float wall = abs(abs(x) - (0.18 + 0.55 * age + 0.3 * y * (0.4 + age)));
-    float crown = smoothstep(0.16, 0.0, wall) * smoothstep(0.75 - 0.4 * age, 0.0, y);
+    float w = 0.16 + 0.5 * age;
+    float top = 0.28 + 0.5 * age;
+    float spray = exp(-x * x / (w * w)) * exp(-y / top * 2.2) * smoothstep(0.0, 0.08, y);
+    // Ragged, as a crown's points are.
+    spray *= 0.45 + 0.55 * sin(x / w * 5.0 + in.seed * 40.0) * sin(x * 3.0 + in.seed * 17.0);
     float drops = 0.0;
     for (int k = 0; k < 4; ++k) {
-        float s = float(k) * 1.7 + in.seed * 5.0;
-        float2 v = float2(sin(s * 2.1) * 0.9, 0.75 + 0.35 * cos(s * 3.3));
-        float2 p = float2(v.x * age, 0.1 + v.y * age * 1.5 - age * age * 1.1);
-        drops += smoothstep(0.13, 0.03, length((float2(x, y) - p) * float2(1.0, 1.4)));
+        float s = float(k) * 1.7 + floor(in.seed * 37.0);
+        float2 v = float2(sin(s * 2.1) * 0.85, 0.75 + 0.35 * cos(s * 3.3));
+        float2 p = float2(v.x * age, 0.05 + v.y * age * 1.7 - age * age * 1.2);
+        float2 d = (float2(x, y) - p) * float2(1.0, 1.5);
+        drops += exp(-dot(d, d) * 420.0);
     }
-    float foot = smoothstep(0.2, 0.0, abs(length(float2(x, (y - 0.06) * 4.5)) - 0.2 - 0.6 * age)) * 0.6;
-    return in.color * saturate(crown + drops + foot);
+    float r = length(float2(x, (y - 0.05) * 4.0));
+    float foot = exp(-pow((r - 0.15 - 0.75 * age) * 9.0, 2.0)) * (1.0 - age) * 0.4;
+    float edge = smoothstep(1.0, 0.8, abs(x)) * smoothstep(1.0, 0.85, y);
+    return in.color * (saturate(max(spray, 0.0) + drops + foot) * edge);
 }

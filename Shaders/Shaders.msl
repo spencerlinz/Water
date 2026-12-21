@@ -1223,7 +1223,7 @@ static float wetness(float3 world, constant CityUniforms &city, texture2d<float>
 static void wetten(thread float3 &albedo, thread float &rough, float wet) {
     albedo *= mix(1.0, 0.55, wet);
     albedo = mix(albedo, albedo * albedo * 2.2, wet * 0.25);
-    rough = mix(rough, 0.22, wet);
+    rough = mix(rough, 0.38, wet);
 }
 
 // ------------------------------------------------------------ holes blown through walls (Game/Destruction.swift)

@@ -67,9 +67,11 @@ final class RainPass {
 
     /// Lays the scene's reflections over its wet ground: `copy` is the picture so far, `depth` its depth, `target` where
     /// the picture is (and stays). A pass of its own; the caller has ended the one before.
-    func encodeWetGround(_ cb: MTLCommandBuffer, target: MTLTexture, copy: MTLTexture, depth: MTLTexture, sky: MTLTexture, uniforms: inout FrameUniforms) {
+    /// (`copy` is the first of `mips`' sizes: the reflections' blur reads the smaller ones.)
+    func encodeWetGround(_ cb: MTLCommandBuffer, target: MTLTexture, copy: MTLTexture, mips: MTLTexture, depth: MTLTexture, sky: MTLTexture, uniforms: inout FrameUniforms) {
         if let blit = cb.makeBlitCommandEncoder() {
             blit.copy(from: target, to: copy)
+            blit.generateMipmaps(for: mips)
             blit.endEncoding()
         }
         let rp = MTLRenderPassDescriptor()
@@ -81,7 +83,7 @@ final class RainPass {
         enc.setRenderPipelineState(pWet)
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         enc.setFragmentTexture(sky, index: 3)
-        enc.setFragmentTexture(copy, index: 5)
+        enc.setFragmentTexture(mips, index: 5)
         enc.setFragmentTexture(depth, index: 6)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         enc.endEncoding()
@@ -112,7 +114,7 @@ final class RainPass {
         // How much of it each step of the slider draws.
         let share: Float = [0.3, 0.4, 0.55, 0.8, 1][Swift.min(Swift.max(step, 0), 4)] * field.amount
         func n(_ full: Float) -> Int { Int(full * share) }
-        if step >= 3 { draw(pSheet, n(34), band: float4(85, 0, 0, 0), look: float4(0, 0.075, 0, 0)) }
+        if step >= 3 { draw(pSheet, n(34), band: float4(85, 0, 0, 0), look: float4(0, 0.11, 0, 0)) }
         draw(pDrop, n(13000), band: float4(34, 20, 12, 0.055), look: float4(0.007, 0.20, 3, 0))
         draw(pDrop, n(5200), band: float4(13, 9, 6, 0.045), look: float4(0.0045, 0.27, 2, 0))
         draw(pDrop, n(900), band: float4(4.5, 4, 3, 0.035), look: float4(0.0024, 0.34, 1, 0))

@@ -53,10 +53,10 @@ static ScreenHit traceScreen(float3 P, float3 R, float reach, int steps, float j
                 float zh = 1.0 / mix(k0, k1, hi);
                 // Met where it seemed to, not where the ground it left hides something from it.
                 if (zh - sceneViewZ(depthTex, h, near) < 0.6 + 0.05 * zh) {
-                    float2 e = smoothstep(0.0, 0.05, h) * smoothstep(1.0, 0.95, h);
+                    float2 e = smoothstep(0.0, 0.08, h) * smoothstep(1.0, 0.92, h);
                     hit.uv = h;
                     hit.t = reach * hi * k1 / mix(k0, k1, hi);
-                    hit.sure = e.x * e.y * (1.0 - smoothstep(0.8, 1.0, hit.t / reach));
+                    hit.sure = e.x * e.y;
                     return hit;
                 }
             }
@@ -64,25 +64,36 @@ static ScreenHit traceScreen(float3 P, float3 R, float reach, int steps, float j
         prev = f;
         prevZ = z;
     }
+    // It met nothing. If its far end is on screen with nothing in front, what is there (the sky, mostly) is what it shows.
+    if (end >= 1.0 && c1.w > 0.06 && sceneViewZ(depthTex, b, near) > c1.w) {
+        float2 e = smoothstep(0.0, 0.08, b) * smoothstep(1.0, 0.92, b);
+        hit.uv = b;
+        hit.t = reach;
+        hit.sure = e.x * e.y;
+    }
     return hit;
 }
 
 // The scene where a ray met it, smeared up and down the picture by `blur` (of its height) as a rough or rippled surface
-// smears a reflection into a column, in `taps` samples. `jitter` moves them between pixels so they don't show as copies.
+// smears a reflection into a column, in `taps` samples of the copy's smaller sizes (where it has them: `level` stops at
+// the last there is; where it hasn't, `jitter` moves the samples between pixels so they don't show as copies).
 static float3 smearedScene(texture2d<float> sceneColor, float2 uv, float blur, int taps, float jitter) {
-    if (taps < 2 || blur < 0.0008) return min(sceneColor.sample(linearClamp, uv).rgb, float3(12.0));
+    if (taps < 2 || blur < 0.0008) return min(sceneColor.sample(linearClamp, uv, level(0.0)).rgb, float3(12.0));
     float3 sum = 0.0;
     float total = 0.0;
+    float apart = 2.0 * blur * float(sceneColor.get_height()) / float(taps);
+    float lod = clamp(log2(max(apart, 1.0)) - 0.4, 0.0, 4.0);
+    float shift = sceneColor.get_num_mip_levels() > 1 ? 0.35 + 0.3 * jitter : jitter;
     for (int k = 0; k < taps; ++k) {
-        float o = (float(k) + jitter) / float(taps) * 2.0 - 1.0;
+        float o = (float(k) + shift) / float(taps) * 2.0 - 1.0;
         float w = 1.0 - o * o * 0.85;
-        float2 q = uv + float2(o * blur * 0.06, o * blur);
+        float2 q = uv + float2(0.0, o * blur);
         // Past the picture's edge there is nothing to smear in.
         if (q.y < 0.002 || q.y > 0.998) continue;
-        sum += min(sceneColor.sample(linearClamp, q).rgb, float3(6.0)) * w;
+        sum += min(sceneColor.sample(linearClamp, q, level(lod)).rgb, float3(6.0)) * w;
         total += w;
     }
-    return total > 0.0 ? sum / total : min(sceneColor.sample(linearClamp, uv).rgb, float3(6.0));
+    return total > 0.0 ? sum / total : min(sceneColor.sample(linearClamp, uv, level(lod)).rgb, float3(6.0));
 }
 
 // Even noise over the screen, for jitter.

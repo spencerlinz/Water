@@ -310,7 +310,7 @@ static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, cons
     float3 V = toCam / max(camDist, 1e-4);
     float3 Ng = normalize(in.normal);
     // How much of what's drawn here the haze has already swallowed.
-    float fogged = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+    float fogged = 1.0 - fogAmount(in.world, camDist, frame);
 
     if (kind != 0u) {
         // Weathering: darkens the wall under it.

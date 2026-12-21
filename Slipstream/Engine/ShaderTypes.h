@@ -89,7 +89,50 @@ typedef struct {
     // The graphics slider's step in x, 0 (faster) to 4 (the full picture): shaders skip their costliest work under a step
     // (`GraphicsQuality.swift`). y, z, w: unused.
     vector_float4 gfx;
+    // The sky and the air (Engine/SkyDome.swift, Shaders/Gfx/Haze.msl). skySun: xyz toward the sun (by night the moon) as
+    // it stands in the sky, whatever lightning does to `sunDir`; w how bright its disc is. skyDisc: rgb the disc's colour,
+    // w 1 for a moon.
+    vector_float4 skySun;
+    vector_float4 skyDisc;
+    // The light the haze gives: hazeAway rgb looking away from the sun, w how much sooner blue is lost than red; hazeSun rgb
+    // what is added toward the sun, w how tightly round it.
+    vector_float4 hazeAway;
+    vector_float4 hazeSun;
+    // The clouds over the land: x, z how far the wind has carried them (metres), y the height of their bases, w how much of
+    // the sun one takes (0: none do); cloudCover x where the noise turns to cloud, y how softly, z its size (metres), w seed.
+    vector_float4 cloudWind;
+    vector_float4 cloudCover;
 } FrameUniforms;
+
+// What a sky is made from (Shaders/Gfx/SkyBake.msl), once when a match's light is set and then a tile at a time as the
+// clouds drift.
+typedef struct {
+    vector_float4 sunDir;       // xyz toward the sun or moon, w the ground's albedo
+    vector_float4 sunLight;     // rgb its light above the air, w unused
+    vector_float4 air;          // x Rayleigh, y Mie, z how forward the Mie scatters, w ozone: 1 for a clean day's
+    vector_float4 airGlow;      // rgb the air's own light at night, w unused
+    vector_float4 cityGlow;     // rgb the city's light on the haze from below, w how fast it falls going up the sky
+    vector_float4 layer;        // the clouds: x their base and y their top (metres), z how thick (per metre), w 0 a sheet to 1 heaps
+    vector_float4 cover;        // as FrameUniforms.cloudCover
+    vector_float4 shape;        // x metres to a repeat of the billows, y of the fine detail, z how much that eats, w cirrus
+    vector_float4 origin;       // xz where it is seen from (metres), with the wind's drift taken off; y how far they have changed
+    vector_float4 cloudSky;     // rgb the sky's light on their tops, w how fast it is lost going down into them (per metre)
+    vector_float4 cloudGround;  // rgb the light on their undersides, w how much of the sun's light they pass about inside
+    vector_float4 hazeAway;     // as FrameUniforms
+    vector_float4 hazeSun;
+    vector_float4 far;          // x how much of a cloud's light the air takes per metre, y curl of the cirrus, z, w unused
+    vector_uint4 tile;          // x, y the corner of the tile being made, z texels across the whole, w steps along a ray
+} SkyBakeParams;
+
+// What the sky's own pass is given besides (`sky_fs`): the two pictures of the clouds, each made a while ago from a place a
+// way off, and how far it has gone from the one to the other.
+typedef struct {
+    vector_float4 shiftA;       // xz how far the eye has gone from where picture A was made, the drift taken off; y the clouds' height
+    vector_float4 shiftB;
+    vector_float4 look;         // x how much of B, y stars, z the far land's height (metres), w 1 where there is far land
+    vector_float4 hills;        // x how high the far hills are (metres), yz the map's middle, w how far from it the land drawn ends
+    vector_float4 glow;         // rgb the light of far towns at night, w the haze over the sky of a small map
+} SkyDrawUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)
 

@@ -365,7 +365,7 @@ fragment SmokeColors smoke_fs(SmokeOut in [[stage_in]],
     // Hazed by the distance to the thick of it, as the world behind it is.
     float tm = wSum > 0.0 ? tSum / wSum : t0;
     float fog = fogAmount(ro + rd * tm, tm, frame);
-    S = mix(S, frame.fogColor * a, fog);
+    S = mix(S, hazeLight(rd, frame) * a, fog);
     SmokeColors out;
     out.color = float4(S, a);
     out.cover = float4(a, 0.0, 0.0, a);

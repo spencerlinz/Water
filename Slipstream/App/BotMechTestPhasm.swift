@@ -142,8 +142,9 @@ extension BotMechTest {
         var lastAmmo = m.phasm.ammo, farShotgun = 0
         let tFight = step(14) {
             if frame % 60 == 0 {
-                diary.append(String(format: "%@ los %d clear %d tgt %d at %.0fm cloak %.1f", "\(brain.mechMind.phasm.mode)", brain.hasLOS ? 1 : 0,
-                                    map.world.lineOfSight(m.pos + float3(0, 2, 0), foe.pos + float3(0, 1.2, 0)) ? 1 : 0, brain.target?.id ?? -1, length(m.pos - foe.pos), m.phasm.cloak))
+                diary.append(String(format: "%@ los %d clear %d tgt %d at %.0fm %@ cloak %.1f", "\(brain.mechMind.phasm.mode)", brain.hasLOS ? 1 : 0,
+                                    map.world.lineOfSight(m.pos + out * 2.5, foe.pos + float3(0, 1.2, 0)) ? 1 : 0, brain.target?.id ?? -1, length(m.pos - foe.pos),
+                                    m.phasm.pistol ? "pistol" : "shotgun", m.phasm.cloak))
             }
             frame += 1
             if m.phasm.ammo < lastAmmo {
@@ -162,6 +163,10 @@ extension BotMechTest {
               shot && blinked && fromFoe > 3, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe) + (shot && blinked ? "" : String(format: "; out from the wall %.1f m, %.1f m up, what is in the way %.1f m off; each second: ", dot(m.pos - s.wall, s.n), m.pos.y - s.stand.y,
                                                                                                         map.world.raycast(origin: m.pos + float3(0, 2, 0), dir: normalize(foe.pos - m.pos), maxT: 90)?.t ?? -1) + diary.joined(separator: " | ")))
         check("it never fires the shotgun at someone out of its reach", farShotgun == 0, "\(farShotgun) shots too far")
+        // Wherever someone stands, one of its loads fires at them: it changes to the pistol inside the shotgun's reach.
+        check("it changes to the pistol before the shotgun is out of reach, and back with room between",
+              BotBrain.phasmToShotgun < BotBrain.phasmToPistol && BotBrain.phasmToPistol < BotBrain.phasmShotgunReach,
+              String(format: "to the shotgun inside %.0f m, the pistol past %.0f m, the shotgun's reach %.0f m", BotBrain.phasmToShotgun, BotBrain.phasmToPistol, BotBrain.phasmShotgunReach))
         // Someone a long way off, in sight: the pistol, not the shotgun (which would do nothing there).
         let farSpots = [Float(150), 120, 180, 100, 220, 80].flatMap { d in (0..<24).map { i -> float3 in
             let a = Float(i) / 24 * 2 * .pi

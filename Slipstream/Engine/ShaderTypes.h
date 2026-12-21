@@ -200,6 +200,10 @@ typedef struct {
     vector_uint4 zombieCut;   // x, y the joints left off it, a bit each (a missing hand or arm); z, w unused
     vector_float4 cloak;      // PHASM cloaked (`cloak_fs`): x how hidden, 0..1; y 1 if whoever looks is on its side (a
                               // ghost of it shows); z, w unused
+    vector_float4 mech;       // a part of a mech (Shaders/Gfx/Mech.msl, `Presenter.dressMech`): x which one's livery, from
+                              // 1 (0 for anything else); y its own seed, 0..1; z how hurt it is, 0..1; w how muddy it gets
+    vector_float4 mechSoot;   // where something hot blows out of it, in the model's own frame; w how far its soot reaches,
+                              // metres (0 for none)
 } DrawUniforms;
 
 // A smoke grenade's cloud as the picture draws it (Shaders/Smoke.msl, Game/Smoke.swift `SmokeCloud`), the same shape the

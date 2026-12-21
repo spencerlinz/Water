@@ -23,6 +23,9 @@ struct DrawItem {
     /// behind it (`cloak_fs`); and whether whoever looks is on its side, who sees a ghost of it. Drawn after the rest.
     var cloak: Float = 0
     var ghost = false
+    /// A part of a mech (`Presenter.dressMech`): `DrawUniforms.mech` and `mechSoot`.
+    var mech: float4 = .zero
+    var mechSoot: float4 = .zero
 }
 
 struct SkinItem {
@@ -105,6 +108,8 @@ final class RenderFrame {
     var items: [DrawItem] = []
     var skins: [SkinItem] = []
     var vmItems: [DrawItem] = []
+    /// The pane of the cab they look out of (`Presenter.dressMech`), drawn over the scene for what is on it.
+    var cabGlass: [DrawItem] = []
     var vmSkins: [SkinItem] = []
     var particles: [ParticleVertex] = []
     var vmParticles: [ParticleVertex] = []
@@ -145,6 +150,7 @@ final class RenderFrame {
     func reset() {
         voidLook = 0
         items.removeAll(keepingCapacity: true)
+        cabGlass.removeAll(keepingCapacity: true)
         skins.removeAll(keepingCapacity: true)
         vmItems.removeAll(keepingCapacity: true)
         vmSkins.removeAll(keepingCapacity: true)
@@ -202,7 +208,7 @@ final class Renderer {
     private var pScene, pSkin, pSkinDQ, pSky, pParticle, pShadow, pShadowSkin, pShadowSkinDQ: MTLRenderPipelineState!
     /// PHASM's cloak (`cloak_fs`), and the lit body faded over it as it goes or comes back (blended by the encoder's
     /// blend colour's alpha).
-    private var pCloak, pSceneFade: MTLRenderPipelineState?
+    private var pCloak, pSceneFade, pCabGlass: MTLRenderPipelineState?
     private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage, pUIIcon: MTLRenderPipelineState!
     /// The people a digital sight picks out, drawn again into `sightMask` (`drawSightMarks`).
     private var pSightMark, pSightMarkDQ: MTLRenderPipelineState!
@@ -385,6 +391,7 @@ final class Renderer {
         }
         pScene = make("scene_vs", "scene_fs", color: .rgba16Float, depth: true)
         pCloak = make("scene_vs", "cloak_fs", color: .rgba16Float, depth: true)
+        pCabGlass = make("scene_vs", "cab_glass_fs", color: .rgba16Float, depth: true, blend: true)
         do {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = fn("scene_vs")
@@ -713,6 +720,7 @@ final class Renderer {
             enc.setFragmentTexture(skyTexture, index: 3)
             enc.setFragmentTexture(shadowTexture, index: 4)
             enc.setFragmentTexture(vmShadowTexture, index: 5)
+            bindMechTextures(enc)
             enc.setRenderPipelineState(pScene)
             enc.setCullMode(.back)
             for item in s.items {
@@ -725,6 +733,7 @@ final class Renderer {
                                          useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                          specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
                                          hairChain: float4(0, item.redGlow, 0, glow))
+                    u.mech = item.mech; u.mechSoot = item.mechSoot
                     if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
@@ -883,6 +892,13 @@ final class Renderer {
         }
     }
 
+    /// The mechs' wear and stencils (Shaders/Gfx/Mech.msl), for `scene_fs`.
+    private func bindMechTextures(_ enc: MTLRenderCommandEncoder) {
+        let dir = AssetPath.root.appendingPathComponent("textures")
+        enc.setFragmentTexture(textures.load(dir.appendingPathComponent("mech_grunge.png"), srgb: false), index: 10)
+        enc.setFragmentTexture(textures.load(dir.appendingPathComponent("mech_decals.png"), srgb: false), index: 11)
+    }
+
     private func drawUniforms(_ item: DrawItem) -> DrawUniforms {
         DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked, metallic: 1, roughness: 1, useBaked: item.vertexLight ? 0 : 1, normalStrength: 1, alphaCut: 0,
                      specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
@@ -997,6 +1013,8 @@ final class Renderer {
         uniforms.ambient = environment.ambient * (1 + flash * 1.6)
         uniforms.weather = float4(environment.wet, environment.rain, environment.cityLights, flash)
         uniforms.gfx = float4(Float(quality.step), 0, 0, 0)
+        // (The rails and rungs on the mechs, coat 12 in `Shaders/Gfx/Mech.msl`: for the two top steps.)
+        if quality.step < 3 { f.items.removeAll { $0.mech.x == 12 } }
         if !f.cityLamps.isEmpty {
             var pos = [float4](repeating: .zero, count: Int(CITY_LAMPS)), col = pos
             for (k, l) in f.cityLamps.prefix(Int(CITY_LAMPS)).enumerated() {
@@ -1181,6 +1199,7 @@ final class Renderer {
         enc.setFragmentTexture(skyTexture, index: 3)
         enc.setFragmentTexture(shadowTexture, index: 4)
         enc.setFragmentTexture(vmShadowTexture, index: 5)
+        bindMechTextures(enc)
 
         if let vb = mapVB, let ib = mapIB {
             var u = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
@@ -1221,6 +1240,7 @@ final class Renderer {
                                          useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                          specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero, hair: .zero,
                                          hairChain: float4(0, item.redGlow, 0, glow))
+                    u.mech = item.mech; u.mechSoot = item.mechSoot
                     if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
@@ -1360,6 +1380,7 @@ final class Renderer {
             enc.setFragmentTexture(skyTexture, index: 3)
             enc.setFragmentTexture(shadowTexture, index: 4)
             enc.setFragmentTexture(vmShadowTexture, index: 5)
+            bindMechTextures(enc)
             enc.setFragmentTexture(hdrCopy, index: 9)
             func draw(_ item: DrawItem, fade: Bool) {
                 for sub in item.model.submeshes {
@@ -1370,6 +1391,7 @@ final class Renderer {
                                          specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
                                          hairChain: float4(0, 0, 0, fade ? glow : 0))
                     u.cloak = float4(item.cloak, item.ghost ? 1 : 0, 0, 0)
+                    u.mech = item.mech; u.mechSoot = item.mechSoot
                     if fade, let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
@@ -1391,6 +1413,26 @@ final class Renderer {
             for item in cloaked where item.cloak < 1 {
                 enc.setBlendColor(red: 0, green: 0, blue: 0, alpha: 1 - item.cloak)
                 draw(item, fade: true)
+            }
+        }
+
+        // What is on the pane of the cab they look out of, from its inside (`Shaders/Gfx/MechGlass.msl`).
+        if !f.cabGlass.isEmpty, quality.step >= 3, let pg = pCabGlass {
+            enc.setRenderPipelineState(pg)
+            enc.setDepthStencilState(dsRead)
+            enc.setCullMode(.front)
+            bindMechTextures(enc)
+            for item in f.cabGlass {
+                var u = DrawUniforms()
+                u.model = item.matrix; u.tint = item.tint; u.baked = item.baked; u.useBaked = 1
+                u.mech = item.mech; u.mechSoot = item.mechSoot
+                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
+                for sub in item.model.submeshes {
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
+                                              indexBuffer: item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+                }
             }
         }
 

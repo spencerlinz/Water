@@ -538,6 +538,10 @@ static void zombieSurface(thread float3 &albedo, thread float &rough, thread flo
     rough = mix(rough, 0.3, flesh);
 }
 
+#include "Gfx/MechScreens.msl"
+#include "Gfx/MechCab.msl"
+#include "Gfx/Mech.msl"
+
 fragment float4 scene_fs(SceneOut in [[stage_in]],
                          constant FrameUniforms &frame [[buffer(1)]],
                          constant DrawUniforms &draw [[buffer(2)]],
@@ -550,6 +554,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
                          texture2d<float> hairMask [[texture(6)]],
                          texture2d<float> beardMask [[texture(7)]],
                          texture2d<float> emissiveTex [[texture(8)]],
+                         texture2d<float> mechGrunge [[texture(10)]],
+                         texture2d<float> mechDecals [[texture(11)]],
                          bool frontFacing [[front_facing]]) {
     float4 base = albedoTex.sample(linearRepeat, in.uv) * draw.tint;
     if (draw.alphaCut > 0.0 && base.a < draw.alphaCut) discard_fragment();
@@ -629,6 +635,9 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
 
     float3 albedo = base.rgb;
     float sceneSpecular = draw.specular;
+    // A mech: its plates, wear and dirt (Shaders/Gfx/Mech.msl).
+    float3 mechGlow = 0.0;
+    bool mechLit = draw.mech.x > 0.5 && mechSurface(albedo, rough, metal, ao, sceneSpecular, N, mechGlow, in, camDist, draw, frame, emissiveTex, mechGrunge, mechDecals);
     // Out in the rain: wet, and the map's own floors (drawn without a model's baked light) with puddles on them.
     if (frame.weather.x > 0.0 && draw.viewModel < 0.5) {
         rainSurface(albedo, rough, sceneSpecular, N, normalize(in.normal), in.world, in.light.a, camDist,
@@ -718,16 +727,19 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     }
     // A model's own light (its emissive texture, `hairChain.w` strong): only ever set on something unskinned. Turned
     // from blue to red as far as `hairChain.y` says (an enemy's GABRIEL bubble, `DrawItem.redGlow`).
-    if (draw.hairChain.w > 0.0) {
+    if (draw.hairChain.w > 0.0 && !mechLit) {
         float3 e = emissiveTex.sample(linearRepeat, in.uv).rgb;
         e = mix(e, float3(e.b, e.g * 0.3, e.r * 0.6), saturate(draw.hairChain.y));
         color += e * draw.hairChain.w;
     }
+    color += mechGlow;
 
     // Distance haze
     color = applyFog(color, in.world, camDist, frame);
     return float4(color, 1.0);
 }
+
+#include "Gfx/MechGlass.msl"
 
 // ------------------------------------------------------------- PHASM's cloak
 

@@ -641,6 +641,14 @@ if let i = arguments.firstIndex(of: "--austin-shots"), i + 1 < arguments.count {
     FrameBench.shots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--mech-gfx") {
+    guard i + 1 < arguments.count else {
+        print("usage: --mech-gfx <dir>")
+        exit(1)
+    }
+    MechGfxShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--gfx-shots") {
     // (Without a folder it would go on to open the game.)
     guard i + 1 < arguments.count else {

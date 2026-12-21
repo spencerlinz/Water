@@ -1,0 +1,483 @@
+// ------------------------------------------------------------- the mechs' surfaces
+//
+// What every part of a mech is worked over with (Game/PresenterMechDress.swift says which livery, how muddy, how hurt),
+// on top of the paint its own pictures carry. All of it is laid out in the part's own frame, in metres at its true size, so
+// that it says how big the thing is: armour in plates a man could just lift, with gaps, screws, hatches, grilles, filler
+// caps and stencilled notes a hand high; paint worn through to primer and steel; runs of oil and rust down from the gaps;
+// sun-bleached tops, dust, soot round what fires, mud up the legs. Each fades out by how much of it a pixel covers.
+// `mech_grunge.png` is wear and dirt, `mech_decals.png` the lettering (Tools/gfx/make_mech_textures.py).
+
+constexpr sampler mechTile(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(4));
+
+struct MechCoat {
+    float cell;     // how tall its plates are, metres (0: none; below zero: cut round a body, not across a wall)
+    float gap;      // half the width of the gap between two, metres
+    float bolt;     // its screws' heads' radius, metres (0: none)
+    float chips;    // how much of its paint is gone
+    float grime;    // how dirty it is
+    float labels;   // the share of its plates with something stencilled on them
+    float vary;     // how far one plate's paint is from the next's
+    float tone;     // its paint, darkened to leave room for the light on it
+    float fittings; // the share of its plates with a hatch, a grille or a cap in them
+    float rust;     // how much of its bare steel has gone
+    float3 under;   // primer
+    float3 run;     // what runs down it
+    float3 ink;     // its stencils
+};
+
+constant MechCoat MECH_COATS[13] = {
+    {0, 0, 0, 0, 0, 0, 0, 1, 0, 0, float3(0), float3(0), float3(0)},
+    // The first mech: army green and tan, zinc primer, oil.
+    {1.15, 0.008, 0.013, 0.17, 0.85, 0.34, 0.20, 1.0, 0.55, 0.35, float3(0.30, 0.29, 0.13), float3(0.040, 0.030, 0.020), float3(0.62, 0.62, 0.55)},
+    // ANVIL: heavy plate, red over grey primer, rust.
+    {1.45, 0.012, 0.020, 0.22, 1.0, 0.30, 0.22, 0.95, 0.50, 0.6, float3(0.23, 0.23, 0.22), float3(0.050, 0.024, 0.012), float3(0.66, 0.62, 0.52)},
+    // SYLVARA: white ceramic in fine panels over dark composite.
+    {-0.86, 0.005, 0.0, 0.035, 0.50, 0.30, 0.085, 0.74, 0.40, 0.0, float3(0.055, 0.057, 0.062), float3(0.120, 0.112, 0.100), float3(0.05, 0.06, 0.08)},
+    // GABRIEL: marble and gold, close-jointed.
+    {-1.70, 0.006, 0.0, 0.03, 0.62, 0.0, 0.07, 0.76, 0.0, 0.0, float3(0.22, 0.20, 0.17), float3(0.110, 0.085, 0.055), float3(0.1)},
+    // PHASM: dull stealth coating over its cells.
+    {0.0, 0.0, 0.0, 0.05, 0.55, 0.0, 0.0, 1.0, 0.0, 0.0, float3(0.09, 0.09, 0.10), float3(0.080, 0.075, 0.070), float3(0.3)},
+    // THE SEEKER: an old hull gone to rust under the vines.
+    {-1.60, 0.012, 0.0, 0.34, 0.8, 0.0, 0.30, 1.35, 0.25, 1.0, float3(0.13, 0.062, 0.030), float3(0.060, 0.030, 0.014), float3(0.3)},
+    // RAIJIN: lacquer and gold.
+    {-1.10, 0.004, 0.0, 0.05, 0.45, 0.0, 0.14, 1.15, 0.0, 0.1, float3(0.16, 0.050, 0.022), float3(0.070, 0.055, 0.040), float3(0.3)},
+    // Inside a cab (worked out seven times too big: everything here is a seventh of this).
+    {1.05, 0.011, 0.022, 0.07, 0.40, 0.55, 0.16, 1.15, 0.0, 0.0, float3(0.10, 0.10, 0.098), float3(0.05), float3(0.55, 0.56, 0.52)},
+    // Cloth.
+    {0, 0, 0, 0, 1.0, 0, 0, 0.8, 0, 0, float3(0.1), float3(0.100, 0.075, 0.048), float3(0)},
+    // Panes.
+    {0, 0, 0, 0, 0.6, 0, 0, 1, 0, 0, float3(0), float3(0.100, 0.090, 0.075), float3(0)},
+    // Blades.
+    {0, 0, 0, 0, 0.4, 0, 0, 1, 0, 0, float3(0), float3(0.050, 0.035, 0.022), float3(0)},
+    // What is hung on it: rails, rungs, cans, cable.
+    {0, 0, 0, 0.22, 0.7, 0, 0, 1, 0, 0.5, float3(0.23, 0.22, 0.15), float3(0.045, 0.030, 0.018), float3(0)},
+};
+
+static float mechHash(float n) { return fract(sin(n * 1.317 + 0.71) * 43758.5453); }
+
+// One way's cuts between plates, unevenly spaced: the ends of the piece `x` is in, and its number.
+static float3 mechCut(float x, float size, float seed) {
+    float i = floor(x / size);
+    float lo = (i + 0.44 * (mechHash(i + seed) - 0.5)) * size;
+    float hi = (i + 1.0 + 0.44 * (mechHash(i + 1.0 + seed) - 0.5)) * size;
+    if (x < lo) { hi = lo; i -= 1.0; lo = (i + 0.44 * (mechHash(i + seed) - 0.5)) * size; }
+    else if (x >= hi) { lo = hi; i += 1.0; hi = (i + 1.0 + 0.44 * (mechHash(i + 1.0 + seed) - 0.5)) * size; }
+    return float3(lo, hi, i);
+}
+
+struct MechPlate {
+    float2 at;    // from the plate's middle
+    float2 half_; // half its size
+    float id;     // its own number, 0..1
+};
+
+static MechPlate mechPlate(float2 q, float size, float seed) {
+    float3 y = mechCut(q.y, size, seed);
+    float wide = size * (0.95 + 1.2 * mechHash(y.z * 7.3 + seed));
+    float3 x = mechCut(q.x, wide, seed + y.z * 13.7 + 5.0);
+    MechPlate p;
+    p.at = q - 0.5 * float2(x.x + x.y, y.x + y.y);
+    p.half_ = 0.5 * float2(x.y - x.x, y.y - y.x);
+    p.id = mechHash(x.z * 3.13 + y.z * 17.31 + seed * 2.0);
+    // Some are two.
+    float k = fract(p.id * 7.13);
+    int way = k < 0.3 ? 0 : (k < 0.46 ? 1 : -1);
+    if (way >= 0) {
+        float s = p.at[way] < 0.0 ? -1.0 : 1.0;
+        p.half_[way] *= 0.5;
+        p.at[way] -= s * p.half_[way];
+        p.id = fract(p.id + 0.371 * (s + 1.5));
+    }
+    return p;
+}
+
+static float mechBox(float2 p, float2 h, float r) {
+    float2 d = abs(p) - h + r;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
+}
+
+// A line `w` wide either side of `d` = 0, never thinner than a pixel, fainter instead.
+static float mechLine(float d, float w, float px) {
+    float s = max(w, px * 0.6);
+    return (1.0 - smoothstep(s * 0.7, s * 0.7 + max(px, w * 0.35), abs(d))) * min(1.0, w / s);
+}
+
+/// Whether it gave the surface's own light (`glow`), rather than leave it to its picture.
+static bool mechSurface(thread float3 &albedo, thread float &rough, thread float &metal, thread float &ao, thread float &specular,
+                        thread float3 &N, thread float3 &glow, SceneOut in, float camDist,
+                        constant DrawUniforms &draw, constant FrameUniforms &frame,
+                        texture2d<float> emissiveTex, texture2d<float> grunge, texture2d<float> decals) {
+    int coat = clamp(int(draw.mech.x + 0.5), 0, 12);
+    constant MechCoat &T = MECH_COATS[coat];
+    bool inside = coat == 8;
+    // What gives light of its own (a lamp, a lit strip, a display) is behind clean glass.
+    bool lights = draw.hairChain.w > 0.0;
+    if (lights) {
+        float3 e = emissiveTex.sample(linearRepeat, in.uv).rgb;
+        if (max(e.r, max(e.g, e.b)) > 0.012) {
+            rough = inside ? 0.10 : 0.2;
+            metal = 0.0;
+            albedo = min(albedo, 0.02);
+            if (inside) { glow = cabLight(in.local, e, draw, frame, decals); return true; }
+            if (frame.gfx.x < 2.5) { glow = mix(e, float3(e.b, e.g * 0.3, e.r * 0.6), saturate(draw.hairChain.y)) * draw.hairChain.w; return true; }
+            // A lens: brightest looked straight into, ribbed a hand apart, dirty like the rest of it.
+            e = mix(e, float3(e.b, e.g * 0.3, e.r * 0.6), saturate(draw.hairChain.y));
+            float3 L = in.local * 3.0;
+            float lp = max(length(dfdx(L)), length(dfdy(L)));
+            float into = saturate(dot(N, normalize(frame.cameraPos - in.world)));
+            float2 rib = abs(fract(float2(L.x + L.z, L.y) / 0.11) - 0.5) * 0.11;
+            float ribs = max(mechLine(rib.x, 0.004, lp), mechLine(rib.y, 0.004, lp));
+            float dirt = grunge.sample(mechTile, float2(L.x + L.z, -L.y) / 1.7).a;
+            glow = e * draw.hairChain.w * (0.42 + 0.75 * into * into) * (1.0 - 0.55 * ribs) * (0.72 + 0.5 * dirt);
+            return true;
+        }
+        glow = e * draw.hairChain.w;
+    }
+    // The rest is for the two top steps of the graphics slider.
+    if (frame.gfx.x < 2.5) return lights;
+
+    // In its own frame, in metres (a mech's parts are made a third of their size; inside, everything is finer).
+    float scale = inside ? 21.0 : 3.0;
+    float3 P = in.local * scale;
+    float3 px = dfdx(P), py = dfdy(P);
+    float pix = max(length(px), length(py));
+    float3x3 M = float3x3(draw.model[0].xyz, draw.model[1].xyz, draw.model[2].xyz);
+    float3 n = normalize(in.normal * M);
+    float3 nx = dfdx(n), ny = dfdy(n);
+    float bend = max(length(nx), length(ny)) / max(pix, 1e-5);   // how sharply it curves, a metre: rods and vines have no plates
+    // (Round bodies are cut round and across, about their own upright axis: `cell` below zero.)
+    bool turned = T.cell < 0.0;
+    float cell = abs(T.cell);
+    float plated = cell > 0.0 ? 1.0 - smoothstep(turned ? 9.0 : 3.0, turned ? 16.0 : 5.5, bend) : 0.0;
+
+    // Seen along whichever way it faces most: `a` to the right of whoever looks at it, `b` up it.
+    float3 an = abs(n);
+    float3 a, b;
+    if (an.y > max(an.x, an.z)) { a = float3(sign(n.y), 0, 0); b = float3(0, 0, -1); }
+    else if (an.x > an.z) { a = float3(0, 0, -sign(n.x)); b = float3(0, 1, 0); }
+    else { a = float3(sign(n.z), 0, 0); b = float3(0, 1, 0); }
+    float2 q = float2(dot(P, a), dot(P, b));
+    float2 qx = float2(dot(px, a), dot(px, b)), qy = float2(dot(py, a), dot(py, b));
+    float upright = 1.0 - smoothstep(0.55, 0.85, an.y);
+    float seed = fract(draw.mech.y) * 31.0 + dot(sign(n) * step(0.5, an), float3(3.0, 5.0, 11.0));
+
+    // Wear and dirt, near and broad. (Down the picture is down the mech.)
+    float2 guv = float2(q.x, -q.y) + seed * 0.317;
+    float2 dx = float2(qx.x, -qx.y), dy = float2(qy.x, -qy.y);
+    float4 g1 = grunge.sample(mechTile, guv / 2.3, gradient2d(dx / 2.3, dy / 2.3));
+    float4 g2 = grunge.sample(mechTile, guv / 7.9 + 0.37, gradient2d(dx / 7.9, dy / 7.9));
+    float hurt = inside ? 0.0 : draw.mech.z;
+    float painted = 1.0 - smoothstep(0.3, 0.6, metal);
+    albedo *= T.tone;
+    // Gold leaf over it: deep, warm, burnished where it is handled.
+    float gold = (coat == 4 || coat == 7) ? smoothstep(0.35, 0.6, metal) * smoothstep(1.7, 2.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.08, 0.2, albedo.r) : 0.0;
+    albedo = mix(albedo, float3(0.92, 0.62, 0.23) * (0.62 + 0.5 * g2.a), gold * 0.85);
+    rough = mix(rough, 0.24 + 0.26 * g1.a + 0.12 * g2.r, gold);
+
+    float stretch = 1.0;     // what of a height is a height along the surface
+    if (turned && plated > 0.01) {
+        float ring = max(length(P.xz), 0.05), about = max(floor(draw.mech.y) / 16.0, 0.2);
+        a = float3(P.z, 0.0, -P.x) / ring; b = float3(0, 1, 0);
+        q = float2(atan2(-P.x, -P.z) * about, P.y);
+        qx = float2(dot(px, a) * about / ring, px.y); qy = float2(dot(py, a) * about / ring, py.y);
+        seed = fract(draw.mech.y) * 31.0;
+        stretch = 1.0 / max(sqrt(saturate(1.0 - n.y * n.y)), 0.12);
+        plated *= smoothstep(8.0, 4.0, stretch) * smoothstep(0.15, 0.4, ring / about);
+    }
+
+    float2 slope = 0.0;      // of the surface, along a and b
+    // Inside, what faces up under the glass is padded: black hide over foam, sewn a forearm apart, so that it throws no
+    // light up on the pane.
+    float padded = inside ? smoothstep(0.62, 0.78, n.y) * (1.0 - smoothstep(0.3, 0.6, metal)) : 0.0;
+    float puff = 0.0;
+    if (padded > 0.0) {
+        plated *= 1.0 - padded;
+        float s = q.x - round(q.x / 2.3) * 2.3;
+        float seam = mechLine(s, 0.010, pix);
+        float row = 1.0 - smoothstep(0.008, 0.008 + pix, abs(abs(s) - 0.050));
+        float sewn = row * smoothstep(0.30, 0.24, abs(fract(q.y / 0.066) - 0.5)) * saturate(1.5 - pix / 0.02);
+        albedo = mix(albedo, float3(0.030, 0.029, 0.028) * (0.75 + 0.5 * g2.a) * (1.0 - 0.7 * seam) + sewn * float3(0.20, 0.17, 0.12), padded);
+        rough = mix(rough, 0.62 + 0.22 * g1.a, padded);
+        slope.x -= sign(s) * exp(-abs(s) / 0.075) * 0.45 * padded * saturate(1.6 - pix / 0.03);
+        puff = padded;
+    }
+    float relief = 0.0;      // metres
+    float gap = 0.0, edge = 9.0, top = 9.0, dark = 0.0, stencil = 0.0, keep = 1.0, lift = 0.0;
+    float3 ink = T.ink;
+    MechPlate p;
+    p.at = 0.0; p.half_ = 1.0; p.id = 0.5;
+    if (plated > 0.01) {
+        p = mechPlate(q, cell, seed);
+        float2 e2 = p.half_ - abs(p.at);
+        e2.y *= stretch;
+        edge = min(e2.x, e2.y);
+        top = e2.y + (p.at.y < 0.0 ? 2.0 * abs(p.at.y) : 0.0);
+        gap = mechLine(edge, T.gap, pix) * plated;
+        float2 toward = e2.x < e2.y ? float2(sign(p.at.x), 0.0) : float2(0.0, sign(p.at.y));
+        // Rolled edges either side of the gap.
+        float lip = smoothstep(T.gap * 3.4, T.gap * 1.6, edge) * (1.0 - gap);
+        slope -= toward * lip * (inside ? 0.45 : 0.7) * plated * saturate(1.5 - pix / T.gap * 0.5);
+        // No two plates lie quite alike, nor were painted the same day.
+        slope += (float2(fract(p.id * 17.7), fract(p.id * 23.3)) - 0.5) * 0.045 * plated * (coat == 4 ? 0.3 : 1.0);
+        float v = (p.id - 0.5) * T.vary * plated;
+        albedo *= 1.0 + v * mix(0.5, 1.0, painted);
+        rough += (fract(p.id * 31.7) - 0.5) * 0.16 * plated;
+
+        // Screws along its edges.
+        if (T.bolt > 0.0 && pix < T.bolt * 2.2 && fract(p.id * 5.7) < 0.78) {
+            float inset = T.gap + T.bolt * 2.6;
+            float2 run = 2.0 * (p.half_ - inset);
+            float2 step_ = run / max(floor(run / (T.bolt * 13.0)), 1.0);
+            float2 m = p.at + p.half_ - inset;
+            float2 k = clamp(round(m / step_), 0.0, round(run / step_)) * step_;
+            float2 d1 = float2(e2.x - inset, m.y - k.y), d2 = float2(m.x - k.x, e2.y - inset);
+            // (`d1`'s x and `d2`'s y grow inward from the nearer edge: signed back to a and b.)
+            d1.x *= -sign(p.at.x); d2.y *= -sign(p.at.y);
+            float2 d = dot(d1, d1) < dot(d2, d2) ? d1 : d2;
+            float r = length(d) / T.bolt;
+            float seen = saturate(2.2 - pix / T.bolt * 1.4) * plated;
+            float head = (1.0 - smoothstep(0.85, 1.05 + pix / T.bolt, r)) * seen;
+            float ring = smoothstep(1.7, 1.15, r) * smoothstep(0.8, 1.05, r) * seen;
+            slope += d / T.bolt * smoothstep(0.35, 0.9, r) * head * 0.75;
+            // Its slot.
+            float ang = fract(p.id * 97.0 + floor(k.x * 9.0) * 0.37 + floor(k.y * 9.0) * 0.61) * 3.14;
+            float slot = (1.0 - smoothstep(0.10, 0.22, abs(dot(d, float2(sin(ang), cos(ang)))) / T.bolt)) * step(r, 0.72) * saturate(1.6 - pix / T.bolt * 3.0);
+            dark = max(dark, max(ring * 0.6, slot * head * 0.75));
+            lift = head;
+        }
+
+        // What is let into it: a hatch, a louvred vent, or a filler cap.
+        float which = fract(p.id * 57.31);
+        float kind = which / max(T.fittings, 1e-3);
+        float2 low = float2(0.0, -p.half_.y + 0.12);
+        if (kind < 1.0 && p.half_.x > 0.34 && p.half_.y > 0.27 && pix < 0.04) {
+            float2 off = float2(fract(p.id * 11.9), fract(p.id * 19.1)) - 0.5;
+            float seen = plated * saturate(1.7 - pix / 0.022);
+            if (kind < 0.45) {
+                float2 hs = min(float2(0.24 + 0.16 * fract(p.id * 41.0), 0.17 + 0.09 * fract(p.id * 43.0)), p.half_ - 0.12);
+                float2 at = p.at - off * 2.0 * (p.half_ - hs - 0.11);
+                float d = mechBox(at, hs, 0.045);
+                float line = mechLine(d, 0.0045, pix) * plated;
+                gap = max(gap, line);
+                float rim = smoothstep(0.022, 0.006, abs(d + 0.012)) * seen;
+                float2 out_ = abs(at.x) / hs.x > abs(at.y) / hs.y ? float2(sign(at.x), 0) : float2(0, sign(at.y));
+                slope -= out_ * rim * 0.45;
+                // Four fasteners and a latch.
+                float2 f = abs(at) - hs + 0.042;
+                float fr = length(f);
+                dark = max(dark, smoothstep(0.017, 0.013, fr) * smoothstep(0.009, 0.012, fr) * seen);
+                slope += f * sign(at) / 0.013 * (1.0 - smoothstep(0.010, 0.014, fr)) * 0.6 * seen;
+                float lt = mechBox(at - float2(0.0, -hs.y + 0.055), float2(0.045, 0.013), 0.012);
+                dark = max(dark, (1.0 - smoothstep(-0.002, 0.004, lt)) * 0.85 * seen);
+                if (d < 0.0) { top = min(top, hs.y - at.y); edge = min(edge, -d); }
+                low = p.at - at + float2(0.0, -hs.y - 0.075);
+            } else if (kind < 0.72) {
+                float2 hs = min(float2(0.21, 0.135), p.half_ - 0.12);
+                float2 at = p.at - off * 2.0 * (p.half_ - hs - 0.11);
+                float d = mechBox(at, hs, 0.02);
+                gap = max(gap, mechLine(d, 0.005, pix) * plated);
+                // Slats 38 mm apart, each leaning out over a black slot.
+                float in_ = 1.0 - smoothstep(-0.014, -0.010, d);
+                float s = fract(at.y / 0.038);
+                float near_ = saturate(1.6 - pix / 0.012);
+                float slot = smoothstep(0.52, 0.62, s) * smoothstep(1.0, 0.94, s);
+                dark = max(dark, in_ * plated * mix(0.42, slot, near_));
+                slope.y -= in_ * (1.0 - slot) * 0.55 * near_ * plated;
+                low = p.at - at + float2(0.0, -hs.y - 0.075);
+            } else {
+                float2 at = p.at - off * 2.0 * (p.half_ - 0.22);
+                float r = length(at);
+                float2 dir = at / max(r, 1e-4);
+                gap = max(gap, mechLine(r - 0.082, 0.004, pix) * plated);
+                gap = max(gap, mechLine(r - 0.118, 0.003, pix) * plated * 0.8);
+                slope += dir * (smoothstep(0.070, 0.080, r) - smoothstep(0.080, 0.084, r)) * 0.6 * seen;
+                float bar = mechBox(at, float2(0.055, 0.012), 0.01);
+                dark = max(dark, (1.0 - smoothstep(-0.002, 0.004, bar)) * 0.8 * seen);
+                float an_ = atan2(at.y, at.x) * 6.0 / (2.0 * M_PI_F);
+                float2 bd = float2((r - 0.1), (fract(an_ + 0.5) - 0.5) * 2.0 * M_PI_F / 6.0 * 0.1);
+                dark = max(dark, smoothstep(0.012, 0.008, length(bd)) * 0.55 * seen);
+                low = p.at - at + float2(0.0, -0.18);
+            }
+        }
+
+        // Stencilled under it, or down in a corner: a note a hand high, or a sign.
+        if (fract(p.id * 91.73) < T.labels && max(an.x, max(an.y, an.z)) > 0.9 && p.half_.x > 0.26 && p.half_.y > 0.2 && pix < 0.03) {
+            float w = fract(p.id * 313.1);
+            bool sign_ = fract(p.id * 151.3) < 0.28;
+            float2 hs = sign_ ? float2(0.115) : float2(0.23, 0.0575);
+            float2 c = low;
+            if (kind >= 1.0) c = float2((fract(p.id * 71.0) < 0.5 ? -1.0 : 1.0) * max(p.half_.x - hs.x - 0.09, 0.0), -p.half_.y + hs.y + 0.09);
+            c = clamp(c, -p.half_ + hs + 0.05, max(p.half_ - hs - 0.05, -p.half_ + hs + 0.05));
+            float2 l = (p.at - c) / hs;
+            if (max(abs(l.x), abs(l.y)) < 0.97) {
+                float2 size = sign_ ? float2(0.25) : float2(0.25, 0.0625);
+                float i = floor(w * (sign_ ? 4.0 : 40.0));
+                float2 cellAt = sign_ ? float2(i * 0.25, 0.75) : float2(fmod(i, 4.0) * 0.25, floor(i / 4.0) * 0.0625);
+                float2 uv = cellAt + (float2(l.x, -l.y) * 0.5 + 0.5) * size;
+                float2 k = 0.5 * size / hs;
+                stencil = decals.sample(linearClamp, uv, gradient2d(float2(qx.x, -qx.y) * k, float2(qy.x, -qy.y) * k)).r * plated;
+                bool warn = sign_ ? i < 0.5 : (i == 2.0 || i == 3.0 || i == 10.0 || i == 17.0 || i == 30.0);
+                if (warn && !inside) ink = float3(0.62, 0.36, 0.03);
+                if (!inside && dot(albedo, float3(0.3, 0.6, 0.1)) > 0.22) ink = warn ? float3(0.33, 0.035, 0.02) : float3(0.035);
+            }
+        }
+    }
+
+    // Paint gone: from the edges first, most where the broad noise says; more of it the more it has been shot at.
+    float edging = exp(-max(edge, 0.0) / 0.055);
+    float worn = T.chips * (0.16 + 1.9 * edging) * smoothstep(0.25, 0.9, g2.r) * 1.5 + hurt * 0.26 * smoothstep(0.35, 0.9, g2.r);
+    worn *= 1.0 - 0.95 * puff;   // (what is padded isn't painted)
+    float4 g3 = grunge.sample(mechTile, guv / 0.83 + 0.19, gradient2d(dx / 0.83, dy / 0.83));
+    float fieldv = mix(g3.r, g1.r, 0.40);
+    float soft = 0.018 + saturate(pix / 0.012) * 0.25;
+    float chip = smoothstep(1.0 - worn - soft, 1.0 - worn + soft, fieldv) * painted * step(0.001, worn);
+    float primer = smoothstep(1.0 - worn * 1.12 - 0.012 - soft, 1.0 - worn * 1.12 - 0.012 + soft, fieldv) * painted * step(0.001, worn);
+
+    // The sun has had the tops of it, and washed some of the colour out of all of it.
+    float lum = dot(albedo, float3(0.3, 0.6, 0.1));
+    float faded = painted * (0.10 + 0.30 * saturate(n.y)) * (0.5 + g2.a) * (coat == 7 || coat == 5 || inside ? 0.25 : 1.0);
+    albedo = mix(albedo, float3(lum * 1.22 + 0.008) * float3(1.04, 1.0, 0.94), saturate(faded));
+
+    albedo = mix(albedo, ink, stencil * (0.92 - 0.35 * g1.r) * (1.0 - lift));
+
+    // Scratches: into the paint, bright on bare metal.
+    float scratch = g1.g * saturate(1.4 - pix / 0.01) * (coat == 9 || coat == 10 ? 0.0 : 1.0);
+    albedo = mix(albedo, albedo * 1.35 + 0.035, scratch * (inside ? 0.35 : 0.55));
+    rough = mix(rough, rough * 0.8, scratch * (1.0 - painted));
+
+    albedo = mix(albedo, T.under * (0.8 + 0.4 * g1.a), primer);
+    float rusted = smoothstep(1.0 - T.rust * 0.75, 1.15 - T.rust * 0.75, g2.a * 0.5 + g1.a * 0.35 + 0.18) * step(0.01, T.rust);
+    float3 steel = mix(float3(0.36, 0.355, 0.345) * (0.7 + 0.6 * g1.a), float3(0.115, 0.047, 0.020) * (0.6 + 0.9 * g1.a), rusted);
+    albedo = mix(albedo, steel, chip);
+    metal = mix(metal, 0.92 * (1.0 - rusted), chip);
+    rough = mix(rough, mix(0.42, 0.88, rusted), chip);
+    rough = mix(rough, 0.75, primer * (1.0 - chip));
+
+    // Bare structure: cast, oiled and rubbed, never one even shine.
+    float bare = (1.0 - painted) * (inside ? 0.6 : 1.0);
+    albedo *= 1.0 + bare * ((g2.r - 0.5) * 0.7 + (g1.a - 0.5) * 0.5);
+    rough += bare * ((g1.a - 0.5) * 0.45 + (g2.r - 0.45) * 0.30);
+    rough += painted * (1.0 - chip) * ((g1.a - 0.5) * 0.22 + (g2.r - 0.5) * 0.16);
+
+    // The gaps themselves.
+    albedo *= 1.0 - 0.88 * max(gap, dark);
+    ao *= 1.0 - 0.65 * max(gap, dark * 0.7);
+    ao *= 1.0 - 0.22 * exp(-max(edge, 0.0) / 0.03) * plated;
+    rough = mix(rough, 0.9, max(gap, dark));
+    metal *= 1.0 - max(gap, dark);
+
+    // Runs down from the gaps, and dirt gathered along them.
+    float down = upright * T.grime;
+    float runs = down * saturate(g1.b * (0.20 + 1.15 * exp(-top / 0.42)) + g2.b * (0.30 + 0.35 * exp(-top / 0.9)) * 0.8);
+    float film = T.grime * (0.10 + 0.22 * smoothstep(0.45, 0.95, g2.r) + 0.30 * edging * g1.r);
+    float runShow = saturate(runs * 0.85 + film * (inside ? 0.4 : 0.8));
+    albedo = mix(albedo, mix(T.run, albedo * T.run * 4.0, 0.35), runShow);
+    rough = mix(rough, coat <= 2 ? 0.42 : 0.72, runShow * 0.6);
+    metal *= 1.0 - runShow * 0.6;
+
+    // Dust lying on what faces up.
+    float lies = smoothstep(0.45, 0.95, n.y) * T.grime * (0.30 + 0.55 * g2.r) * (inside ? 0.5 : 0.8);
+    albedo = mix(albedo, float3(0.235, 0.200, 0.150) * (0.8 + 0.4 * g1.a), saturate(lies) * 0.62);
+    rough = mix(rough, 0.92, saturate(lies) * 0.8);
+    metal *= 1.0 - saturate(lies) * 0.7;
+
+    // Mud: caked round the feet, thinning to splashes up the shins.
+    if (draw.mech.w > 0.0 && !inside) {
+        float high = in.local.y * 3.0;
+        float m = draw.mech.w * (1.0 - smoothstep(0.1, 2.1, high));
+        float f = mix(g1.r, g2.r, 0.45);
+        float caked = smoothstep(1.0 - m * 0.72 - soft * 0.7, 1.02 - m * 0.72 + soft * 0.7, f) * step(0.01, m);
+        float haze = draw.mech.w * (1.0 - smoothstep(0.2, 3.6, high)) * (0.35 + 0.5 * g2.a);
+        float3 mud = float3(0.150, 0.117, 0.080) * (0.55 + 0.85 * g1.a);
+        albedo = mix(albedo, mud * 1.12, saturate(haze) * 0.62);
+        albedo = mix(albedo, mud, caked);
+        float dirty = max(caked, saturate(haze) * 0.8);
+        rough = mix(rough, 0.95, dirty);
+        metal *= 1.0 - dirty;
+        relief += caked * 0.006 * (0.5 + g1.a);
+        slope *= 1.0 - caked * 0.7;
+        ao = mix(ao, max(ao, 0.75), caked);
+        keep = 1.0 - caked;
+    }
+
+    // Soot where it fires or vents, and burnt patches where it has been hit.
+    float burnt = 0.0;
+    if (draw.mechSoot.w > 0.0 && !inside) {
+        float d = length(in.local * 3.0 - draw.mechSoot.xyz * 3.0) / draw.mechSoot.w;
+        burnt = saturate((1.0 - d) * 1.5) * (0.45 + 0.75 * g1.r) * 0.92;
+    }
+    if (hurt > 0.02 && coat != 9) {
+        // Where it has been hit: a crater punched to torn steel, a ring of paint flashed off, soot thrown wide of it.
+        const float across = 1.7;
+        float2 hc = floor(q / across), hf = q / across - hc;
+        float n1 = mechHash(hc.x * 5.3 + hc.y * 19.7 + seed), n2 = fract(n1 * 57.7), n3 = fract(n1 * 131.9);
+        if (n1 < hurt * 0.80) {
+            float size = 0.20 + 0.24 * n2;
+            float2 off = hf - (size + (1.0 - 2.0 * size) * float2(n2, n3));
+            float d = length(off) / size;
+            float ragged = (g3.r - 0.5) * 0.30 + (g1.a - 0.5) * 0.12;
+            float strong = saturate((hurt * 0.80 - n1) * 6.0 + 0.35);
+            burnt = max(burnt, smoothstep(1.05, 0.30, d + ragged * 1.4) * strong);
+            float flash = smoothstep(0.34, 0.27, d + ragged) * strong * painted;
+            float pit = smoothstep(0.15, 0.10, d + ragged * 0.5) * strong;
+            albedo = mix(albedo, float3(0.30, 0.29, 0.28) * (0.6 + 0.7 * g1.a), flash);
+            metal = mix(metal, 0.9, flash); rough = mix(rough, 0.5, flash);
+            burnt *= 1.0 - 0.55 * flash;
+            burnt = max(burnt, pit);
+            ao *= 1.0 - 0.7 * pit;
+            slope += off / max(length(off), 1e-4) * (smoothstep(0.08, 0.13, d) - smoothstep(0.13, 0.20, d)) * 1.1 * strong * saturate(1.6 - pix / 0.03);
+            // Nearly done for: still alight in there, and in the gaps round it.
+            float hot = smoothstep(0.68, 0.95, hurt) * max(pit * smoothstep(0.35, 0.75, g1.a) * smoothstep(0.13, 0.03, d), gap * smoothstep(0.6, 0.15, d)) * strong;
+            glow += float3(1.9, 0.30, 0.03) * hot * (0.6 + 0.4 * sin(frame.time * 6.0 + n1 * 40.0) * sin(frame.time * 2.7 + n2 * 17.0));
+        }
+    }
+    burnt = saturate(burnt);
+    albedo = mix(albedo, float3(0.012, 0.011, 0.010), burnt * 0.93);
+    rough = mix(rough, 0.92, burnt * 0.85);
+    metal *= 1.0 - burnt * 0.75;
+
+    // Its displays light the cab they are in: what matters after dark.
+    if (inside) {
+        int from = int(draw.mech.w), count = min(int(round(fract(draw.mech.w) * 64.0)), 5);
+        float3 fell = 0.0;
+        for (int i = from; i < from + count; ++i) {
+            constant MechScreen &d = MECH_SCREENS[i];
+            if (d.up.w < 1.5) break;
+            float3 v = in.local - d.at.xyz;
+            float d2 = dot(v, v) + 0.0012;
+            float3 to = v / sqrt(d2);
+            fell += d.ink.rgb * (d.at.w * d.across.w * saturate(dot(to, cross(d.across.xyz, d.up.xyz)) + 0.12) * saturate(0.25 - dot(to, n)) / d2);
+        }
+        glow += (albedo + 0.03) * fell * 0.34;
+    }
+
+    // Out in the rain it runs down it.
+    if (frame.weather.y > 0.0 && upright > 0.0 && !inside && camDist < 60.0) {
+        float t = frame.time;
+        float2 ru = guv / 1.1;
+        float r1 = grunge.sample(mechTile, ru - float2(0.0, t * 0.55), gradient2d(dx / 1.1, dy / 1.1)).b;
+        float r2 = grunge.sample(mechTile, ru * 0.73 + float2(0.41, -t * 0.9), gradient2d(dx / 1.5, dy / 1.5)).b;
+        float wetRun = saturate(max(r1, r2) * 1.4 - 0.2) * upright * frame.weather.y * saturate(1.5 - camDist / 40.0);
+        rough = mix(rough, 0.09, wetRun);
+        specular = mix(specular, 1.0, wetRun);
+        albedo *= 1.0 - 0.18 * wetRun;
+        relief += wetRun * 0.0016;
+    }
+
+    // The fine relief: orange-peel or casting, chips' edges, scratches.
+    float fine = saturate(1.35 - pix / 0.008);
+    relief += fine * ((g1.a - 0.5) * (inside ? 0.0022 : mix(0.0007, 0.0012, bare)) - chip * 0.0011 - primer * 0.0004 - scratch * 0.0005) * keep;
+    if (coat == 10) relief = 0.0;
+    float dhx = dfdx(relief), dhy = dfdy(relief);
+    float3 r1 = cross(py, n), r2 = cross(n, px);
+    float det = dot(px, r1);
+    float3 g = sign(det) * (dhx * r1 + dhy * r2);
+    float3 bumped = abs(det) * n - g;
+    bumped = length_squared(bumped) > 1e-20 ? normalize(bumped) : n;
+    // Never past what the surface could turn by, seen edge-on.
+    bumped = normalize(mix(n, bumped, saturate(abs(dot(normalize(cross(px, py) + 1e-12), n))) * 0.9));
+    bumped = normalize(bumped - a * slope.x - b * slope.y);
+    N = normalize(M * bumped);
+    rough = clamp(rough, 0.07, 1.0);
+    return lights;
+}

@@ -1,0 +1,219 @@
+// ------------------------------------------------------------- the displays in the mechs' cabs
+//
+// Drawn here rather than from their pictures: sharp at any size, and showing what is so. Inside a cab `draw.mechSoot` is
+// how much of its armour is left, the way it faces, how fast it goes and how ready its four systems are (a sixth of the bits
+// each), `draw.mech.z` how far its pilot looks up, `draw.mech.w` which of `MECH_SCREENS` are in this part
+// (`Presenter.dressMech`).
+
+static float cabLine(float d, float w, float px) { return 1.0 - smoothstep(w, w + px * 1.2, abs(d)); }
+
+// One of the 16 figures of `mech_decals.png`, `h` tall, in the middle of `at`.
+static float cabGlyph(texture2d<float> decals, float2 p, float2 at, float h, int cell, float px) {
+    float2 q = (p - at) / h;
+    if (max(abs(q.x), abs(q.y)) >= 0.49 || cell < 0) return 0.0;
+    float2 uv = float2((float(cell) + q.x + 0.5) / 16.0, 0.625 + (0.5 - q.y) / 16.0);
+    return decals.sample(linearClamp, uv, level(max(log2(64.0 * px / h), 0.0))).r;
+}
+
+static float cabNumber(texture2d<float> decals, float2 p, float2 at, float h, int value, int digits, float px) {
+    float step_ = h * 0.62;
+    float x = (p.x - at.x) / step_ + float(digits) * 0.5;
+    int i = int(floor(x));
+    if (i < 0 || i >= digits || abs(p.y - at.y) > h * 0.5) return 0.0;
+    int v = value;
+    for (int k = i; k < digits - 1; ++k) v /= 10;
+    return cabGlyph(decals, p, float2(at.x + (float(i) + 0.5 - float(digits) * 0.5) * step_, at.y), h, v % 10, px);
+}
+
+// A word or a label: `cell` counted along the 256 x 64 cells from the top.
+static float cabWord(texture2d<float> decals, float2 p, float2 at, float h, int cell, float px) {
+    float2 q = (p - at) / float2(h * 4.0, h);
+    if (abs(q.x) >= 0.495 || abs(q.y) >= 0.48) return 0.0;
+    float2 uv = float2((float(cell % 4) + q.x + 0.5) * 0.25, (float(cell / 4) + 0.5 - q.y) * 0.0625);
+    return decals.sample(linearClamp, uv, level(max(log2(64.0 * px / h), 0.0))).r;
+}
+
+constant int CAB_CAPTIONS[16] = {30, 31, 33, 8, 22, 35, 28, 37, 34, 32, 39, 25, 36, 21, 20, 10};
+
+// The light of one display at `s`, `t` (0 to 1 across and up it).
+static float3 cabDisplay(constant MechScreen &d, float2 st, float2 stx, float2 sty, constant DrawUniforms &draw, constant FrameUniforms &frame,
+                         texture2d<float> decals) {
+    float aspect = d.at.w / d.across.w;
+    float2 p = (st - 0.5) * float2(aspect, 1.0);
+    float px = max(length(stx * float2(aspect, 1.0)), length(sty * float2(aspect, 1.0)));
+    int kind = int(d.up.w + 0.5);
+    float3 ink = d.ink.rgb;
+    float armour = draw.mechSoot.x, yaw = draw.mechSoot.y, speed = draw.mechSoot.z;
+    float heading = -yaw;                                   // clockwise from north, which is -Z
+    float degrees_ = fmod(heading * 57.29578 + 3600.0, 360.0);
+    uint packed = uint(draw.mechSoot.w + 0.5);
+    float4 ready = float4(packed & 63u, (packed >> 6) & 63u, (packed >> 12) & 63u, (packed >> 18) & 63u) / 63.0;
+    float half_ = aspect * 0.5;
+    float lit = 0.0;
+    float3 more = 0.0;
+    float r = length(p), ang = atan2(p.x, p.y);
+    float3 low = float3(1.0, 0.16, 0.06);
+
+    if (kind == 1) {
+        // A dial: its face faintly lit, figures round it, a needle.
+        int sub = int(d.ink.w + 0.5) % 4;
+        float v = sub == 0 ? saturate(speed / 25.0) : sub == 1 ? ready.x : sub == 2 ? armour : ready.y;
+        float turn = (ang + 2.3) / 4.6;                     // 0 to 1 round the scale
+        float on = step(0.0, turn) * step(turn, 1.0);
+        float tick = abs(fract(turn * 20.0 + 0.5) - 0.5) / 20.0 * 4.6 * r, major = abs(fract(turn * 5.0 + 0.5) - 0.5) / 5.0 * 4.6 * r;
+        lit = max(cabLine(tick, 0.004, px) * step(0.385, r) * step(r, 0.43), cabLine(major, 0.010, px) * step(0.34, r) * step(r, 0.43)) * on;
+        lit = max(lit, cabLine(r - 0.44, 0.004, px) * on);
+        float near_ = clamp(round(turn * 5.0), 0.0, 5.0);
+        float a = near_ / 5.0 * 4.6 - 2.3;
+        lit = max(lit, 0.8 * cabGlyph(decals, p, float2(sin(a), cos(a)) * 0.265, 0.15, int(near_), px));
+        float na = v * 4.6 - 2.3;
+        float2 along = float2(sin(na), cos(na));
+        float up = dot(p, along), off = abs(dot(p, float2(along.y, -along.x)));
+        float needle = (1.0 - smoothstep(0.0, px * 1.2, off - mix(0.022, 0.006, saturate(up / 0.38)))) * step(-0.09, up) * step(up, 0.37);
+        float3 c = ink * (0.030 + 0.62 * lit) * step(r, 0.5);
+        c = mix(c, float3(1.0, 0.42, 0.12) * 0.95, needle);
+        return mix(c, float3(0.015), 1.0 - smoothstep(0.045, 0.045 + px, r));
+    }
+
+    // The glass: near black, a frame just inside its edge.
+    float edge = min(half_ - abs(p.x), 0.5 - abs(p.y));
+    lit = 0.30 * cabLine(edge - 0.035, 0.0035, px);
+    float in_ = step(0.05, edge);
+
+    if (kind == 2) {
+        // A compass scope, the way it faces up: rings, a tick each ten degrees, the four points, a sweep going round.
+        const float R = 0.385;
+        float b = ang + heading;
+        float disc = step(r, R);
+        float ten = abs(fract(b * 57.29578 / 10.0 + 0.5) - 0.5) * 10.0 / 57.29578 * r;
+        float thirty = abs(fract(b * 57.29578 / 30.0 + 0.5) - 0.5) * 30.0 / 57.29578 * r;
+        lit = max(lit, 0.85 * cabLine(r - R, 0.0045, px));
+        lit = max(lit, 0.26 * (cabLine(r - R * 0.66, 0.003, px) + cabLine(r - R * 0.33, 0.003, px)));
+        lit = max(lit, 0.8 * cabLine(ten, 0.003, px) * step(R - 0.03, r) * disc);
+        lit = max(lit, cabLine(thirty, 0.0045, px) * step(R - 0.05, r) * disc);
+        lit = max(lit, 0.16 * max(cabLine(p.x, 0.002, px), cabLine(p.y, 0.002, px)) * disc);
+        int q = int(round(b / (M_PI_F * 0.5)));
+        float qa = float(q) * M_PI_F * 0.5 - heading;
+        lit = max(lit, cabGlyph(decals, p, float2(sin(qa), cos(qa)) * (R - 0.095), 0.12, 12 + ((q % 4) + 4) % 4, px));
+        float behind = fmod(frame.time * 1.5 - ang + 40.0 * M_PI_F, 2.0 * M_PI_F);
+        lit = max(lit, (0.30 * exp(-behind * 2.6) + 0.35 * exp(-behind * 60.0)) * disc);
+        // It, in the middle, and the mark it reads against.
+        float me = max(abs(p.x) * 1.9 + p.y - 0.045, -p.y - 0.03);
+        lit = max(lit, 1.0 - smoothstep(0.0, px, me));
+        float mark = max(abs(p.x) * 1.4 - (p.y - R - 0.01), p.y - R - 0.055);
+        lit = max(lit, 1.0 - smoothstep(0.0, px, mark));
+        if (aspect > 1.6) {
+            float c = (half_ + R) * 0.5 - 0.01;
+            lit = max(lit, cabNumber(decals, p, float2(-c, 0.05), 0.20, int(degrees_), 3, px));
+            lit = max(lit, 0.45 * cabWord(decals, p, float2(-c, -0.13), 0.085, 47, px));
+            lit = max(lit, cabNumber(decals, p, float2(c, 0.05), 0.20, int(speed * 3.6 + 0.5), 3, px));
+            lit = max(lit, 0.45 * cabWord(decals, p, float2(c, -0.13), 0.085, 46, px));
+        } else {
+            lit = max(lit, 0.9 * cabNumber(decals, p, float2(-half_ + 0.17, 0.40), 0.12, int(degrees_), 3, px));
+            lit = max(lit, 0.9 * cabNumber(decals, p, float2(half_ - 0.17, 0.40), 0.12, int(speed * 3.6 + 0.5), 3, px));
+        }
+    } else if (kind == 3) {
+        // The horizon as its pilot looks at it, a rung each ten degrees, and the way it faces along the bottom.
+        const float per = 0.95;                             // screen heights a radian
+        float h = p.y + draw.mech.z * per;
+        float tape = step(-0.27, p.y);
+        more += mix(float3(0.075, 0.045, 0.018), float3(0.025, 0.075, 0.12), smoothstep(-px, px, h)) * in_ * tape;
+        lit = max(lit, cabLine(h, 0.005, px) * in_ * tape);
+        float rung = round(h / (0.1745 * per));
+        float wide = fmod(abs(rung), 2.0) < 0.5 ? 0.17 : 0.09;
+        lit = max(lit, 0.6 * cabLine(h - rung * 0.1745 * per, 0.003, px) * step(abs(p.x), wide) * step(0.05, abs(p.x)) * step(0.5, abs(rung)) * step(abs(p.y - 0.09), 0.33));
+        lit = max(lit, 0.5 * cabLine(p.y + 0.27, 0.0025, px) * in_);
+        float deg = degrees_ + p.x * 80.0;
+        float t10 = abs(fract(deg / 10.0 + 0.5) - 0.5) * 10.0 / 80.0;
+        lit = max(lit, 0.7 * cabLine(t10, 0.003, px) * step(p.y, -0.27) * step(-0.32, p.y) * in_);
+        lit = max(lit, cabNumber(decals, p, float2(0.0, -0.385), 0.13, int(degrees_), 3, px));
+        float wing = cabLine(p.y, 0.008, px) * step(abs(p.x), 0.21) * step(0.07, abs(p.x)) + cabLine(length(p) - 0.018, 0.006, px);
+        more = mix(more, float3(1.0, 0.55, 0.1) * 0.9, saturate(wing));
+    } else if (kind == 4) {
+        // Where it stands: the city's grid, a line each 50 metres, the way it faces up, and the two numbers of the place.
+        float c = cos(heading), s = sin(heading);
+        float2 w = float2(p.x * c - p.y * s * -1.0, p.x * s - p.y * c);
+        float2 at = frame.cameraPos.xz + w * 260.0;
+        float2 g = abs(fract(at / 50.0 + 0.5) - 0.5) * 50.0 / 260.0;
+        float2 g5 = abs(fract(at / 250.0 + 0.5) - 0.5) * 250.0 / 260.0;
+        float body = step(-0.30, p.y) * in_;
+        lit = max(lit, 0.20 * max(cabLine(g.x, 0.0015, px), cabLine(g.y, 0.0015, px)) * body);
+        lit = max(lit, 0.50 * max(cabLine(g5.x, 0.003, px), cabLine(g5.y, 0.003, px)) * body);
+        lit = max(lit, 0.45 * cabLine(r - 0.192, 0.003, px) * step(0.5, fract(ang * 8.0 / M_PI_F)) * body);
+        float na = -heading;
+        lit = max(lit, cabGlyph(decals, p, float2(sin(na), cos(na)) * 0.245, 0.11, 12, px) * body);
+        float me = max(abs(p.x) * 2.0 + p.y - 0.06, -p.y - 0.04 + abs(p.x) * 0.5);
+        more = mix(more, float3(1.0, 0.55, 0.1), 1.0 - smoothstep(0.0, px, me));
+        lit = max(lit, 0.5 * cabLine(p.y + 0.30, 0.0025, px) * in_);
+        float wide = min(half_ * 0.5, 0.42);
+        lit = max(lit, cabNumber(decals, p, float2(-wide, -0.385), 0.12, int(abs(frame.cameraPos.x)), 4, px));
+        lit = max(lit, cabNumber(decals, p, float2(wide, -0.385), 0.12, int(abs(frame.cameraPos.z)), 4, px));
+    } else if (kind == 5) {
+        // How fast it goes, how much of its armour is left: an arc each, and the number in it.
+        float side = p.x < 0.0 ? -1.0 : 1.0;
+        float2 q = float2(p.x - side * half_ * 0.48, p.y + 0.02);
+        float qr = length(q), qa = atan2(q.x, q.y);
+        float R = min(half_ * 0.40, 0.34);
+        float v = side < 0.0 ? saturate(speed / 25.0) : armour;
+        float turn = (qa + 2.2) / 4.4;
+        float on = step(0.0, turn) * step(turn, 1.0);
+        float band = 1.0 - smoothstep(0.022, 0.022 + px, abs(qr - R));
+        float3 hue = side > 0.0 && armour < 0.35 ? low : ink;
+        more += hue * band * on * (turn < v ? 0.95 : 0.13);
+        float tick = abs(fract(turn * 10.0 + 0.5) - 0.5) / 10.0 * 4.4 * qr;
+        lit = max(lit, 0.7 * cabLine(tick, 0.0035, px) * step(R - 0.09, qr) * step(qr, R - 0.04) * on);
+        lit = max(lit, cabNumber(decals, q, float2(0.0, 0.0), R * 0.55, side < 0.0 ? int(speed * 3.6 + 0.5) : int(armour * 100.0 + 0.5), 3, px));
+        lit = max(lit, 0.55 * cabWord(decals, q, float2(0.0, -R - 0.02), 0.10, side < 0.0 ? 46 : 44, px));
+    } else {
+        // Its four systems, how ready each is, and its armour under them.
+        float w = half_ - 0.09;
+        float row = floor((0.37 - p.y) / 0.155);
+        float y = 0.37 - (row + 0.5) * 0.155;
+        if (row >= 0.0 && row < 4.0) {
+            float v = ready[int(row)];
+            float x0 = -w + 0.13;
+            lit = max(lit, 0.9 * cabGlyph(decals, p, float2(-w + 0.03, y), 0.11, int(row) + 1, px));
+            float s = (p.x - x0) / (w - x0);
+            float seg = fract(s * 14.0);
+            float bar = step(0.0, s) * step(s, 1.0) * step(abs(p.y - y), 0.036) * step(0.18, seg);
+            more += (v >= 0.99 ? ink : ink * 0.6) * bar * (floor(s * 14.0) / 14.0 < v ? 0.85 : 0.09);
+        }
+        lit = max(lit, 0.5 * cabWord(decals, p, float2(0.0, 0.425), min(0.085, half_ * 0.4), 45, px));
+        float s = (p.x + w) / (2.0 * w);
+        float bar = step(0.0, s) * step(s, 1.0);
+        float3 hue = armour < 0.35 ? low : float3(1.0, 0.58, 0.1);
+        more += hue * bar * step(abs(p.y + 0.40), 0.028) * (s < armour ? 0.95 : 0.10);
+        lit = max(lit, 0.9 * cabNumber(decals, p, float2(min(w - 0.12, 0.3), -0.315), 0.10, int(armour * 100.0 + 0.5), 3, px));
+        lit = max(lit, 0.5 * cabWord(decals, p, float2(-min(w - 0.15, 0.25), -0.315), 0.08, 44, px));
+    }
+    // Lines of the tube, too fine to see from the seat, and a breath of light in the black.
+    float scan = 1.0 - 0.22 * (0.5 + 0.5 * cos(st.y * 700.0)) * saturate(1.5 - px * 260.0);
+    return (ink * lit + more) * scan + ink * 0.010;
+}
+
+/// What a lit point inside a cab shows (`e` is its picture's own light there): the display it is on, or a lamp with its
+/// caption across it. `P` in the part's frame.
+static float3 cabLight(float3 P, float3 e, constant DrawUniforms &draw, constant FrameUniforms &frame, texture2d<float> decals) {
+    int from = int(draw.mech.w), count = int(round(fract(draw.mech.w) * 64.0));
+    float3 px = dfdx(P), py = dfdy(P);
+    for (int i = from; i < from + count; ++i) {
+        constant MechScreen &d = MECH_SCREENS[i];
+        float3 v = P - d.at.xyz;
+        float3 out_ = cross(d.across.xyz, d.up.xyz);
+        float s = dot(v, d.across.xyz) / d.at.w, t = dot(v, d.up.xyz) / d.across.w;
+        if (abs(s) > 1.03 || abs(t) > 1.03 || abs(dot(v, out_)) > 0.012) continue;
+        float2 st = float2(s, t) * 0.5 + 0.5;
+        float2 stx = 0.5 * float2(dot(px, d.across.xyz) / d.at.w, dot(px, d.up.xyz) / d.across.w);
+        float2 sty = 0.5 * float2(dot(py, d.across.xyz) / d.at.w, dot(py, d.up.xyz) / d.across.w);
+        if (d.up.w > 0.5) return cabDisplay(d, st, stx, sty, draw, frame, decals) * 1.35;
+        // A lamp: brightest over its bulb, its caption cut into the cap.
+        float aspect = d.at.w / d.across.w;
+        float2 p = (st - 0.5) * float2(aspect, 1.0);
+        float bulb = 0.55 + 0.75 * exp(-dot(p, p) * 3.0);
+        float word = aspect > 1.5 ? cabWord(decals, p, 0.0, aspect * 0.23, CAB_CAPTIONS[int(d.ink.w + 0.5) % 16],
+                                            max(length(stx * float2(aspect, 1.0)), length(sty * float2(aspect, 1.0)))) : 0.0;
+        float rim = smoothstep(0.0, 0.10, min(aspect * 0.5 - abs(p.x), 0.5 - abs(p.y)));
+        return e * bulb * (1.0 - 0.93 * word) * mix(0.25, 1.0, rim) * 1.5;
+    }
+    return e * draw.hairChain.w;
+}

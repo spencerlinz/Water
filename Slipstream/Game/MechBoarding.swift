@@ -333,7 +333,7 @@ extension Presenter {
         // The inside: what stays put, and the instrument desk, which rides up and out on the visor.
         addPiece(look, m, "cockpit", p.torso, put)
         addPiece(look, m, "dash", canopy, put)
-        if glassHidden != m.id { addPiece(look, m, "canopy_glass", canopy, put) }
+        addPiece(look, m, "canopy_glass", canopy, put)   // (looked out through: `dressMech` takes it out again)
         if let lugs = look.parts["canopy"]?.points, let body = look.parts["ram_body"], let rod = look.parts["ram_rod"] {
             let up = p.torso.transformDir(float3(0, 1, 0))
             for (base, lug) in [(float3(0.69, 1.28, -0.3), lugs["lugR"]), (float3(-0.69, 1.28, -0.3), lugs["lugL"])] {

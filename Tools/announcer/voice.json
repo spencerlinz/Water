@@ -258,6 +258,49 @@
     "runners": 1,
     "lurkers": 2
    }
+  },
+  "downpour": {
+   "n": 6,
+   "lines": [
+    {
+     "id": "downpour_welcome",
+     "cue": "low, intense",
+     "text": "Two districts. One storm. Every kill counts."
+    },
+    {
+     "id": "cloudburst_ready",
+     "cue": "clipped, commanding",
+     "text": "Your mech is ready. Call it down."
+    },
+    {
+     "id": "lead_taken",
+     "cue": "low, satisfied",
+     "text": "We've got the lead. Keep grinding."
+    },
+    {
+     "id": "lead_lost",
+     "cue": "urgent, terse",
+     "text": "They've taken the lead. Push back."
+    },
+    {
+     "id": "river_run",
+     "cue": "urgent, intense",
+     "text": "We lost the storm. Make the river. Now."
+    },
+    {
+     "id": "river_hunt",
+     "cue": "intense, low",
+     "text": "They're running for the river. Don't let them reach the water."
+    },
+    {
+     "id": "made_river",
+     "cue": "quiet, relieved",
+     "text": "You made the river. Get clear."
+    }
+   ],
+   "takes": {
+    "river_hunt": 2
+   }
   }
  }
 }

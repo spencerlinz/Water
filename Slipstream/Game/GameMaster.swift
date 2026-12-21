@@ -5,10 +5,11 @@ import Foundation
 /// Timberfall, `Zombies.swift`), and Mech Killstreak (squads of mechs on big Austin, open, first to a streak of 20,
 /// `MechKillstreak.swift`). The map decides which.
 enum GameKind: Int, CaseIterable {
-    case charge, territory, royale, mechRoyale, zombies, mechKillstreak
+    case charge, territory, royale, mechRoyale, zombies, mechKillstreak, downpour
 
-    /// Either battle royale: squads, bots and a drop.
-    var isRoyale: Bool { self == .royale || self == .mechRoyale || self == .mechKillstreak }
+    /// Either battle royale: squads, bots and a drop. (Downpour is built on the battle royale too: two sides as two
+    /// squads, `Downpour.swift`.)
+    var isRoyale: Bool { self == .royale || self == .mechRoyale || self == .mechKillstreak || self == .downpour }
 
     var title: String {
         switch self {
@@ -18,6 +19,7 @@ enum GameKind: Int, CaseIterable {
         case .mechRoyale: return "MECH ROYALE"
         case .zombies: return "ZOMBIES"
         case .mechKillstreak: return "MECH KILLSTREAK"
+        case .downpour: return "DOWNPOUR"
         }
     }
 
@@ -30,6 +32,7 @@ enum GameKind: Int, CaseIterable {
         case .mechRoyale: return "Big Austin in 19 walled hexes. Survive each one or be bombed."
         case .zombies: return "One squad of up to 15 against waves of the dead, all night long."
         case .mechKillstreak: return "Pick a mech, fight other squads. First to 20 kills without all dying wins."
+        case .downpour: return "Two sides grind it out. Call your mech down from the sky."
         }
     }
 
@@ -38,13 +41,13 @@ enum GameKind: Int, CaseIterable {
 
 extension MapID {
     var kind: GameKind {
-        self == .timberfallNight ? .zombies : self == .austinKillstreak ? .mechKillstreak : self == .austin ? .mechRoyale
+        self == .timberfallNight ? .zombies : self == .austinKillstreak ? .mechKillstreak : self == .austinDownpour ? .downpour : self == .austin ? .mechRoyale
             : isRoyale ? .royale : isTerritory ? .territory : .charge
     }
 
     /// The blurb without the kind it opens with, for where the kind is already plain.
     var shortBlurb: String {
-        for lead in ["Battle royale: ", "Mech Royale: ", "Territory: ", "Zombies: ", "Mech Killstreak: "] where blurb.hasPrefix(lead) {
+        for lead in ["Battle royale: ", "Mech Royale: ", "Territory: ", "Zombies: ", "Mech Killstreak: ", "Downpour: "] where blurb.hasPrefix(lead) {
             let rest = blurb.dropFirst(lead.count)
             return rest.prefix(1).uppercased() + rest.dropFirst()
         }
@@ -88,6 +91,8 @@ struct GameMaster {
             case .mechKillstreak:
                 let squads = squadSize == 1 ? "solo" : squadSize == 2 ? "duos" : "trios"
                 return "Mechs only  -  \(squads)  -  first squad to a streak of \(Killstreak.goal)"
+            case .downpour:
+                return "\(squadSize) v \(squadSize)  -  hired guns  -  first side to \(Downpour.goal)"
             }
         }
     }
@@ -131,6 +136,9 @@ struct GameMaster {
         case .mechKillstreak:
             // Never picked (`pickKind`) either: chosen from the menu.
             plan.squadSize = pickSquadSize()
+        case .downpour:
+            // Never picked (`pickKind`) either: chosen from the menu.
+            plan.squadSize = Downpour.defaultSide
         case .royale, .mechRoyale:
             plan.squadSize = pickSquadSize()
             var low: Float = 69, high: Float = 99
@@ -178,7 +186,7 @@ struct GameMaster {
         if recent.count >= 2 && recent.suffix(2).allSatisfy({ $0 == recent.last }) { weights[recent.last!] = 0 }
         var options: [(GameKind, Float)] = []
         // Zombies is a night in of its own, chosen from the menu, not one match among others; Mech Killstreak too.
-        for k in GameKind.allCases where k != .zombies && k != .mechKillstreak { options.append((k, weights[k] ?? 1)) }
+        for k in GameKind.allCases where k != .zombies && k != .mechKillstreak && k != .downpour { options.append((k, weights[k] ?? 1)) }
         return weighted(options)
     }
 

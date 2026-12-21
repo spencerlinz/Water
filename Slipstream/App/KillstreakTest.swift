@@ -18,8 +18,8 @@ enum KillstreakTest {
         }
 
         // The map and the mode.
-        check("Mech Killstreak is big Austin's own entry, last on the wire, the maps before it where they were",
-              MapID.austinKillstreak.kind == .mechKillstreak && MapID.allCases.last == .austinKillstreak
+        check("Mech Killstreak is big Austin's own entry, ninth on the wire, the maps before it where they were",
+              MapID.austinKillstreak.kind == .mechKillstreak && MapID.allCases.firstIndex(of: .austinKillstreak) == 9
                 && MapID.allCases.firstIndex(of: .timberfallNight) == 8 && MapID.allCases.firstIndex(of: .austin) == 5)
         check("it is a royale kind, with mechs and no people of the map's own",
               GameKind.mechKillstreak.isRoyale && RoyaleRules.of(.austinKillstreak).mechs && RoyaleRules.of(.austinKillstreak).npcGroups == 0)

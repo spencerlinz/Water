@@ -57,6 +57,9 @@ extension HUD {
         } else if let k = r.killstreak {
             // Mech Killstreak's streak (`HUDKillstreak.swift`).
             (stageText, stageColor) = killstreakStageText(k, p)
+        } else if let d = r.downpour {
+            // Downpour's score, or the river (`HUDDownpour.swift`).
+            (stageText, stageColor) = downpourStageText(d, p)
         } else if let hx = r.hexes {
             // Mech Royale's clock (`HUDHex.swift`).
             (stageText, stageColor) = hexStageText(hx)
@@ -70,13 +73,14 @@ extension HUD {
         let alive = game.soldiers.filter { $0.alive && !$0.npc }.count
         ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
         ui.text(stageText, W * 0.5, 20, size: 22, color: stageColor, align: .center)
-        let standing = r.zombies.map { zombieStanding($0, p) } ?? r.killstreak.map { killstreakStanding($0, p) }
+        let standing = r.zombies.map { zombieStanding($0, p) } ?? r.killstreak.map { killstreakStanding($0, p) } ?? r.downpour.map { downpourStanding($0, p) }
             ?? (r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)")
         ui.text(standing, W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
 
         if p.alive && r.outside(p.pos) && !p.kit.aboard {
             let a = 0.55 + 0.45 * sin(pulse * 6)
-            ui.text("OUTSIDE THE RING  -\(Int(r.damage)) HP/s", W * 0.5, H * 0.3, size: 26, color: float4(0.5, 0.75, 1, a), align: .center)
+            // (Downpour's ground is the storm's: outside it is dry country.)
+            ui.text("\(r.downpour != nil ? "OUT OF THE STORM" : "OUTSIDE THE RING")  -\(Int(r.damage)) HP/s", W * 0.5, H * 0.3, size: 26, color: float4(0.5, 0.75, 1, a), align: .center)
             ui.gradient(0, 0, W, H * 0.12, top: float4(0.1, 0.3, 0.9, 0.35), bottom: float4(0, 0, 0, 0))
             ui.gradient(0, H * 0.88, W, H * 0.12, top: float4(0, 0, 0, 0), bottom: float4(0.1, 0.3, 0.9, 0.35))
         }
@@ -86,6 +90,7 @@ extension HUD {
             drawKillstreakPrompt(ui, k, p)
             drawKillstreakBoard(ui, k, p)
         }
+        if let d = r.downpour { drawDownpour(ui, d, p) }
 
         // Someone in the squad bought back.
         if var n = game.royaleNotice {
@@ -143,7 +148,8 @@ extension HUD {
                 drawSylvaraWarning(ui, p)
                 drawAimedMate(ui, p)
             }
-            drawMoney(ui, p)
+            // Downpour has no money (`Downpour.swift`).
+            if r.downpour == nil { drawMoney(ui, p) }
             // (Not while a mech parked by it is to be fought for: that prompt is there.)
             if game.royaleCanBuy(p) && !showBuy && !inventoryOpen && (game.mech(piloting: p) != nil || (game.canCommandeer(p) ?? game.hatchToFight(p)) == nil) {
                 // Use opens it (Reload's input).
@@ -175,9 +181,10 @@ extension HUD {
         // A pilot has the marks round the crosshair instead (`drawMechHits`).
         if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive, game.mech(piloting: p) == nil { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
         // At the end of a zombie night the night itself stays behind the results, not the map.
-        if showMap || p.kit.aboard || (r.phase == .ended && r.zombies == nil && r.killstreak == nil) { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
+        if showMap || p.kit.aboard || (r.phase == .ended && r.zombies == nil && r.killstreak == nil && r.downpour == nil) { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
         if game.matchOver {
-            if let z = r.zombies { drawZombieResults(ui, z, p) } else if let k = r.killstreak { drawKillstreakResults(ui, k, p) } else { drawResults(ui, r, p) }
+            if let z = r.zombies { drawZombieResults(ui, z, p) } else if let k = r.killstreak { drawKillstreakResults(ui, k, p) }
+            else if let d = r.downpour { drawDownpourResults(ui, d, p) } else { drawResults(ui, r, p) }
         }
         drawGameChat(ui, dt: dt)
         drawVoice(ui)
@@ -389,7 +396,7 @@ extension HUD {
         if mates.count > 6 {
             drawSquadRows(ui, mates, p, cameraYaw: cameraYaw)
         }
-        for s in game.soldiers where s.squad == p.squad && s !== p && mates.count <= 6 {
+        for s in mates where mates.count <= 6 {
             ui.rect(24, y, 250, 30, dim)
             ui.disc(float2(36, y + 15), 5, s.alive ? squadColor(s) : float4(0.5, 0.5, 0.5, 1))
             ui.text(s.name, 48, y + 2, size: 14, color: s.alive ? white : float4(1, 1, 1, 0.4))
@@ -690,7 +697,7 @@ extension HUD {
             if owned {
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
                 ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
-            } else {
+            } else if game.royale?.downpour == nil {
                 ui.text("BUY AT A STATION", sx, y + 66, size: 9, color: float4(1, 1, 1, 0.3))
             }
         }

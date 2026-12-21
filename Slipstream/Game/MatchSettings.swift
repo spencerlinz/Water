@@ -133,6 +133,9 @@ struct MatchSettings: Codable, Equatable {
     var killstreakSquads = Killstreak.defaultSquads
     /// Mech Killstreak: the mech the player picked last (its place in `Killstreak.kinds`), to start in next time.
     var killstreakMech = 0
+    /// Downpour: how many on each side, people and bots together (`Downpour.swift`). The mech called down is the one
+    /// picked for Mech Killstreak (`killstreakMech`).
+    var downpourSide = Downpour.defaultSide
     /// Online, soldiers are numbered in one byte (and a killer in a signed one), so a match holds at most this many.
     static let royaleOnlineMax = 120
 
@@ -147,7 +150,7 @@ struct MatchSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster, zombieSquad, killstreakSquads,
-             killstreakMech
+             killstreakMech, downpourSide
     }
 
     private static let key = "matchSettings"
@@ -191,6 +194,8 @@ extension MatchSettings {
         killstreakSquads = Swift.min(Swift.max(squads, Killstreak.squadsRange.lowerBound), Killstreak.squadsRange.upperBound)
         let mech = try c.decodeIfPresent(Int.self, forKey: .killstreakMech) ?? 0
         killstreakMech = Swift.min(Swift.max(mech, 0), Killstreak.kinds.count - 1)
+        let side = try c.decodeIfPresent(Int.self, forKey: .downpourSide) ?? Downpour.defaultSide
+        downpourSide = Swift.min(Swift.max(side, Downpour.sideRange.lowerBound), Downpour.sideRange.upperBound)
     }
 
     /// Can someone join `team`, with `people` already on each side not counting them? Joining the smaller side is

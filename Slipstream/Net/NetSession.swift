@@ -161,7 +161,10 @@ final class NetHost {
         // Mech Killstreak: the squads chosen, everyone here in them and bots for the rest (`MechKillstreak.swift`).
         let killstreakPlayers = Swift.min(MatchSettings.royaleOnlineMax,
                                           Swift.max(game.settings.killstreakSquads * game.settings.royaleSquadSize, humans.count))
+        // Downpour: two sides of the size chosen, everyone here on them and bots for the rest (`Downpour.swift`).
+        let downpourSide = Swift.max(game.settings.downpourSide, (humans.count + 1) / 2)
         let assignment = game.zombieMode ? game.setupRoyaleOnline(humans: humans, players: zombieSquad, size: zombieSquad, skill: skill)
+            : game.downpourMode ? game.setupRoyaleOnline(humans: humans, players: downpourSide * 2, size: downpourSide, skill: skill)
             : game.killstreakMode ? game.setupRoyaleOnline(humans: humans, players: killstreakPlayers, size: game.settings.royaleSquadSize, skill: skill)
             : game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize, skill: skill) : game.setupTeams(humans: humans)
         for (peer, soldier) in assignment { clients[peer]?.soldier = soldier }
@@ -716,9 +719,10 @@ final class NetHost {
             l.lastWinner = lastWinner
             // (In Mech Killstreak, how many squads.)
             l.botsAttackers = UInt8(clamping: game.killstreakMode ? game.settings.killstreakSquads
+                : game.downpourMode ? game.settings.downpourSide
                 : game.settings.map.isRoyale ? game.settings.royaleBots : game.settings.bots[0].count)
             l.botsDefenders = UInt8(game.settings.bots[1].count)
-            l.squadSize = UInt8(clamping: game.zombieMode ? game.settings.zombieSquad : game.settings.royaleSquadSize)
+            l.squadSize = UInt8(clamping: game.zombieMode ? game.settings.zombieSquad : game.downpourMode ? game.settings.downpourSide : game.settings.royaleSquadSize)
             l.gameMaster = gameMaster
             l.loading = loadingNext != nil
             l.nextTitle = loadingNext?.title ?? ""

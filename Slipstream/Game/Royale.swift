@@ -268,6 +268,8 @@ struct RoyaleRules {
         case .austin: return RoyaleRules(ringPace: 3, stationSpacing: 520, npcGroups: 16, mechs: true)
         // Mech Killstreak: the same city's stations, nobody else's people and no ring (`MechKillstreak.swift`).
         case .austinKillstreak: return RoyaleRules(ringPace: 1, stationSpacing: 520, npcGroups: 0, mechs: true)
+        // Downpour: mechs called down out of the sky, the sides' own hired guns, no stations (`Downpour.swift`).
+        case .austinDownpour: return RoyaleRules(ringPace: 1, stationSpacing: 0, npcGroups: 0, mechs: true)
         default: return RoyaleRules()
         }
     }
@@ -378,6 +380,8 @@ final class RoyaleState {
     var zombies: ZombieState?
     /// Mech Killstreak's streaks and comebacks, in Mech Killstreak (`MechKillstreak.swift`).
     var killstreak: KillstreakState?
+    /// Downpour's score, meters and river, in Downpour (`Downpour.swift`).
+    var downpour: DownpourState?
 
     init(layout: RoyaleLayout, seed: UInt64) {
         self.layout = layout
@@ -481,7 +485,8 @@ extension Game {
 
     /// Whether two soldiers are on opposite sides: other squads in a royale match, the other team otherwise.
     @inline(__always) func isEnemy(_ a: Soldier, _ b: Soldier) -> Bool {
-        mode == .royale ? a.squad != b.squad && !(a.npc && b.npc) && !a.captive && !b.captive : a.team != b.team
+        // (In Downpour the hired guns are each side's own, and fight the other side's: `Downpour.swift`.)
+        mode == .royale ? a.squad != b.squad && (!(a.npc && b.npc) || map.id == .austinDownpour) && !a.captive && !b.captive : a.team != b.team
     }
 
     // MARK: setup
@@ -617,10 +622,11 @@ extension Game {
         r.shipT = 0
 
         // Mech Killstreak: everyone is in a mech the whole match, so nothing lies about (and none is built from the seed).
-        if killstreakMode { r.loot.removeAll(); r.lootGrid.removeAll() } else { scatterLoot(r) }
+        // Downpour: everyone comes in armed, and nothing is bought.
+        if killstreakMode || downpourMode { r.loot.removeAll(); r.lootGrid.removeAll() } else { scatterLoot(r) }
         r.seededLoot = r.loot.count
         r.touchedLoot.removeAll()
-        placeBuyStations(r)
+        if downpourMode { r.stations = [] } else { placeBuyStations(r) }
 
         // Everyone boards with a sidearm and one magazine.
         r.squadsLeft = r.squadCount
@@ -664,6 +670,7 @@ extension Game {
         plasmaMarks.removeAll()
         // Zombie mode: the dead's pool in place of the map's people, and the squad on the ground at the lodge.
         r.killstreak = nil
+        r.downpour = nil
         if zombieMode {
             placeZombies(r)
             startZombies(r)
@@ -671,12 +678,16 @@ extension Game {
             // Mech Killstreak: everyone in their mech at once, squads spread over the city (`MechKillstreak.swift`).
             r.zombies = nil
             startKillstreak(r)
+        } else if downpourMode {
+            // Downpour: two sides on foot at their own ends, their hired guns with them (`Downpour.swift`).
+            r.zombies = nil
+            startDownpour(r)
         } else {
             r.zombies = nil
             placeNPCs(r)
         }
         // Mech Royale: the board instead of the ship, everyone over their own hex.
-        if r.zombies != nil || r.killstreak != nil {
+        if r.zombies != nil || r.killstreak != nil || r.downpour != nil {
             // (No ship: the squad starts on the ground, or every squad in its mechs.)
         } else if royaleHexes, map.royale != nil {
             setupHexes(r)
@@ -931,6 +942,8 @@ extension Game {
                 updateHexes(r, hx, dt: dt)
             } else if let k = r.killstreak {
                 updateKillstreak(r, k, dt: dt)
+            } else if let d = r.downpour {
+                updateDownpour(r, d, dt: dt)
             } else {
                 advanceRing(r, dt: dt)
             }
@@ -1035,6 +1048,11 @@ extension Game {
         // Mech Killstreak: nothing spills (their money stays theirs) and they come back (`MechKillstreak.swift`).
         if let k = r.killstreak {
             if !v.npc { killstreakDeath(v, by: killer, r, k) }
+            return
+        }
+        // Downpour: nothing spills, the points are counted and everyone comes back (`Downpour.swift`).
+        if let d = r.downpour {
+            downpourDeath(v, by: killer, r, d)
             return
         }
         // Their kit spills where they fell, and a suit they wore stays standing there.

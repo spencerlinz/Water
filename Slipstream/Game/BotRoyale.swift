@@ -243,6 +243,15 @@ extension BotBrain {
         mind.usePulse.toggle()
 
         if me.kit.aboard || !me.onGround && me.pos.y - g.world.groundHeight(at: me.pos) > 12 { return (nil, nil, true) }
+        // Downpour: the cloudburst full, its mech down at once, a little ahead (`BotDownpour.swift`).
+        if r.downpour != nil, g.role != .client, g.downpourCanCall(me) { g.downpourCall(me, ahead: true) }
+        // And the river comes before everything for those who lost the fight.
+        if let river = g.downpourRiver(for: me, from: me.pos) {
+            cmd.sprint = true
+            note("river", dt)
+            mind.exactGoal = false
+            return (river, nil, false)
+        }
         if mind.landedAt == nil && me.onGround { mind.landedAt = r.time }
         if mind.armedAt == nil && me.primary != nil { mind.armedAt = r.time }
         if mind.platedAt == nil && me.kit.plate > 0 { mind.platedAt = r.time }
@@ -403,6 +412,12 @@ extension BotBrain {
 
         // Zombie mode: its place round the squad's anchor.
         if let z = r.zombies { return zombieHold(g, z, mind: &mind, dt: dt) }
+        // Downpour: up toward the other side (`BotDownpour.swift`).
+        if r.downpour != nil, let goal = g.downpourQuarry(for: me, from: me.pos) {
+            note("downpour-push", dt)
+            mind.exactGoal = false
+            return (goal, nil, false)
+        }
         // Otherwise stay with the squad, and drift toward the middle of the next ring.
         if let lead = g.soldiers.first(where: { $0.squad == me.squad && $0.alive && $0 !== me && ($0.isPlayer || $0.id < me.id) }),
            length(lead.pos - me.pos) > (mind.following ? 9 : 20) {

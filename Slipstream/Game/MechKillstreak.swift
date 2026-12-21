@@ -192,7 +192,7 @@ extension Game {
     }
 
     /// A kind a bot likes: mostly the all-rounders, now and then one of the others.
-    private func botMechPick(_ s: Soldier) -> Mech.Kind {
+    func botMechPick(_ s: Soldier) -> Mech.Kind {
         let roll = Float(UInt(bitPattern: (s.id + 7) &* 2654435761) % 1000) / 1000
         return roll < 0.24 ? .standard : roll < 0.4 ? .anvil : roll < 0.53 ? .cleric : roll < 0.65 ? .seeker : roll < 0.76 ? .raijin : roll < 0.88 ? .phasm : .sylvara
     }
@@ -252,7 +252,7 @@ extension Game {
 
     /// Somewhere open for a mech of `kind` near `centre`: on its ground, not in water, under open sky and not onto
     /// another mech. Nil if there is nowhere for some way round.
-    private func killstreakSpot(near centre: float3, kind: Mech.Kind) -> float3? {
+    func killstreakSpot(near centre: float3, kind: Mech.Kind) -> float3? {
         let sp = kind.spec
         for k in 0..<200 {
             let a = Float(k) * 2.39996, d: Float = k == 0 ? 0 : 8 + Float(k) * 0.6
@@ -269,7 +269,7 @@ extension Game {
     }
 
     /// A new mech's number, one that no mech still about shares on the wire (where it goes in a byte).
-    private func freshMechID() -> Int {
+    func freshMechID() -> Int {
         repeat { mechSerial += 1 } while mechs.contains { $0.id & 255 == mechSerial & 255 }
         return mechSerial
     }

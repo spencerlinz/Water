@@ -72,7 +72,9 @@ extension Game {
             if let by = m.contestBy {
                 guard m.pilot == nil, m.contestRival == nil, by != s.id, soldier(by)?.squad != s.squad else { continue }
             } else if m.pilot != nil {
-                guard m.squad != s.squad, s.eye.y >= m.pos.y + m.spec.hipHeight, flat < m.spec.radius + Game.hullReach else { continue }
+                // (In Downpour a jump at its hull is enough, with the legs it gives: `Downpour.swift`.)
+                let leapt = downpourLegs(s) && !s.onGround && s.pos.y > m.pos.y + Downpour.leapOn
+                guard m.squad != s.squad, s.eye.y >= m.pos.y + m.spec.hipHeight || leapt, flat < m.spec.radius + Game.hullReach else { continue }
             }
             if flat < bestD {
                 best = m

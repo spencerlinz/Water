@@ -1227,9 +1227,17 @@ extension Game {
         onSound?(.explosion(m.pos))
         onSound?(.mechLand(m.pos, kind: m.kind, strength: 1, own: false))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - m.pos) / 30)) }
-        for s in soldiers where s.alive && !s.kit.aboard && s.mechID == nil {
+        // (In Downpour a mech called down spares its own side, and comes down hard on the other side's mechs.)
+        let sides = downpourMode
+        for s in soldiers where s.alive && !s.kit.aboard && s.mechID == nil && !(sides && s.squad == m.squad) {
             if length(float2(s.pos.x - m.pos.x, s.pos.z - m.pos.z)) < m.spec.radius + 0.6 && abs(s.pos.y - m.pos.y) < 4 {
                 kill(s, by: soldier(m.owner), weapon: "Mech drop", headshot: false)
+            }
+        }
+        if sides && role != .client {
+            for o in mechs where o !== m && !o.wrecked && o.landed && o.squad != m.squad
+                && length(float2(o.pos.x - m.pos.x, o.pos.z - m.pos.z)) < o.spec.radius + m.spec.radius + 1 {
+                damageMech(o, Downpour.crushMech, by: soldier(m.owner), at: o.pos + float3(0, o.spec.hipHeight, 0), field: true)
             }
         }
         onNetEvent?(.mechLanded(id: UInt8(truncatingIfNeeded: m.id), pos: m.pos))
@@ -2138,6 +2146,8 @@ extension Game {
         // Mech Killstreak is fought mech against mech: what came off an enemy's counts as damage done, for its end
         // screen and its stage. (Elsewhere a mech's thousands would swamp the damage done to people, and its badges.)
         if let s, royale?.killstreak != nil, s.squad != m.squad { s.credit(damage: Swift.min(amount, Swift.max(had, 0)), headshot: weak) }
+        // Downpour: damage to the other side's mech fills the cloudburst (`Downpour.swift`).
+        if let s, downpourMode, role != .client, s.squad != m.squad { downpourMechDamage(by: s, Swift.min(amount, Swift.max(had, 0))) }
         if let s, s === player {
             hitMarker = 0.22
             hitMarkerHead = weak

@@ -311,6 +311,15 @@ if let i = arguments.firstIndex(of: "--killstreak-keys") {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     exit(view.killstreakKeysTest(directory: arguments[i + 1]) ? 0 : 1)
 }
+// Downpour's keys, offscreen: pictures go into the folder given; without one it says so and stops (it never opens the game).
+if let i = arguments.firstIndex(of: "--downpour-keys") {
+    guard i + 1 < arguments.count, !arguments[i + 1].hasPrefix("-"), let device = MTLCreateSystemDefaultDevice() else {
+        print("--downpour-keys needs a folder for its pictures, e.g. --downpour-keys /tmp/downpour")
+        exit(1)
+    }
+    let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
+    exit(view.downpourKeysTest(directory: arguments[i + 1]) ? 0 : 1)
+}
 if let i = arguments.firstIndex(of: "--killstreak-soak") {
     let minutes = i + 1 < arguments.count ? Float(arguments[i + 1]) ?? 10 : 10
     KillstreakTest.soak(minutes: minutes)
@@ -322,6 +331,9 @@ if let i = arguments.firstIndex(of: "--killstreak-end"), i + 1 < arguments.count
 }
 if arguments.contains("--killstreak-test") {
     exit(KillstreakTest.run() ? 0 : 1)
+}
+if arguments.contains("--downpour-test") {
+    exit(DownpourTest.run() ? 0 : 1)
 }
 if arguments.contains("--zombie-test") {
     exit(ZombieTest.run() ? 0 : 1)
@@ -491,6 +503,9 @@ if arguments.contains("--decor-check") {
 }
 if arguments.contains("--net-killstreak") {
     exit(NetKillstreakTest.run() ? 0 : 1)
+}
+if arguments.contains("--net-downpour") {
+    exit(NetDownpourTest.run() ? 0 : 1)
 }
 if arguments.contains("--net-zombies") {
     exit(NetZombieTest.run() ? 0 : 1)

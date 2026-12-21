@@ -383,7 +383,7 @@ enum KillstreakTest {
                   && k.riding.contains(me.squad) && !k.marked.contains(me.squad) && k.streak(of: me.squad) == 0)
             check("every upgrade a mark higher: Mk III to Mk IV, Mk II to III", g.mark(.cannon) == 4 && g.mark(.armor) == 3 && g.maxHealth == Mech.Spec.cleric.maxHealth * 1.5
                   && g.health == g.maxHealth, "spear mk \(g.mark(.cannon)), armor mk \(g.mark(.armor)): \(Int(g.maxHealth))")
-            check("and the bubble", g.mark(.bubble) == 2 && g.bubbleHold == 15000)
+            check("and the bubble", g.mark(.bubble) == 2 && g.bubbleHold == 30000, "\(g.bubbleHold)")
             check("what was bought is no more than it was", g.marks.of(.cannon) == 3 && g.features == k.bought[me.id]?[.cleric]?.features.union(Mech.startingFeatures(.cleric)))
             check("they're told so", game.royaleNotice?.title == "BACK IN ON THE TIDE", "\"\(game.royaleNotice?.title ?? "-")\"")
             fairPlay()

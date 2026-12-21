@@ -143,14 +143,18 @@ struct WallMarks {
     }
 
     func mark(_ b: CityBox, from first: Int, in m: inout CityMeshData, lod: CityLOD) {
-        guard b.flags & CityBox.interior == 0 else { return }
         let last = m.vertices.count
         guard last > first else { return }
+        // (Every box's sides come with how wide they are, which only window patterns read: here it would pass for a mark.)
+        for i in first..<last where m.vertices[i].info >> 16 & 15 == 0 && m.vertices[i].fw > 0 { m.vertices[i].fw = 0; m.vertices[i].fh = 0 }
+        guard b.flags & CityBox.interior == 0 else { return }
         guard b.part != 0, !PartID.isRider(b.part), !PartID.isLight(b.part), let s = city.structure, Int(PartID.id(b.part)) <= s.count else {
             // Out in the open: a retaining wall, a ramp, a block of something.
             let d = b.max - b.min
-            if Swift.max(d.x, d.y, d.z) > 5 && b.facade & 15 == 0 && WallMarks.stone(b.mat) {
-                for i in first..<last { m.vertices[i].fw = WallMarks.part; m.vertices[i].fh = 0.37 }
+            let middle = d.x + d.y + d.z - Swift.max(d.x, d.y, d.z) - Swift.min(d.x, d.y, d.z)
+            if Swift.max(d.x, d.y, d.z) > 5 && WallMarks.stone(b.mat) || middle > 1.9 && WallMarks.sheet(b.mat) {
+                // (Where its sides have a pattern of their own, only its top wants saying.)
+                for i in first..<last where b.facade & 15 == 0 || abs(m.vertices[i].ny) > 0.9 { m.vertices[i].fw = WallMarks.part; m.vertices[i].fh = 0.37 }
             }
             return
         }
@@ -216,11 +220,16 @@ struct WallMarks {
                 let d = b.max - b.min
                 guard WallMarks.stone(b.mat), Swift.max(d.x, d.y, d.z) > 5 else { return }
             }
+            // (Thin small things are cloth, boards and trays, whatever they are drawn with: an awning's stripes.)
+            let d = b.max - b.min
+            if Swift.min(d.x, d.y, d.z) < 0.15 && Swift.max(d.x, d.y, d.z) < 3 { return }
             for i in first..<last { put(i, WallMarks.part, seed) }
         default:
             return
         }
     }
+
+    private static func sheet(_ m: CityMat) -> Bool { m == .wagon || m == .steel || m == .metal }
 
     private static func stone(_ m: CityMat) -> Bool {
         switch m {
@@ -322,4 +331,24 @@ struct WallMarks {
             m.indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
         }
     }
+}
+
+/// What a building's cornice, plinth, coping and gutters are painted (`FacadePaint`), from its own number: a street's are not
+/// all the one dark iron.
+enum WallTrimPaint {
+    private static func pick(_ r: BuildingRecord, _ salt: Int32, _ from: [UInt8]) -> UInt8 {
+        from[min(from.count - 1, Int(WallMarks.seed(Int32(truncatingIfNeeded: r.id) &* 31 &+ salt) * Float(from.count)))]
+    }
+    private static func stone(_ r: BuildingRecord) -> Bool { r.spec.facade == .stone }
+
+    static func crown(_ r: BuildingRecord) -> UInt8 {
+        if stone(r) { return FacadePaint.stone }
+        return pick(r, 1, [FacadePaint.cream, FacadePaint.stone, FacadePaint.white, FacadePaint.green, FacadePaint.bronze, FacadePaint.grey, FacadePaint.oxblood, FacadePaint.cream])
+    }
+    static func plinth(_ r: BuildingRecord) -> UInt8 {
+        if stone(r) { return FacadePaint.stone }
+        return pick(r, 2, [FacadePaint.stone, FacadePaint.grey, FacadePaint.stone, FacadePaint.bronze])
+    }
+    static func coping(_ r: BuildingRecord) -> UInt8 { pick(r, 3, [FacadePaint.grey, FacadePaint.stone, FacadePaint.white, FacadePaint.bronze]) }
+    static func gutter(_ r: BuildingRecord) -> UInt8 { pick(r, 4, [FacadePaint.white, FacadePaint.white, FacadePaint.grey, FacadePaint.bronze]) }
 }

@@ -517,7 +517,8 @@ enum FacadePlanner {
                     let ra0 = abs(a0 - w.lo) < 0.01 ? cornerLo : a0
                     let ra1 = abs(a1 - w.hi) < 0.01 ? cornerHi : a1
                     if th.plinth {
-                        strip(.plinth, w, a0: ra0, a1: ra1, y: base - 0.35, mitreLo: abs(a0 - w.lo) < 0.01, mitreHi: abs(a1 - w.hi) < 0.01)
+                        strip(.plinth, w, a0: ra0, a1: ra1, y: base - 0.35, mitreLo: abs(a0 - w.lo) < 0.01, mitreHi: abs(a1 - w.hi) < 0.01,
+                              paint: WallTrimPaint.plinth(r))
                     }
                     let foot = base - 0.4
                     let left = w.leftEnd(ra0, ra1)
@@ -525,9 +526,9 @@ enum FacadePlanner {
                                                   seed: UInt8(truncatingIfNeeded: rng.next())))
                 }
                 if th.crown && s.roof == .flat {
-                    strip(.crown, w, a0: cornerLo, a1: cornerHi, y: wallTop - 0.75, mitreLo: true, mitreHi: true, shadow: true)
+                    strip(.crown, w, a0: cornerLo, a1: cornerHi, y: wallTop - 0.75, mitreLo: true, mitreHi: true, shadow: true, paint: WallTrimPaint.crown(r))
                 } else if th.coping && s.roof == .flat {
-                    strip(.coping, w, a0: cornerLo, a1: cornerHi, y: wallTop - 0.32, mitreLo: true, mitreHi: true)
+                    strip(.coping, w, a0: cornerLo, a1: cornerHi, y: wallTop - 0.32, mitreLo: true, mitreHi: true, paint: WallTrimPaint.coping(r))
                 }
                 if s.roof == .flat {
                     // Streaks run down from the parapet.
@@ -688,10 +689,10 @@ enum FacadePlanner {
 
         /// Repeats a strip piece from a0 to a1 along a wall, its bottom at y, scaled to fit; mitred at the ends that
         /// turn a corner.
-        func strip(_ m: FacadeModule, _ w: Wall, a0: Float, a1: Float, y: Float, mitreLo: Bool, mitreHi: Bool, shadow: Bool = false) {
+        func strip(_ m: FacadeModule, _ w: Wall, a0: Float, a1: Float, y: Float, mitreLo: Bool, mitreHi: Bool, shadow: Bool = false, paint: UInt8 = 0) {
             let length = a1 - a0
             guard length > 0.3 else { return }
-            let unit: Float = 3.0
+            let unit: Float = m == .gutter ? 1.5 : 3.0
             let count = Swift.max(1, Int((length / unit).rounded()))
             let s = length / (Float(count) * unit)
             // Pieces go left to right seen from outside.
@@ -702,7 +703,7 @@ enum FacadePlanner {
                 var flags: UInt8 = shadow ? FacadePiece.shadow : 0
                 if k == 0 && mitreLeft { flags |= FacadePiece.mitreStart }
                 if k == count - 1 && mitreRight { flags |= FacadePiece.mitreEnd }
-                set.pieces.append(FacadePiece(module: m, face: w.face, flags: flags, origin: w.point(along, y), scale: float3(s, 1, 1)))
+                set.pieces.append(FacadePiece(module: m, face: w.face, flags: flags, paint: paint, origin: w.point(along, y), scale: float3(s, 1, 1)))
             }
         }
 
@@ -792,7 +793,7 @@ enum FacadePlanner {
                 case .west: wall = Wall(face: face, plane: s.x0 - over, lo: s.z0 - over, hi: s.z1 + over, mid: 0, hw: 0)
                 case .east: wall = Wall(face: face, plane: s.x1 + over, lo: s.z0 - over, hi: s.z1 + over, mid: 0, hw: 0)
                 }
-                strip(.gutter, wall, a0: wall.lo, a1: wall.hi, y: ey - 0.03, mitreLo: false, mitreHi: false)
+                strip(.gutter, wall, a0: wall.lo, a1: wall.hi, y: ey - 0.03, mitreLo: false, mitreHi: false, paint: WallTrimPaint.gutter(r))
                 // Gutter end caps.
                 set.pieces.append(FacadePiece(module: .gutterEnd, face: face, flags: FacadePiece.nearOnly, origin: wall.point(wall.leftEnd(wall.lo, wall.hi), ey - 0.03)))
                 var endCap = FacadePiece(module: .gutterEnd, face: face, flags: FacadePiece.nearOnly,

@@ -28,15 +28,15 @@ constant float4 wallRelief[14] = {
 
 // Paint and render (sRGB): the walls' twelve tints, then the sidings'.
 constant uint wallPaint[24] = {
-    0xE4DDCD, 0xD8C9AB, 0xC2AA89, 0xB58870, 0xA8B09C, 0xBEC3C3, 0x90938F, 0xD6C7A2, 0xC3A091, 0xA1B1BB, 0xE1D5CB, 0x897B6E,
+    0xE4DDCD, 0xD8C9AB, 0xC2AA89, 0xB58870, 0xA8B09C, 0xBEC3C3, 0x90938F, 0xD5CAB2, 0xC3A091, 0xA1B1BB, 0xE1D5CB, 0x897B6E,
     0xEAE6DB, 0xDAC896, 0x8FA6B7, 0x95A78E, 0xB37D72, 0x8D9195, 0xCDB08D, 0x5F778F, 0xC8D1C3, 0x5E6B63, 0x9F5A44, 0x8F8696
 };
 // Brick as it comes from the kiln, clean and sooted.
 constant uint wallBrick[12] = {
-    0x9F5F49, 0xBD9C76, 0xAC7B55, 0xAB5B41, 0x8F6150, 0x87594C, 0x7B6051, 0xC5A783, 0xAB6E5F, 0x935142, 0xB88C77, 0x714E42
+    0xAA6A54, 0xC4A580, 0xB58562, 0xB3664C, 0x9C6D5C, 0x966659, 0x8B7061, 0xCBAF8D, 0xB2776A, 0xA05E4F, 0xBE9682, 0x835E51
 };
 constant uint wallSoot[12] = {
-    0x82503F, 0x8A6A53, 0x7A5C4A, 0x8A4B39, 0x6C5950, 0x715E58, 0x685A54, 0x8E735B, 0x7C4A40, 0x68504A, 0x926555, 0x5F4A43
+    0x966353, 0x9C7D66, 0x90705D, 0x9B5E4C, 0x846E64, 0x86726B, 0x7E6F68, 0xA0866E, 0x8F5E54, 0x826760, 0xA17667, 0x7A625A
 };
 
 static float3 wallHex(uint c) {
@@ -156,13 +156,13 @@ static void wallSurface(float3 world, float3 Ng, float2 uvIn, float2 facade, uin
         layer = WL_BRICK;
         A = wallHex(mat == 13u ? wallBrick[i12] : wallSoot[i12]);
         if (!listed && tint > 0u) A *= mix(float3(1.0), tintC, 0.6);
-        A2 = A * float3(0.50, 0.46, 0.48);
+        A2 = A * float3(0.60, 0.56, 0.58);
         B = i12 % 3u == 0u ? float3(0.40, 0.37, 0.32) : (i12 % 3u == 1u ? float3(0.52, 0.48, 0.41) : float3(0.44, 0.36, 0.26));
-        if (mat == 14u) B *= 0.62;
+        if (mat == 14u) B *= 0.75;
         break;
     }
-    case 23u:               // whitewash and paint over brick, flaking off it
-        layer = WL_BRICK;
+    case 23u:               // whitewash and paint over brick, flaking off it (on a thing out in the open, just paint)
+        layer = arch ? WL_BRICK : WL_STUCCO;
         A = mix(paint, float3(0.74, 0.71, 0.65), 0.45);
         A2 = A * 0.86;
         B = A * 0.80;
@@ -303,7 +303,7 @@ static void wallSurface(float3 world, float3 Ng, float2 uvIn, float2 facade, uin
     if (deck) {
         membrane = seed > 0.52;
         layer = membrane ? WL_STUCCO : WL_GRAVEL;
-        A = membrane ? (seed > 0.8 ? float3(0.40, 0.40, 0.385) : float3(0.60, 0.59, 0.56)) : mix(float3(0.34, 0.315, 0.28), float3(0.23, 0.22, 0.21), step(0.28, seed));
+        A = membrane ? (seed > 0.8 ? float3(0.34, 0.34, 0.325) : float3(0.47, 0.46, 0.435)) : mix(float3(0.34, 0.315, 0.28), float3(0.23, 0.22, 0.21), step(0.28, seed));
         A2 = A * 0.8;
         metal = 0.0; rough = 0.92; rust = 0.0; peel = 0.0; relief = 1.0;
     }
@@ -458,9 +458,10 @@ static void wallSurface(float3 world, float3 Ng, float2 uvIn, float2 facade, uin
         if (layer == WL_CLAY) c = mix(c, float3(0.42, 0.37, 0.30), 0.35 * smoothstep(0.66, 0.92, mid.r * 0.6 + big.g * 0.4));
     }
 
-    // ---- light.
+    // ---- light. Mortar, stone and render have no shine worth the name; a joint none.
+    if (metal < 0.2 && rough > 0.7) specular *= mix(0.15, 0.55, face);
     float nz = sqrt(saturate(1.0 - dot(s.n, s.n)));
-    float2 n = s.n * relief;
+    float2 n = s.n * relief * (layer == WL_ASHLAR ? mix(0.35, 0.72, face) : 1.0);   // (Rough stone's hollows are shaded by `occl`.)
     N = normalize(T * n.x + Bt * n.y + Ng * max(nz, 0.15));
     occl = mix(rl.x >= 0.008 ? 0.50 : 0.85, 1.0, smoothstep(0.0, rl.y < -1.0 ? 0.35 : rl.z, s.h));
     if (deep && rl.y > -1.0) {

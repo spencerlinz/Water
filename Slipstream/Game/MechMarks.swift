@@ -137,9 +137,9 @@ extension Mech {
             let bubble = shop(.bubble)
             return [
                 track(.bubble, bubble.name, bubble.step,
-                      (8000, "Holds 15,000; heals 300 a second; 25 s."),
-                      (12000, "Holds 20,000; heals 400 a second; 30 s; ready again in 45 s."),
-                      tide: "Holds 26,000; heals 500 a second; 35 s."),
+                      (8000, "Holds 30,000; heals 300 a second; 25 s."),
+                      (12000, "Holds 40,000; heals 400 a second; 30 s; ready again in 45 s."),
+                      tide: "Holds 52,000; heals 500 a second; 35 s."),
                 track(.cannon, "GABRIEL SPEAR", (0, "Thrown through buildings and called back; jabs up close."),
                       (4000, "A two-move combo; 30% more damage; thrown again in 5.5 s."),
                       (6000, "A three-move combo; 65% more damage; thrown again in 4 s."),
@@ -273,7 +273,7 @@ extension Mech {
     var flightRefill: Float { Mech.flightRefill * at(.boost, [1, 1, 0.8, 0.65, 0.55]) }
     /// GABRIEL's bubble: how much it holds, how much it heals a second, how long it stays up and how long till it can
     /// again. Its spear: how long till it can be thrown again.
-    var bubbleHold: Float { at(.bubble, [Mech.bubbleHealth, Mech.bubbleHealth, 15000, 20000, 26000]) }
+    var bubbleHold: Float { at(.bubble, [Mech.bubbleHealth, Mech.bubbleHealth, 30000, 40000, 52000]) }
     var bubbleHealRate: Float { at(.bubble, [Mech.bubbleHeal, Mech.bubbleHeal, 300, 400, 500]) }
     var bubbleLasts: Float { at(.bubble, [Mech.bubbleTime, Mech.bubbleTime, 25, 30, 35]) }
     var bubbleRest: Float { at(.bubble, [Mech.bubbleCooldown, Mech.bubbleCooldown, Mech.bubbleCooldown, 45, 40]) }

@@ -119,15 +119,19 @@ extension Mech {
 
     // The bubble: how far it reaches (66 m across, the user's 1.5x of the first 22), how long it lasts, the wait after; each
     // second, what it does to enemies in it and heals squadmates (and of a suit's battery); how much of what's fired into
-    // it it takes before it breaks (the user's 10,000); how long its pieces take to fly out into it (and back into the
-    // shield).
+    // it it takes before it breaks (the user's 10,000, doubled at their word on 2026-12-21); how long its pieces take to fly
+    // out into it (and back into the shield).
     static let bubbleRadius: Float = 33
     static let bubbleTime: Float = 20
     static let bubbleCooldown: Float = 60
     static let bubbleHurt: Float = 200
     static let bubbleHeal: Float = 200
     static let bubbleBattery: Float = 0.02
-    static let bubbleHealth: Float = 10000
+    static let bubbleHealth: Float = 20000
+    /// How much of the heavy things it stops it feels: rockets (a mech's, a launcher's, a suit's, a local's), the ANVIL's
+    /// plasma, THE SEEKER's thrown boulders and launched grenades all go off on its face and take only half their weight
+    /// off it (the user: hard against them). Bullets, cannon shells and the rest take all of theirs.
+    static let bubbleHard: Float = 0.5
     static let bubbleForm: Float = 0.9
     /// How long the ring of light where something struck it takes to spread and fade, as a hex wall's does, and how fast
     /// it spreads (m/s).

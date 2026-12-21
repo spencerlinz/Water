@@ -185,14 +185,14 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         float3 calm = mix(float3(lum), albedo, 0.80) * float3(0.97, 1.0, 1.03);
         albedo = mix(calm, albedo, hairCover);
         rough = mix(clamp(rough, 0.40, 0.72), rough, hairCover);
-        look.scatter = float3(0.34, 0.16, 0.10) * (1.0 - hairCover);
+        look.scatter = float3(0.215, 0.135, 0.105) * (1.0 - hairCover);
         look.soft = normalize(mix(geomN, N, 0.35));
         look.coat = 0.30 * (1.0 - hairCover);
         look.coatRough = 0.34;
         look.sheen = float3(0.035) * (1.0 - hairCover);
         if (look.fine) {
             float blotch = zNoise(p * 46.0) * 0.6 + zNoise(p * 118.0 + 4.0) * 0.4;
-            albedo *= mix(float3(1.0), mix(float3(0.93, 0.96, 0.99), float3(1.05, 0.985, 0.97), blotch), 1.0 - hairCover);
+            albedo *= mix(float3(1.0), mix(float3(0.93, 0.96, 0.99), float3(1.03, 0.99, 0.98), blotch), 1.0 - hairCover);
             // Oil gathers in patches: some of it shines, the rest is matt.
             float oil = smoothstep(0.42, 0.66, zNoise(p * 60.0 + 9.0));
             look.coat *= mix(0.55, 1.35, oil);
@@ -201,8 +201,8 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
             if (show > 0.01) {
                 // Pores: small pits, and the fine net of lines between them.
                 float pits = zNoise(p * 1500.0), net = zNoise(p * float3(760.0, 1050.0, 760.0) + 3.0);
-                height += (smoothstep(0.62, 0.95, pits) * -0.000075 + (net - 0.5) * 0.00006) * show;
-                albedo *= 1.0 - 0.10 * show * smoothstep(0.66, 0.95, pits);
+                height += (smoothstep(0.62, 0.95, pits) * -0.000026 + (net - 0.5) * 0.000034) * show;
+                albedo *= 1.0 - 0.05 * show * smoothstep(0.66, 0.95, pits);
             }
         }
     } else if (kind == PEOPLE_EYES) {

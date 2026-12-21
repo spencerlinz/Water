@@ -192,6 +192,11 @@ def plastic(n=512):
     return save("plastic", np.clip(c, 0, 1), normal_from(grain * 0.10 - scuff * 0.25, 0.9), np.clip(0.50 + 0.03 * grain + 0.2 * film + 0.12 * scuff, 0, 1), np.zeros((n, n)), paint=True)
 
 
+def gloss(n=16):
+    """What glass answers light with: smooth, not metal."""
+    write_ktx(os.path.join(OUT, "dr_gloss_arm.ktx"), rgba(np.broadcast_to([1.0, 0.07, 0.0], (n, n, 3))), "bc1")
+
+
 def canvas(n=512):
     """Awning cloth, half a metre of weave across the picture, faded and spotted."""
     y, x = np.mgrid[0:n, 0:n] / n
@@ -343,6 +348,7 @@ def marks(n=1024):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    gloss()
     sheets = [pine(), coat(), steel(), rubber(), marks(), plastic(), canvas(), from_game("brick", "brick"), concrete(), shingle(), soil()]
     if len(sys.argv) > 1:
         o = Image.new("RGB", (1024 * 3, 4096))

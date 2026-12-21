@@ -36,6 +36,12 @@ enum KitCover: DecorKit {
             case .white: return (.white, 0)
             }
         }
+
+        /// Its paint, for a model of it.
+        var paint: float3 {
+            let index: [Colour: Int] = [.rust: 11, .blue: 6, .green: 7, .orange: 10, .grey: 2, .yellow: 9, .white: 1]
+            return CityProp.paints[(index[self] ?? 1) - 1]
+        }
     }
 
     /// How far below the ground outdoor boxes start.
@@ -413,42 +419,44 @@ enum KitCover: DecorKit {
         let lo = base(p), nb = p.defaultFlags | CityBox.noBottom
         let frame: UInt8 = Paint.grey
         let wall: Float = 0.06, floorTop: Float = 0.16, roof0 = cH - 0.1
-        // The floor (hardwood, as they are), the bottom rails, the walls and the end, the roof and the top rails.
-        p.box(u0 + 0.14, u1 - 0.14, wall, cW - wall, lo, floorTop, .wood, tint: 0, flags: nb)
-        p.box(u0, u1, 0, cW, lo, 0.14, .steel, tint: frame, flags: nb)
-        for (a, c) in [(Float(0), wall), (cW - wall, cW)] {
-            p.box(u0, u1, a, c, 0.14, roof0, m, tint: t)
-        }
-        p.box(u0, u0 + wall, wall, cW - wall, 0.14, roof0, m, tint: t)
-        p.box(u0, u1, 0, cW, roof0, cH, m, tint: t)
-        p.box(u0, u1, -0.01, 0.06, cH - 0.12, cH + 0.01, .steel, tint: frame, solid: false)
-        p.box(u0, u1, cW - 0.06, cW + 0.01, cH - 0.12, cH + 0.01, .steel, tint: frame, solid: false)
-        // Corner posts, and the door frame at the open end: posts, header and sill.
-        for u in [u0, u1 - 0.14] {
-            p.box(u, u + 0.14, 0, 0.14, 0.14, roof0, .steel, tint: frame, solid: false)
-            p.box(u, u + 0.14, cW - 0.14, cW, 0.14, roof0, .steel, tint: frame, solid: false)
-        }
-        p.box(u1 - 0.14, u1, 0, cW, roof0 - 0.22, roof0, .steel, tint: frame, solid: false)
-        // Corrugation ribs on both long faces and across the end.
-        var u = u0 + 0.5
-        while u < u1 - 0.4 {
-            p.box(u, u + 0.06, cW, cW + 0.03, 0.14, roof0, .metal, tint: frame, solid: false)
-            p.box(u, u + 0.06, -0.03, 0, 0.14, roof0, .metal, tint: frame, solid: false)
-            u += 0.85
-        }
-        var v: Float = 0.4
-        while v < cW - 0.3 {
-            p.box(u0 - 0.03, u0, v, v + 0.06, 0.14, roof0, .metal, tint: frame, solid: false)
-            v += 0.5
-        }
-        // The two door leaves, each swung right round on its hinges at the open end to lie back along a side, and the
-        // two locking bars on each.
-        let leaf = cW / 2 - 0.02
-        for (a, c) in [(Float(-0.1), -0.025), (cW + 0.025, cW + 0.1)] {
-            p.box(u1 - leaf, u1, a, c, 0.16, roof0 - 0.05, m, tint: t)
-            let out = a < 0 ? a - 0.02 : c + 0.02
-            for k in [Float(0.3), 0.8] {
-                p.beam(float3(u1 - k, 0.24, out), float3(u1 - k, roof0 - 0.12, out), radius: 0.016, .steel, tint: Paint.light)
+        p.dressed(Dressing("dr_container_open", (u0 + u1) / 2, scale: float3((u1 - u0) / 12.19, 1, 1), paint: colour.paint)) {
+            // The floor (hardwood, as they are), the bottom rails, the walls and the end, the roof and the top rails.
+            p.box(u0 + 0.14, u1 - 0.14, wall, cW - wall, lo, floorTop, .wood, tint: 0, flags: nb)
+            p.box(u0, u1, 0, cW, lo, 0.14, .steel, tint: frame, flags: nb)
+            for (a, c) in [(Float(0), wall), (cW - wall, cW)] {
+                p.box(u0, u1, a, c, 0.14, roof0, m, tint: t)
+            }
+            p.box(u0, u0 + wall, wall, cW - wall, 0.14, roof0, m, tint: t)
+            p.box(u0, u1, 0, cW, roof0, cH, m, tint: t)
+            p.box(u0, u1, -0.01, 0.06, cH - 0.12, cH + 0.01, .steel, tint: frame, solid: false)
+            p.box(u0, u1, cW - 0.06, cW + 0.01, cH - 0.12, cH + 0.01, .steel, tint: frame, solid: false)
+            // Corner posts, and the door frame at the open end: posts, header and sill.
+            for u in [u0, u1 - 0.14] {
+                p.box(u, u + 0.14, 0, 0.14, 0.14, roof0, .steel, tint: frame, solid: false)
+                p.box(u, u + 0.14, cW - 0.14, cW, 0.14, roof0, .steel, tint: frame, solid: false)
+            }
+            p.box(u1 - 0.14, u1, 0, cW, roof0 - 0.22, roof0, .steel, tint: frame, solid: false)
+            // Corrugation ribs on both long faces and across the end.
+            var u = u0 + 0.5
+            while u < u1 - 0.4 {
+                p.box(u, u + 0.06, cW, cW + 0.03, 0.14, roof0, .metal, tint: frame, solid: false)
+                p.box(u, u + 0.06, -0.03, 0, 0.14, roof0, .metal, tint: frame, solid: false)
+                u += 0.85
+            }
+            var v: Float = 0.4
+            while v < cW - 0.3 {
+                p.box(u0 - 0.03, u0, v, v + 0.06, 0.14, roof0, .metal, tint: frame, solid: false)
+                v += 0.5
+            }
+            // The two door leaves, each swung right round on its hinges at the open end to lie back along a side, and the
+            // two locking bars on each.
+            let leaf = cW / 2 - 0.02
+            for (a, c) in [(Float(-0.1), -0.025), (cW + 0.025, cW + 0.1)] {
+                p.box(u1 - leaf, u1, a, c, 0.16, roof0 - 0.05, m, tint: t)
+                let out = a < 0 ? a - 0.02 : c + 0.02
+                for k in [Float(0.3), 0.8] {
+                    p.beam(float3(u1 - k, 0.24, out), float3(u1 - k, roof0 - 0.12, out), radius: 0.016, .steel, tint: Paint.light)
+                }
             }
         }
         // Something in it: most often good, now and then better.
@@ -628,12 +636,18 @@ enum KitCover: DecorKit {
 
     /// One freight crate: a pale body with four darker corner posts standing 1.5 cm proud.
     private static func crate(_ p: Placer, _ u0: Float, _ u1: Float, _ v0: Float, _ v1: Float, y0: Float, y1: Float, tint: UInt8, ground: Bool) {
-        let lo = ground ? base(p) : y0
-        p.box(u0 + 0.015, u1 - 0.015, v0 + 0.015, v1 - 0.015, lo, y1, .plaster, tint: tint, flags: p.defaultFlags | (ground && !p.interior ? CityBox.noBottom : 0))
-        for (u, v) in [(u0, v0), (u1 - 0.09, v0), (u0, v1 - 0.09), (u1 - 0.09, v1 - 0.09)] {
-            p.box(u, u + 0.09, v, v + 0.09, y0, y1, .wood, tint: 0, solid: false)
+        // Close up one of three sorts of crate, turned any way.
+        let q = p.moved(u0, v0, y: y0), sort = q.look(3)
+        let look = Dressing(sort < 0.5 ? "dr_crate_a" : sort < 0.8 ? "dr_crate_b" : "dr_crate_c", (u0 + u1) / 2, (v0 + v1) / 2, y: ground && !p.interior ? -0.02 : y0,
+                            turn: Int(q.look(4) * 4), yaw: (q.look(5) - 0.5) * 0.05)
+        p.dressed(look) {
+            let lo = ground ? base(p) : y0
+            p.box(u0 + 0.015, u1 - 0.015, v0 + 0.015, v1 - 0.015, lo, y1, .plaster, tint: tint, flags: p.defaultFlags | (ground && !p.interior ? CityBox.noBottom : 0))
+            for (u, v) in [(u0, v0), (u1 - 0.09, v0), (u0, v1 - 0.09), (u1 - 0.09, v1 - 0.09)] {
+                p.box(u, u + 0.09, v, v + 0.09, y0, y1, .wood, tint: 0, solid: false)
+            }
+            p.box(u0 + 0.01, u1 - 0.01, v1 - 0.03, v1, y0 + 0.4, y0 + 0.5, .wood, tint: 0, solid: false)
         }
-        p.box(u0 + 0.01, u1 - 0.01, v1 - 0.03, v1, y0 + 0.4, y0 + 0.5, .wood, tint: 0, solid: false)
     }
 
     /// A pyramid of 1 m wooden freight crates: `cols` across the bottom, one fewer each row up (at most `rows` high).
@@ -722,12 +736,18 @@ enum KitCover: DecorKit {
 
     private static func tires(_ p: Placer, _ u: Float, _ v: Float, count: Int) {
         let n = max(1, min(count, 6))
-        core(p, u - 0.3, u + 0.3, v - 0.3, v + 0.3, Float(n) * 0.2)
-        for i in 0..<n {
-            let y0 = i == 0 ? base(p) : Float(i) * 0.2
-            p.box(u - 0.325, u + 0.325, v - 0.325, v + 0.325, y0, Float(i + 1) * 0.2, .asphalt, tint: Paint.tar, solid: false, shape: .cylinder)
+        let look = (0..<n).map { i -> Dressing in
+            let q = p.moved(u, v, y: Float(i) * 0.37)
+            return Dressing("dr_tyre", u + (q.look(1) - 0.5) * 0.06, v + (q.look(2) - 0.5) * 0.06, y: Float(i) * 0.2, yaw: q.look(3) * 6)
         }
-        p.box(u - 0.17, u + 0.17, v - 0.17, v + 0.17, Float(n) * 0.2, Float(n) * 0.2 + 0.012, .metal, tint: Paint.grey, solid: false, shape: .cylinder)
+        p.dressed(look) {
+            core(p, u - 0.3, u + 0.3, v - 0.3, v + 0.3, Float(n) * 0.2)
+            for i in 0..<n {
+                let y0 = i == 0 ? base(p) : Float(i) * 0.2
+                p.box(u - 0.325, u + 0.325, v - 0.325, v + 0.325, y0, Float(i + 1) * 0.2, .asphalt, tint: Paint.tar, solid: false, shape: .cylinder)
+            }
+            p.box(u - 0.17, u + 0.17, v - 0.17, v + 0.17, Float(n) * 0.2, Float(n) * 0.2 + 0.012, .metal, tint: Paint.grey, solid: false, shape: .cylinder)
+        }
     }
 
     /// A row of tyre stacks 0.7 m apart, `length` long, `height` tyres high: a wall of rubber (0.2 m per tyre).
@@ -1092,30 +1112,36 @@ enum KitCover: DecorKit {
     @discardableResult
     static func carWreck(_ p: Placer, colour: Colour = .rust, burnt: Bool = true, variant: Int = 0, gap: Float = 0.45) -> Bool {
         guard p.reserve(-2.3, 2.3, 0, 1.85, gap: gap) else { return false }
-        let (m, t) = wreckLook(colour, burnt: burnt)
-        core(p, -2.2, 2.2, 0.08, 1.77, 0.2)
-        p.box(-2.2, 2.2, 0.06, 1.79, 0.2, 0.78, m, tint: t)
-        // wheels left: front and back on the +v side, one on the -v side depending on the variant
-        let wheels: [(Float, Float)] = [(1.4, 1.6), (-1.35, 1.6), (variant % 2 == 0 ? 1.4 : -1.35, 0.0)]
-        for (u, v) in wheels {
-            p.box(u - 0.33, u + 0.33, v, v + 0.25, 0, 0.66, .metal, tint: Paint.tar, solid: false)
+        // Drawn as one of the city's cars, burnt out (the nose at +u), of the same size.
+        let cars: [(String, float3)] = [("veh_sedan_a", float3(0.96, 1.12, 1.06)), ("veh_sedan_b", float3(0.94, 1.08, 1.04)),
+                                        ("veh_suv_a", float3(0.92, 0.95, 1.12)), ("veh_hatchback_b", float3(1.02, 1.08, 1.12))]
+        let car = cars[Int(p.look(1) * Float(cars.count)) % cars.count]
+        p.dressed(Dressing(car.0, 0, 0.925, turn: 3, scale: car.1, yaw: (p.look(2) - 0.5) * 0.05, paint: p.pick(DressPaint.cars), burnt: burnt)) {
+            let (m, t) = wreckLook(colour, burnt: burnt)
+            core(p, -2.2, 2.2, 0.08, 1.77, 0.2)
+            p.box(-2.2, 2.2, 0.06, 1.79, 0.2, 0.78, m, tint: t)
+            // wheels left: front and back on the +v side, one on the -v side depending on the variant
+            let wheels: [(Float, Float)] = [(1.4, 1.6), (-1.35, 1.6), (variant % 2 == 0 ? 1.4 : -1.35, 0.0)]
+            for (u, v) in wheels {
+                p.box(u - 0.33, u + 0.33, v, v + 0.25, 0, 0.66, .metal, tint: Paint.tar, solid: false)
+            }
+            // engine bay, hood standing up at the windscreen
+            p.box(1.1, 2.0, 0.35, 1.5, 0.78, 1.0, .iron, tint: 0)
+            p.box(0.92, 0.98, 0.06, 1.79, 0.78, 1.55, m, tint: t)
+            // trunk lid up
+            p.box(-2.2, -2.14, 0.06, 1.79, 0.78, 1.45, m, tint: t)
+            // cabin: roof on pillars, seats, no glass
+            p.box(-1.1, 0.95, 0.1, 1.75, 1.4, 1.46, m, tint: t)
+            for (u, w) in [(Float(0.86), Float(0.09)), (-0.15, 0.08), (-1.1, 0.08)] {
+                for v in [Float(0.1), 1.67] { p.box(u, u + w, v, v + 0.08, 0.78, 1.4, m, tint: t, solid: false) }
+            }
+            p.box(-0.85, -0.45, 0.3, 1.5, 0.78, 1.2, .asphalt, tint: Paint.tar, solid: false)
+            p.box(0.05, 0.4, 0.3, 1.5, 0.78, 1.15, .asphalt, tint: Paint.tar, solid: false)
+            core(p, -1.05, 0.9, 0.1, 1.75, 1.46)
+            // bumpers
+            p.box(2.12, 2.3, 0.15, 1.7, 0.22, 0.5, .steel, tint: Paint.grey, solid: false)
+            p.box(-2.3, -2.12, 0.15, 1.7, 0.22, 0.5, .steel, tint: Paint.grey, solid: false)
         }
-        // engine bay, hood standing up at the windscreen
-        p.box(1.1, 2.0, 0.35, 1.5, 0.78, 1.0, .iron, tint: 0)
-        p.box(0.92, 0.98, 0.06, 1.79, 0.78, 1.55, m, tint: t)
-        // trunk lid up
-        p.box(-2.2, -2.14, 0.06, 1.79, 0.78, 1.45, m, tint: t)
-        // cabin: roof on pillars, seats, no glass
-        p.box(-1.1, 0.95, 0.1, 1.75, 1.4, 1.46, m, tint: t)
-        for (u, w) in [(Float(0.86), Float(0.09)), (-0.15, 0.08), (-1.1, 0.08)] {
-            for v in [Float(0.1), 1.67] { p.box(u, u + w, v, v + 0.08, 0.78, 1.4, m, tint: t, solid: false) }
-        }
-        p.box(-0.85, -0.45, 0.3, 1.5, 0.78, 1.2, .asphalt, tint: Paint.tar, solid: false)
-        p.box(0.05, 0.4, 0.3, 1.5, 0.78, 1.15, .asphalt, tint: Paint.tar, solid: false)
-        core(p, -1.05, 0.9, 0.1, 1.75, 1.46)
-        // bumpers
-        p.box(2.12, 2.3, 0.15, 1.7, 0.22, 0.5, .steel, tint: Paint.grey, solid: false)
-        p.box(-2.3, -2.12, 0.15, 1.7, 0.22, 0.5, .steel, tint: Paint.grey, solid: false)
         return true
     }
 
@@ -1124,19 +1150,21 @@ enum KitCover: DecorKit {
     @discardableResult
     static func carFlipped(_ p: Placer, colour: Colour = .rust, burnt: Bool = false, gap: Float = 0.45) -> Bool {
         guard p.reserve(-2.3, 2.3, 0, 1.75, gap: gap) else { return false }
-        let (m, t) = wreckLook(colour, burnt: burnt)
-        gb(p, -2.2, 2.2, 0.04, 1.42, 1.8, m, t)
-        // the up-turned side: window strip with pillars
-        p.box(-1.05, 0.95, 0.14, 0.62, 1.8, 1.81, .white, tint: Paint.darkGlass, solid: false)
-        for u in [Float(-1.05), -0.1, 0.87] { p.box(u, u + 0.08, 0.12, 0.64, 1.8, 1.815, m, tint: t, solid: false) }
-        // underside: pan, wheels, axles, exhaust
-        p.box(-2.15, 2.15, 1.42, 1.5, 0.12, 1.68, .steel, tint: Paint.grey, solid: false)
-        for (u, y) in [(Float(1.4), Float(0.1)), (-1.35, 0.1), (1.4, 1.08), (-1.35, 1.08)] {
-            p.box(u - 0.33, u + 0.33, 1.5, 1.74, y, y + 0.62, .metal, tint: Paint.tar, solid: false)
+        p.dressed(Dressing("veh_sedan_c", 0, 1.7, y: 0.90, turn: 3, scale: float3(0.93, 1.02, 1.03), roll: -1.53, paint: p.pick(DressPaint.cars), burnt: burnt)) {
+            let (m, t) = wreckLook(colour, burnt: burnt)
+            gb(p, -2.2, 2.2, 0.04, 1.42, 1.8, m, t)
+            // the up-turned side: window strip with pillars
+            p.box(-1.05, 0.95, 0.14, 0.62, 1.8, 1.81, .white, tint: Paint.darkGlass, solid: false)
+            for u in [Float(-1.05), -0.1, 0.87] { p.box(u, u + 0.08, 0.12, 0.64, 1.8, 1.815, m, tint: t, solid: false) }
+            // underside: pan, wheels, axles, exhaust
+            p.box(-2.15, 2.15, 1.42, 1.5, 0.12, 1.68, .steel, tint: Paint.grey, solid: false)
+            for (u, y) in [(Float(1.4), Float(0.1)), (-1.35, 0.1), (1.4, 1.08), (-1.35, 1.08)] {
+                p.box(u - 0.33, u + 0.33, 1.5, 1.74, y, y + 0.62, .metal, tint: Paint.tar, solid: false)
+            }
+            p.beam(float3(1.4, 0.4, 1.5), float3(1.4, 1.4, 1.5), radius: 0.04, .iron)
+            p.beam(float3(-1.35, 0.4, 1.5), float3(-1.35, 1.4, 1.5), radius: 0.04, .iron)
+            p.beam(float3(-2.0, 0.9, 1.55), float3(0.6, 0.9, 1.55), radius: 0.045, .iron)
         }
-        p.beam(float3(1.4, 0.4, 1.5), float3(1.4, 1.4, 1.5), radius: 0.04, .iron)
-        p.beam(float3(-1.35, 0.4, 1.5), float3(-1.35, 1.4, 1.5), radius: 0.04, .iron)
-        p.beam(float3(-2.0, 0.9, 1.55), float3(0.6, 0.9, 1.55), radius: 0.045, .iron)
         return true
     }
 
@@ -1145,27 +1173,30 @@ enum KitCover: DecorKit {
     @discardableResult
     static func truckWreck(_ p: Placer, colour: Colour = .white, burnt: Bool = true, gap: Float = 0.45) -> Bool {
         guard p.reserve(-3.4, 3.4, 0, 2.5, gap: gap) else { return false }
-        let (m, t) = wreckLook(colour, burnt: burnt)
-        core(p, -3.3, 3.3, 0.1, 2.4, 0.4)
-        p.box(-3.3, 3.3, 0.15, 2.35, 0.3, 0.75, .steel, tint: Paint.tar)
-        // cargo box with ribs and a half-open rear door
-        p.box(-3.3, 1.0, 0.05, 2.45, 0.75, 3.1, m, tint: t)
-        var u: Float = -2.9
-        while u < 0.9 {
-            p.box(u, u + 0.07, 2.45, 2.48, 0.8, 3.05, .metal, tint: Paint.tar, solid: false)
-            u += 0.85
-        }
-        p.box(-3.33, -3.3, 0.35, 2.15, 0.85, 2.25, .metal, tint: Paint.tar, solid: false)
-        // cab: crushed, no glass
-        p.box(1.15, 3.3, 0.1, 2.4, 0.75, 1.5, m, tint: t)
-        p.box(1.15, 2.4, 0.1, 2.4, 1.5, 2.15, m, tint: t)
-        for (a, v) in [(Float(1.15), Float(0.1)), (2.3, 0.1), (1.15, 2.3), (2.3, 2.3)] {
-            p.box(a, a + 0.1, v, v + 0.1, 1.5, 2.15, m, tint: t, solid: false)
-        }
-        p.box(1.3, 2.3, 0.2, 2.3, 1.5, 1.9, .asphalt, tint: Paint.tar, solid: false)
-        p.box(3.25, 3.4, 0.25, 2.25, 0.3, 0.6, .steel, tint: Paint.grey, solid: false)
-        for (cu, v) in [(Float(2.6), Float(2.3)), (-1.9, 2.3), (-0.8, 2.3)] {
-            p.box(cu - 0.45, cu + 0.45, v, v + 0.2, 0, 0.9, .metal, tint: Paint.tar, solid: false)
+        let q = p.look(1) < 0.5
+        p.dressed(Dressing(q ? "veh_truck_q" : "veh_truck_r", 0, 1.25, turn: 3, scale: q ? float3(0.94, 1.08, 0.885) : float3(1.04, 1.28, 0.97), burnt: true)) {
+            let (m, t) = wreckLook(colour, burnt: burnt)
+            core(p, -3.3, 3.3, 0.1, 2.4, 0.4)
+            p.box(-3.3, 3.3, 0.15, 2.35, 0.3, 0.75, .steel, tint: Paint.tar)
+            // cargo box with ribs and a half-open rear door
+            p.box(-3.3, 1.0, 0.05, 2.45, 0.75, 3.1, m, tint: t)
+            var u: Float = -2.9
+            while u < 0.9 {
+                p.box(u, u + 0.07, 2.45, 2.48, 0.8, 3.05, .metal, tint: Paint.tar, solid: false)
+                u += 0.85
+            }
+            p.box(-3.33, -3.3, 0.35, 2.15, 0.85, 2.25, .metal, tint: Paint.tar, solid: false)
+            // cab: crushed, no glass
+            p.box(1.15, 3.3, 0.1, 2.4, 0.75, 1.5, m, tint: t)
+            p.box(1.15, 2.4, 0.1, 2.4, 1.5, 2.15, m, tint: t)
+            for (a, v) in [(Float(1.15), Float(0.1)), (2.3, 0.1), (1.15, 2.3), (2.3, 2.3)] {
+                p.box(a, a + 0.1, v, v + 0.1, 1.5, 2.15, m, tint: t, solid: false)
+            }
+            p.box(1.3, 2.3, 0.2, 2.3, 1.5, 1.9, .asphalt, tint: Paint.tar, solid: false)
+            p.box(3.25, 3.4, 0.25, 2.25, 0.3, 0.6, .steel, tint: Paint.grey, solid: false)
+            for (cu, v) in [(Float(2.6), Float(2.3)), (-1.9, 2.3), (-0.8, 2.3)] {
+                p.box(cu - 0.45, cu + 0.45, v, v + 0.2, 0, 0.9, .metal, tint: Paint.tar, solid: false)
+            }
         }
         return true
     }

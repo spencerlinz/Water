@@ -395,8 +395,8 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
         n2 = propNoise(p * 17.0 + in.seed * 90.0);
     }
     float low = smoothstep(0.85, 0.12, p.y + (n - 0.5) * 0.45);
-    float dust = saturate(dirty * (0.12 + 1.0 * low + 0.30 * saturate(Ng.y) * n) * (0.55 + 0.9 * n2)) * outdoors * (1.0 - 0.7 * wet);
-    const float3 dustColor = float3(0.27, 0.225, 0.165);
+    float dust = saturate(dirty * (0.10 + 0.85 * low * low + 0.22 * saturate(Ng.y) * n) * (0.75 + 0.5 * n2)) * outdoors * (1.0 - 0.7 * wet);
+    const float3 dustColor = float3(0.245, 0.215, 0.175);
     // Under it, and in the arches, no sky.
     float under = mix(0.18, 1.0, smoothstep(0.02, 0.55, p.y)) ;
     occl *= mix(under, 1.0, saturate(Ng.y * 1.5 + 0.55));
@@ -436,7 +436,7 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
             c = flat;
         }
         // Dust on it, wiped in two arcs where the wipers go.
-        float film = dust * 0.35 + dirty * 0.05 * outdoors * (0.6 + 0.8 * n2);
+        float film = dust * 0.22 + dirty * 0.04 * outdoors * (0.6 + 0.8 * n2);
         c = mix(c, dustColor * (up * 0.55 + frame.sunColor * 0.12), saturate(film));
         // The rubber round it: darker at the edge of the opening is in the body's own picture.
         float haze = fogAmount(in.world, camDist, frame);
@@ -462,15 +462,15 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
         if (rubber) { base.rgb = float3(0.018, 0.018, 0.019) * (0.8 + 0.5 * n2); metal = 0.0; specular = 0.5; }
     }
     if (paintwork > 0.0) {
-        float flake = painted ? in.paint.a : 0.25;
+        float flake = painted ? in.paint.a : 0.0;
         // Metallic paint: its flakes lie flat, so it is bright head on and falls away to a darker shade at a glance; close
         // to, single flakes catch the light.
         float NoV = saturate(dot(Ng, normalize(frame.cameraPos - in.world)));
         base.rgb *= mix(1.0, mix(0.52, 1.22, NoV * NoV), flake * paintwork);
-        if (flake > 0.1 && camDist < 7.0) {
-            float3 cell = floor(p * 900.0);
+        if (flake > 0.1 && camDist < 3.5) {
+            float3 cell = floor(p * 1400.0);
             float s = propHash(cell + floor(in.seed * 100.0));
-            base.rgb *= 1.0 + flake * paintwork * (1.0 - camDist / 7.0) * (s > 0.93 ? 1.6 : s * 0.25 - 0.12);
+            base.rgb *= 1.0 + flake * paintwork * (1.0 - camDist / 3.5) * (s > 0.95 ? 0.9 : s * 0.2 - 0.1);
         }
         rough = mix(rough, mix(0.55, 0.38, flake), paintwork);
         metal = mix(metal, 0.55 * flake, paintwork);

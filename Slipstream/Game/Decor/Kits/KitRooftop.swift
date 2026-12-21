@@ -643,8 +643,10 @@ enum KitRooftop: DecorKit {
     static func raisedBed(_ p: Placer, width: Float = 2.4, depth: Float = 1.2) -> Bool {
         let w = max(1.2, min(width, 5)), d = max(0.8, min(depth, 2))
         guard p.reserve(-w / 2, w / 2, 0, d, gap: 0.5) else { return false }
-        p.box(-w / 2, w / 2, 0, d, 0, 0.45, .floor, tint: CityTint.siding(6))
-        p.box(-w / 2 + 0.06, w / 2 - 0.06, 0.06, d - 0.06, 0.45, 0.5, .dirt, solid: false)
+        p.dressed(Dressing("dr_bed", scale: float3(w / 2.4, 1.2, d))) {
+            p.box(-w / 2, w / 2, 0, d, 0, 0.45, .floor, tint: CityTint.siding(6))
+            p.box(-w / 2 + 0.06, w / 2 - 0.06, 0.06, d - 0.06, 0.45, 0.5, .dirt, solid: false)
+        }
         let rows = max(2, Int(d / 0.4))
         for r in 0..<rows {
             let v = 0.06 + (d - 0.12) * (Float(r) + 0.5) / Float(rows)

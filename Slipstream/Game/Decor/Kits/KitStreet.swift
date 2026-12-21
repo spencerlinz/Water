@@ -187,13 +187,15 @@ extension KitStreet {
         guard p.reserve(-half - r, half + r, 0, r * 2) else { return false }
         for i in 0..<n {
             let u = -half + Float(i) * spacing
-            if heavy {
-                p.stCyl(u, r, r, 0, h, .concrete)
-                p.stCyl(u, r, r + 0.008, 0.55, 0.68, .yellow, solid: false)
-            } else {
-                p.stCyl(u, r, r, 0, h, .charcoal)
-                p.stCyl(u, r, r + 0.008, h - 0.22, h - 0.14, .white, solid: false)
-                p.stBox(u - r, u + r, r - r, r + r, h, h + 0.05, .graphite, solid: false, shape: .dome)
+            p.dressed(Dressing(heavy ? "dr_bollard_heavy" : "dr_bollard", u, r, paint: DressPaint.black)) {
+                if heavy {
+                    p.stCyl(u, r, r, 0, h, .concrete)
+                    p.stCyl(u, r, r + 0.008, 0.55, 0.68, .yellow, solid: false)
+                } else {
+                    p.stCyl(u, r, r, 0, h, .charcoal)
+                    p.stCyl(u, r, r + 0.008, h - 0.22, h - 0.14, .white, solid: false)
+                    p.stBox(u - r, u + r, r - r, r + r, h, h + 0.05, .graphite, solid: false, shape: .dome)
+                }
             }
         }
         return true
@@ -207,8 +209,10 @@ extension KitStreet {
                            plants: PlanterPlants = .shrubs, tint: UInt8 = 7) -> Bool {
         let h = l * 0.5
         guard p.reserve(-h, h, 0, d) else { return false }
-        p.stBox(-h, h, 0, d, 0, ht, Paint(.concrete, tint))
-        p.stBox(-h + 0.1, h - 0.1, 0.1, d - 0.1, ht, ht + 0.03, .soil, solid: false)
+        p.dressed(Dressing("dr_planter", scale: float3(l / 2.4, ht / 0.7, d / 0.9))) {
+            p.stBox(-h, h, 0, d, 0, ht, Paint(.concrete, tint))
+            p.stBox(-h + 0.1, h - 0.1, 0.1, d - 0.1, ht, ht + 0.03, .soil, solid: false)
+        }
         let n = max(1, Int(l / 0.85))
         let step = (l - 0.2) / Float(n)
         let cols: [UInt8] = [36, 33, 42, 43]
@@ -482,12 +486,14 @@ extension KitStreet {
         for i in 0..<n {
             let u = -total * 0.5 + w * (Float(i) + 0.5)
             let col = paints[(i + p.stSeed) % paints.count]
-            p.stBox(u - 0.11, u + 0.11, 0.1, 0.36, 0, 0.2, .charcoal)
-            p.stBox(u - 0.26, u + 0.26, 0, 0.44, 0.2, 1.0, col)
-            p.stBox(u - 0.27, u + 0.27, -0.01, 0.45, 1.0, 1.04, .charcoal)
-            p.stBox(u - 0.19, u + 0.19, 0.44, 0.455, 0.52, 0.9, .charcoal, solid: false)
-            p.stBox(u - 0.15, u + 0.15, 0.455, 0.46, 0.6, 0.84, .white, solid: false)
-            p.stBox(u - 0.09, u + 0.09, 0.44, 0.465, 0.34, 0.42, .silver, solid: false)
+            p.dressed(Dressing("dr_newsbox", u, paint: DressPaint.news[(i + p.stSeed) % DressPaint.news.count])) {
+                p.stBox(u - 0.11, u + 0.11, 0.1, 0.36, 0, 0.2, .charcoal)
+                p.stBox(u - 0.26, u + 0.26, 0, 0.44, 0.2, 1.0, col)
+                p.stBox(u - 0.27, u + 0.27, -0.01, 0.45, 1.0, 1.04, .charcoal)
+                p.stBox(u - 0.19, u + 0.19, 0.44, 0.455, 0.52, 0.9, .charcoal, solid: false)
+                p.stBox(u - 0.15, u + 0.15, 0.455, 0.46, 0.6, 0.84, .white, solid: false)
+                p.stBox(u - 0.09, u + 0.09, 0.44, 0.465, 0.34, 0.42, .silver, solid: false)
+            }
         }
         return true
     }
@@ -602,14 +608,16 @@ extension KitStreet {
     @discardableResult
     static func trashBin(_ p: Placer, kind: BinKind = .litter) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.6) else { return false }
-        let c: Float = 0.3, r: Float = 0.25
-        let body: Paint = kind == .recycling ? .blue : .green
-        p.stCyl(0, c, r - 0.03, 0, 0.06, .charcoal)
-        p.stCyl(0, c, r, 0.06, 0.86, body)
-        p.stCyl(0, c, r + 0.012, 0.5, 0.58, .white, solid: false)
-        p.stCyl(0, c, r + 0.02, 0.86, 0.92, .silver, solid: false)
-        p.stBox(-r, r, c - r, c + r, 0.92, 1.02, .silver, solid: false, shape: .dome)
-        p.stBox(-0.1, 0.1, c + r, c + r + 0.012, 0.66, 0.8, .charcoal, solid: false)
+        p.dressed(Dressing("dr_bin_round", paint: kind == .recycling ? DressPaint.blue : DressPaint.darkGreen)) {
+            let c: Float = 0.3, r: Float = 0.25
+            let body: Paint = kind == .recycling ? .blue : .green
+            p.stCyl(0, c, r - 0.03, 0, 0.06, .charcoal)
+            p.stCyl(0, c, r, 0.06, 0.86, body)
+            p.stCyl(0, c, r + 0.012, 0.5, 0.58, .white, solid: false)
+            p.stCyl(0, c, r + 0.02, 0.86, 0.92, .silver, solid: false)
+            p.stBox(-r, r, c - r, c + r, 0.92, 1.02, .silver, solid: false, shape: .dome)
+            p.stBox(-0.1, 0.1, c + r, c + r + 0.012, 0.66, 0.8, .charcoal, solid: false)
+        }
         return true
     }
 
@@ -617,10 +625,12 @@ extension KitStreet {
     @discardableResult
     static func parkingMeter(_ p: Placer) -> Bool {
         guard p.reserve(-0.2, 0.2, 0, 0.3) else { return false }
-        p.stBox(-0.025, 0.025, 0.07, 0.12, 0, 1.1, .silver)
-        p.stBox(-0.09, 0.09, 0.0, 0.19, 1.05, 1.32, .graphite, solid: false)
-        p.stBox(-0.065, 0.065, 0.19, 0.2, 1.12, 1.26, .white, solid: false)
-        p.stBox(-0.09, 0.09, -0.01, 0.2, 1.32, 1.35, .charcoal, solid: false)
+        p.dressed(Dressing("dr_meter", paint: DressPaint.graphite)) {
+            p.stBox(-0.025, 0.025, 0.07, 0.12, 0, 1.1, .silver)
+            p.stBox(-0.09, 0.09, 0.0, 0.19, 1.05, 1.32, .graphite, solid: false)
+            p.stBox(-0.065, 0.065, 0.19, 0.2, 1.12, 1.26, .white, solid: false)
+            p.stBox(-0.09, 0.09, -0.01, 0.2, 1.32, 1.35, .charcoal, solid: false)
+        }
         return true
     }
 
@@ -642,20 +652,22 @@ extension KitStreet {
     static func utilityCabinet(_ p: Placer, width w: Float = 1.2, height ht: Float = 1.4, tint: UInt8 = 51) -> Bool {
         let h = w * 0.5
         guard p.reserve(-h, h, 0, 0.7) else { return false }
-        let body = Paint(.concrete, tint)
-        p.stBox(-h - 0.03, h + 0.03, 0, 0.7, 0, 0.1, .darkConcrete)
-        p.stBox(-h, h, 0.02, 0.66, 0.1, ht, body)
-        p.stBox(-h - 0.02, h + 0.02, 0, 0.68, ht, ht + 0.05, .graphite, solid: false)
-        p.stBox(-0.012, 0.012, 0.66, 0.67, 0.14, ht - 0.05, .charcoal, solid: false)
-        for s: Float in [-1, 1] {
-            let u = s * h * 0.5
-            for i in 0..<3 {
-                let y = 0.25 + Float(i) * 0.08
-                p.stBox(u - 0.2, u + 0.2, 0.66, 0.67, y, y + 0.03, .charcoal, solid: false)
+        p.dressed(Dressing("dr_cabinet", scale: float3(w / 1.2, ht / 1.4, 1), paint: p.pick(DressPaint.cabinets))) {
+            let body = Paint(.concrete, tint)
+            p.stBox(-h - 0.03, h + 0.03, 0, 0.7, 0, 0.1, .darkConcrete)
+            p.stBox(-h, h, 0.02, 0.66, 0.1, ht, body)
+            p.stBox(-h - 0.02, h + 0.02, 0, 0.68, ht, ht + 0.05, .graphite, solid: false)
+            p.stBox(-0.012, 0.012, 0.66, 0.67, 0.14, ht - 0.05, .charcoal, solid: false)
+            for s: Float in [-1, 1] {
+                let u = s * h * 0.5
+                for i in 0..<3 {
+                    let y = 0.25 + Float(i) * 0.08
+                    p.stBox(u - 0.2, u + 0.2, 0.66, 0.67, y, y + 0.03, .charcoal, solid: false)
+                }
+                p.stBox(s * 0.06 - 0.025, s * 0.06 + 0.025, 0.66, 0.68, 0.75, 0.9, .silver, solid: false)
             }
-            p.stBox(s * 0.06 - 0.025, s * 0.06 + 0.025, 0.66, 0.68, 0.75, 0.9, .silver, solid: false)
+            p.stBox(h - 0.3, h - 0.1, 0.66, 0.665, ht - 0.35, ht - 0.15, .yellow, solid: false)
         }
-        p.stBox(h - 0.3, h - 0.1, 0.66, 0.665, ht - 0.35, ht - 0.15, .yellow, solid: false)
         return true
     }
 
@@ -663,12 +675,14 @@ extension KitStreet {
     @discardableResult
     static func postBox(_ p: Placer) -> Bool {
         guard p.reserve(-0.35, 0.35, 0, 0.7) else { return false }
-        p.stBox(-0.27, 0.27, 0.07, 0.63, 0, 0.12, .charcoal)
-        p.stBox(-0.31, 0.31, 0.03, 0.67, 0.12, 0.98, .blue)
-        p.stBox(-0.31, 0.31, 0.03, 0.67, 0.98, 1.25, .blue, shape: .dome)
-        p.stBox(-0.2, 0.2, 0.67, 0.7, 0.68, 0.94, .silver, solid: false)
-        p.stBox(-0.14, 0.14, 0.7, 0.705, 0.86, 0.9, .charcoal, solid: false)
-        p.stBox(-0.2, 0.2, 0.67, 0.675, 0.3, 0.5, .white, solid: false)
+        p.dressed(Dressing("dr_postbox", paint: DressPaint.postal)) {
+            p.stBox(-0.27, 0.27, 0.07, 0.63, 0, 0.12, .charcoal)
+            p.stBox(-0.31, 0.31, 0.03, 0.67, 0.12, 0.98, .blue)
+            p.stBox(-0.31, 0.31, 0.03, 0.67, 0.98, 1.25, .blue, shape: .dome)
+            p.stBox(-0.2, 0.2, 0.67, 0.7, 0.68, 0.94, .silver, solid: false)
+            p.stBox(-0.14, 0.14, 0.7, 0.705, 0.86, 0.9, .charcoal, solid: false)
+            p.stBox(-0.2, 0.2, 0.67, 0.675, 0.3, 0.5, .white, solid: false)
+        }
         return true
     }
 
@@ -773,18 +787,20 @@ extension KitStreet {
     @discardableResult
     static func foodCart(_ p: Placer, tint: UInt8 = 36) -> Bool {
         guard p.reserve(-1.1, 1.1, 0, 2.0) else { return false }
-        let cart = Paint(.linen, tint)
-        p.stBox(-0.85, 0.85, 0.15, 0.95, 0.3, 1.05, cart)
-        p.stBox(-0.9, 0.9, 0.1, 1.0, 1.05, 1.1, .silver)
-        p.stBox(-0.7, 0.7, 0.18, 0.92, 0.2, 0.3, .charcoal)
-        for s: Float in [-1, 1] {
-            p.stBox(s * 0.9 - 0.025, s * 0.9 + 0.025, 0.23, 0.87, 0, 0.62, .charcoal, solid: false)
+        p.dressed(Dressing("dr_food_cart", scale: float3(1.05, 1.08, 1), paint: p.pick(DressPaint.carts))) {
+            let cart = Paint(.linen, tint)
+            p.stBox(-0.85, 0.85, 0.15, 0.95, 0.3, 1.05, cart)
+            p.stBox(-0.9, 0.9, 0.1, 1.0, 1.05, 1.1, .silver)
+            p.stBox(-0.7, 0.7, 0.18, 0.92, 0.2, 0.3, .charcoal)
+            for s: Float in [-1, 1] {
+                p.stBox(s * 0.9 - 0.025, s * 0.9 + 0.025, 0.23, 0.87, 0, 0.62, .charcoal, solid: false)
+            }
+            p.stBox(-0.5, 0.5, 0.12, 0.17, 1.15, 1.75, .charcoal, solid: false)
+            p.stBox(-0.4, 0.4, 0.17, 0.175, 1.3, 1.6, .white, solid: false)
+            p.stCyl(0.45, 0.55, 0.025, 1.1, 2.4, .silver, solid: false)
+            p.stBox(-0.7, 1.6, -0.55, 1.65, 2.2, 2.65, .red, solid: false, shape: .pyramid)
+            p.stRod(-0.85, 0.85, 0.55, -1.4, 0.8, 0.55, 0.02, .charcoal)
         }
-        p.stBox(-0.5, 0.5, 0.12, 0.17, 1.15, 1.75, .charcoal, solid: false)
-        p.stBox(-0.4, 0.4, 0.17, 0.175, 1.3, 1.6, .white, solid: false)
-        p.stCyl(0.45, 0.55, 0.025, 1.1, 2.4, .silver, solid: false)
-        p.stBox(-0.7, 1.6, -0.55, 1.65, 2.2, 2.65, .red, solid: false, shape: .pyramid)
-        p.stRod(-0.85, 0.85, 0.55, -1.4, 0.8, 0.55, 0.02, .charcoal)
         return true
     }
 

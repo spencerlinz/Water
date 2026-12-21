@@ -34,6 +34,7 @@ MATS = {
     "shingle": ("shingle_d", "shingle_n", "shingle_arm", False, False),
     "soil": ("soil_d", "soil_n", "soil_arm", False, False),
     "canvas": ("canvas_paint_d", "canvas_n", "canvas_arm", True, False),
+    "glass": ("plastic_paint_d", None, "gloss_arm", False, False),
     "marks": ("marks_d", None, "plastic_arm", False, True),
 }
 GRAIN = {"wood"}
@@ -675,7 +676,7 @@ def meter(m):
     k = [((x) * 0.9, 1.21 + (y - 1.21) * 0.9) for x, y in out]
     m.prism(k, 0.0, 0.19, 2, "paint", WHITE * 0.95, crease=35, wear=0.25, shade=False)
     g = [(0.062 * math.cos(math.pi * i / n), 1.25 + 0.066 * math.sin(math.pi * i / n)) for i in range(n + 1)] + [(-0.062, 1.215), (0.062, 1.215)]
-    m.prism(g, 0.18, 0.193, 2, "black", BLACK, crease=30, shade=False)
+    m.prism(g, 0.18, 0.193, 2, "glass", BLACK, crease=30, shade=False)
     m.box(-0.035, 0.035, 1.225, 1.265, 0.1925, 0.1945, "coat", lin("aebc9c"), b=0, shade=False)
     m.box(-0.045, 0.045, 1.115, 1.195, 0.188, 0.196, "steel", STEEL * 0.8, b=0.003, shade=False)
     m.box(-0.018, 0.018, 1.165, 1.17, 0.1955, 0.197, "black", BLACK, b=0, shade=False)
@@ -788,7 +789,7 @@ def shed(m, w=1.2, d=2.0):
     # A window in the right-hand wall.
     with m.at(w - 0.02, 1.52, d / 2, ry=90):
         m.box(-0.42, 0.42, -0.34, 0.34, 0.02, 0.05, "coat", trim, b=0.004)
-        m.box(-0.35, 0.35, -0.27, 0.27, 0.045, 0.053, "black", lin("2b3438"), b=0, shade=False)
+        m.box(-0.35, 0.35, -0.27, 0.27, 0.045, 0.053, "glass", lin("232b2e"), b=0, shade=False)
         m.box(-0.012, 0.012, -0.27, 0.27, 0.05, 0.062, "coat", trim, b=0.002)
         m.box(-0.35, 0.35, -0.012, 0.012, 0.05, 0.062, "coat", trim, b=0.002)
 
@@ -1028,6 +1029,146 @@ def planter(m, half=1.2, d=0.9, h=0.7):
                 m.cyl(0.016, 0, 0.003, "black", BLACK * 0.6, seg=10, b=0, shade=False)
 
 
+def wheel(m, x, y, z, R, w, out):
+    """A road wheel on the side `out` (+1 or -1) of something: a tyre, a steel rim with holes, nuts."""
+    with m.at(x, y, z, rz=-90 * out):
+        k = R / 0.5
+        m.lathe([(0.30 * k, -w), (0.46 * k, -w), (0.5 * k, -w + 0.04), (0.5 * k, -0.04), (0.46 * k, 0), (0.33 * k, 0.005), (0.30 * k, -0.01)], 32, "rubber", WHITE * 0.85, crease=50)
+        m.lathe([(0.30 * k, -0.01), (0.29 * k, 0.006), (0.27 * k, -0.02), (0.22 * k, -0.05), (0.12 * k, -0.035), (0.11 * k, 0.01), (0.09 * k, 0.03), (0, 0.032)], 28,
+                "coat", lin("c9c9c4"), crease=30, shade=False)
+        if m.lod == 0:
+            for i in range(8):
+                with m.at(ry=45 * i):
+                    m.cyl(0.011, -0.045, -0.02, "steel", STEEL * 0.8, (0, 0, 0.16 * k), 6, b=0, shade=False)
+
+
+def food_truck(m, s=1):
+    """A food truck, 6.4 m by 2.1 by 3, rear at z 0: a step van with its hatch open on side `s`, a steel counter, a
+    striped awning on two poles, a menu, fans and a flue on its roof."""
+    L, w = 6.4, 1.05
+
+    def body(z0, z1, y1, r=0.09):
+        q = 5 if m.lod == 0 else 2
+        a = [(-w, 0.55), (w, 0.55)] + [(w - r + r * math.cos(t), y1 - r + r * math.sin(t)) for t in np.linspace(0, math.pi / 2, q)] + \
+            [(-w + r + r * math.cos(t), y1 - r + r * math.sin(t)) for t in np.linspace(math.pi / 2, math.pi, q)]
+        m.prism(a, z0, z1, 2, "paint", crease=40)
+
+    body(0.06, 4.72, 3.0)
+    # The cab: a snub nose and a raked screen.
+    cab = [(0.55, 4.7), (0.55, 6.26), (0.95, 6.33), (1.32, 6.28), (1.42, 6.18), (2.42, 5.78), (2.62, 5.6), (2.68, 4.7)]
+    m.prism(cab, -w + 0.02, w - 0.02, 0, "paint", crease=24)
+    m.box(-0.8, 0.8, 0.28, 0.56, 0.3, L - 0.35, "black", BLACK * 0.7, b=0)
+
+    def onscreen(x, t, d):                                           # a point on the raked screen, t from its foot to its top
+        y, z = 1.42 + t * 1.0, 6.18 - t * 0.40
+        return (x, y + d * 0.37, z + d * 0.93)
+    m.quad([onscreen(-0.92, 0.06, 0.006), onscreen(0.92, 0.06, 0.006), onscreen(0.86, 0.94, 0.006), onscreen(-0.86, 0.94, 0.006)], "glass", BLACK * 0.6)
+    for x in (-0.55, 0.25):
+        m.rod(onscreen(x, 0.06, 0.02), onscreen(x + 0.45, 0.42, 0.02), 0.008, "black", BLACK * 0.5, 6)
+    # Grille, lamps, bumper, indicators, plate.
+    m.box(-0.52, 0.52, 0.80, 1.16, 6.29, 6.335, "black", BLACK * 0.6, b=0.004)
+    for i in range(6 if m.lod < 2 else 0):
+        m.box(-0.5, 0.5, 0.83 + i * 0.055, 0.85 + i * 0.055, 6.33, 6.345, "steel", STEEL, b=0.002, shade=False)
+    for x in (-0.76, 0.76):
+        with m.at(x, 1.0, 6.305, rx=88):
+            m.cyl(0.118, 0, 0.03, "steel", STEEL, seg=24, shade=False)
+            m.cyl(0.098, 0.03, 0.038, "glass", lin("d9dee0"), seg=24, shade=False)
+        m.box(x - 0.1, x + 0.1, 0.77, 0.83, 6.30, 6.335, "glass", lin("d8741c"), b=0.004, shade=False)
+    m.box(-w - 0.02, w + 0.02, 0.45, 0.68, 6.24, 6.40, "steel", STEEL * 0.75, b=0.02)
+    m.box(-w - 0.02, w + 0.02, 0.45, 0.62, 0.0, 0.12, "steel", STEEL * 0.6, b=0.012)
+    m.box(-0.2, 0.2, 0.7, 0.82, 0.05, 0.058, "coat", lin("e6e6e0"), b=0.001, shade=False)
+    for x in (-0.9, 0.9):
+        m.box(x - 0.07, x + 0.07, 0.95, 1.28, 0.045, 0.062, "glass", lin("8c1410"), b=0.004, shade=False)
+    # Back: a door in two leaves, handles, a ladder, gas bottles on a shelf.
+    m.box(-0.62, 0.62, 0.72, 2.6, 0.04, 0.058, "paint", WHITE * 0.96, b=0.008)
+    m.box(-0.006, 0.006, 0.72, 2.6, 0.036, 0.045, "black", BLACK, b=0, shade=False)
+    for x in (-0.5, 0.5):
+        m.box(x - 0.09 * np.sign(x) - 0.12, x - 0.09 * np.sign(x) + 0.12, 1.75, 2.35, 0.034, 0.042, "glass", BLACK * 0.6, b=0, shade=False)
+    m.rod((0.05, 1.3, 0.02), (0.05, 1.6, 0.02), 0.012, "steel", STEEL, 8)
+    # Cab doors, their windows, mirrors, steps.
+    for q in (-1, 1):
+        x = q * (w - 0.02)
+        for a, b, c, d in ((4.86, 0.72, 4.866, 2.5), (5.72, 0.72, 5.726, 1.4)):
+            m.box(x, x + q * 0.002, b, d, a, c + 0.004, "black", BLACK, b=0, shade=False)
+        p = [(x + q * 0.004, 1.45, 4.94), (x + q * 0.004, 1.45, 5.95), (x + q * 0.004, 2.36, 5.64), (x + q * 0.004, 2.42, 4.94)]
+        m.quad(p if q < 0 else [p[1], p[0], p[3], p[2]], "glass", BLACK * 0.6)
+        m.box(x, x + q * 0.02, 1.28, 1.31, 4.95, 5.1, "steel", STEEL, b=0.003, shade=False)
+        m.bent([(x, 2.2, 5.85), (x + q * 0.16, 2.2, 5.95), (x + q * 0.16, 1.75, 5.95), (x, 1.7, 5.92)], 0.011, "steel", BLACK * 2, 6)
+        m.box(x + q * 0.07, x + q * 0.23, 1.78, 2.16, 5.945, 5.985, "black", BLACK, b=0.01)
+        for z in (1.35, L - 1.15):
+            with m.at(q * (w + 0.003), 0.5, z, rz=-90 * q):
+                m.cyl(0.62, -0.02, 0.0, "black", BLACK * 0.35, seg=28, b=0, shade=False)
+            wheel(m, q * (w + 0.075), 0.5, z, 0.5, 0.28, q)
+        m.box(q * (w - 0.01), q * (w + 0.012), 0.72, 0.8, 1.98, 4.6, "steel", STEEL * 0.8, b=0.003, shade=False)
+    # The serving side.
+    x = s * w
+    d = lambda a: x + s * a
+    m.box(d(0.002), d(0.012), 1.25, 2.42, 1.05, 3.75, "black", BLACK * 0.5, b=0, shade=False)
+    for a, b, c, e in ((1.2, 1.28, 1.0, 3.8), (2.38, 2.46, 1.0, 3.8)):
+        m.box(d(-0.02), d(0.035), a, b, c, e, "steel", STEEL, b=0.004, shade=False)
+    for z in (1.0, 3.74):
+        m.box(d(-0.02), d(0.035), 1.2, 2.46, z, z + 0.06, "steel", STEEL, b=0.004, shade=False)
+    # (Seen in the hatch: steel shelves, a hood, bottles, trays in a warm light.)
+    m.box(d(0.012), d(0.016), 1.28, 2.38, 1.06, 3.74, "coat", lin("6e5a40"), b=0, shade=False)
+    if m.lod < 2:
+        for y in (1.62, 1.98):
+            m.box(d(0.016), d(0.034), y, y + 0.02, 1.08, 3.72, "steel", STEEL * 0.7, b=0.002, shade=False)
+        g = m.rng
+        for y in (1.64, 2.0):
+            z = 1.14
+            while z < 3.6:
+                h, k = 0.10 + 0.14 * g.random(), 0.05 + 0.10 * g.random()
+                c = [lin(c) for c in ("b3261a", "e2b21f", "e9e6da", "3f6b3a", "8a8f92", "6b4a2e")][int(g.random() * 6)]
+                m.box(d(0.016), d(0.030), y, y + h, z, z + k, "black", c * 0.75, b=0.004, shade=False)
+                z += k + 0.02 + 0.05 * g.random()
+    m.box(d(0.0), d(0.42), 1.19, 1.225, 1.0, 3.8, "steel", STEEL, b=0.006)
+    for z in (1.2, 2.4, 3.6):
+        m.rod((d(0.0), 0.95, z), (d(0.36), 1.19, z), 0.012, "steel", STEEL * 0.8, 8)
+    for z, c in ((1.3, "b3261a"), (1.38, "e2b21f"), (3.4, "e9e6da")):
+        m.lathe([(0.028, 1.225), (0.03, 1.235), (0.03, 1.36), (0.02, 1.385), (0.007, 1.42), (0, 1.425)], 10, "black", lin(c), (d(0.3), 0, z), 40)
+    m.box(d(0.15), d(0.30), 1.225, 1.33, 3.05, 3.18, "steel", STEEL * 0.8, b=0.004)
+    # The awning: striped cloth on a frame, sagging a little, a scalloped edge; two poles.
+    n = 10
+    z0, z1 = 0.7, 4.1
+    for i in range(n):
+        a, b = z0 + (z1 - z0) * i / n, z0 + (z1 - z0) * (i + 1) / n
+        mat, c = ("canvas_plain", lin("f2efe4")) if i % 2 else ("canvas_plain", lin("c4392b"))
+        rows = [(0.0, 2.66), (0.35, 2.585), (0.7, 2.545), (1.0, 2.53), (1.005, 2.40)]
+        for (u0, y0), (u1, y1) in zip(rows[:-1], rows[1:]):
+            p = [(d(u1), y1, a), (d(u1), y1, b), (d(u0), y0, b), (d(u0), y0, a)]
+            uv = [(q[2], q[0] + q[1]) for q in p]
+            m.quad(p, mat, c * (1 if s < 0 else 0.62), uv)
+            m.quad([p[1], p[0], p[3], p[2]], mat, c * (0.62 if s < 0 else 1), [uv[1], uv[0], uv[3], uv[2]])
+    m.shade((min(d(0), d(1.0)), 2.54, z0), (max(d(0), d(1.0)), 2.6, z1))
+    for z in (z0 + 0.03, z1 - 0.03):
+        m.rod((d(0.975), 0, z), (d(0.975), 2.53, z), 0.018, "steel", STEEL, 10, shade=True)
+        m.rod((d(0), 2.63, z), (d(0.975), 2.515, z), 0.012, "steel", STEEL, 8)
+        m.cyl(0.07, 0, 0.012, "steel", STEEL * 0.6, (d(0.975), 0, z), 12)
+    m.rod((d(0.985), 2.52, z0), (d(0.985), 2.52, z1), 0.014, "steel", STEEL, 8)
+    # A band to paint the name on, bulbs along it, the menu.
+    m.box(d(0.0), d(0.02), 2.70, 2.92, 0.7, 4.1, "coat", lin("f0e9d6"), b=0.004, shade=False)
+    m.box(d(0.02), d(0.022), 2.73, 2.735, 0.76, 4.04, "coat", lin("c4392b"), b=0, shade=False)
+    m.box(d(0.02), d(0.022), 2.885, 2.89, 0.76, 4.04, "coat", lin("c4392b"), b=0, shade=False)
+    m.box(d(0.0), d(0.02), 1.2, 2.2, 4.08, 4.6, "black", lin("1d2320"), b=0.006)
+    for z in (4.07, 4.59):
+        m.box(d(0.0), d(0.028), 1.18, 2.22, z, z + 0.025, "wood", FRESH, b=0.003)
+    if m.lod < 2:
+        g = m.rng
+        for i in range(9):
+            y = 2.08 - i * 0.095
+            e = 4.14 + 0.12 + 0.12 * g.random()
+            m.box(d(0.02), d(0.0212), y, y + 0.016, 4.14, e, "coat", lin("e9e6da") * (0.6 if i else 1), b=0, shade=False)
+            m.box(d(0.02), d(0.0212), y, y + 0.016, 4.48, 4.54, "coat", lin("e9c46a") * 0.8, b=0, shade=False)
+    # The roof: a fan in a housing, an air conditioner, the flue with its cap.
+    m.box(-0.42, 0.42, 3.0, 3.22, 1.35, 2.15, "steel", STEEL * 0.9, b=0.02)
+    m.cyl(0.30, 3.22, 3.31, "steel", STEEL * 0.8, (0, 0, 1.75), 24)
+    m.box(-0.5, 0.5, 3.0, 3.17, 0.32, 0.9, "coat", lin("dddcd4"), b=0.02)
+    m.cyl(0.085, 3.0, 3.52, "steel", STEEL * 0.6, (0.0, 0, 3.14), 16)
+    m.lathe([(0.0, 3.55), (0.15, 3.55), (0.155, 3.57), (0.02, 3.68), (0, 3.68)], 18, "steel", STEEL * 0.55, (0, 0, 3.14), 40)
+    for z in (0.45, 4.55):
+        m.rod((-w + 0.05, 3.02, z), (w - 0.05, 3.02, z), 0.012, "steel", STEEL, 6)
+
+
 def food_cart(m):
     """A street vendor's cart: steel counter, painted body, spoked wheels, a grill and trays, a canvas umbrella."""
     m.box(-0.78, 0.78, 0.34, 0.93, 0.18, 0.92, "paint", WHITE, b=0.012)
@@ -1140,7 +1281,7 @@ PROPS = {
     "dr_crate_a": crate_a, "dr_crate_b": crate_b, "dr_crate_c": crate_c, "dr_container_open": container_open, "dr_bin_round": bin_round,
     "dr_postbox": postbox, "dr_newsbox": newsbox, "dr_cabinet": cabinet, "dr_meter": meter, "dr_bollard": bollard, "dr_bollard_heavy": bollard_heavy,
     "dr_mailbox_post": mailbox_post, "dr_mailbox_brick": mailbox_brick, "dr_shed": shed, "dr_metal_shed": metal_shed, "dr_wheelie": wheelie,
-    "dr_fence": fence, "dr_tyre": tyre, "dr_wheelbarrow": wheelbarrow, "dr_firewood": firewood, "dr_bed": bed, "dr_planter": planter, "dr_food_cart": food_cart,
+    "dr_fence": fence, "dr_tyre": tyre, "dr_wheelbarrow": wheelbarrow, "dr_firewood": firewood, "dr_bed": bed, "dr_planter": planter, "dr_food_cart": food_cart, "dr_food_truck_r": lambda m: food_truck(m, 1), "dr_food_truck_l": lambda m: food_truck(m, -1),
     "dr_table_top": table_top, "dr_park_bins": park_bins,
 }
 

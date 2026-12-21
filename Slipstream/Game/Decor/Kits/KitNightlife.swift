@@ -349,10 +349,12 @@ extension KitNightlife {
     @discardableResult
     static func barrelTable(_ p: Placer, finish: Finish = .oak) -> Bool {
         guard p.reserve(-0.42, 0.42, 0, 0.84) else { return false }
-        p.cyl(0, 0.42, 0.62, 0, 1.0, finish.body.0, tint: finish.body.1)
-        p.cyl(0, 0.42, 0.67, 0.18, 0.23, .metal, tint: black, solid: false)
-        p.cyl(0, 0.42, 0.67, 0.72, 0.77, .metal, tint: black, solid: false)
-        p.cyl(0, 0.42, 0.80, 1.0, 1.05, finish.top.0, tint: finish.top.1)
+        p.dressed([Dressing("wine_barrel_01", 0, 0.42, scale: float3(0.9, 1.145, 0.9)), Dressing("dr_table_top", 0, 0.42, y: 1.0)]) {
+            p.cyl(0, 0.42, 0.62, 0, 1.0, finish.body.0, tint: finish.body.1)
+            p.cyl(0, 0.42, 0.67, 0.18, 0.23, .metal, tint: black, solid: false)
+            p.cyl(0, 0.42, 0.67, 0.72, 0.77, .metal, tint: black, solid: false)
+            p.cyl(0, 0.42, 0.80, 1.0, 1.05, finish.top.0, tint: finish.top.1)
+        }
         return true
     }
 

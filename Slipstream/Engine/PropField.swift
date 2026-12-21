@@ -618,7 +618,7 @@ enum PropGLTF {
             mat.normalStrength = n == nil ? 0 : 1
             mat.albedoFile = a
             mat.armFile = r
-            let paint = a?.lastPathComponent.contains("_paint") ?? false
+            let paint = (a?.lastPathComponent.contains("_paint") ?? false) && (m["extras"] as? [String: Any])?["paint"] as? Bool != false
             let cut: Float = (m["alphaMode"] as? String) == "MASK" ? Float((m["alphaCutoff"] as? NSNumber)?.floatValue ?? 0.5) : 0
             materials.append((mat, paint, cut))
         }

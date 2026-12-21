@@ -1060,7 +1060,7 @@ def build_palm(name, H, seed, leaf_mat, bark_mat, collision):
     rng = np.random.default_rng(seed)
     t0 = time.time()
     ys = np.array([0, 0.25, 0.6, 1.0, 1.6, 2.5, 4, 6, 8, 10, H - 3.0, H - 2.5])
-    rad = np.array([0.74, 0.68, 0.60, 0.52, 0.46, 0.43, 0.41, 0.38, 0.345, 0.31, 0.29, 0.33])
+    rad = np.array([0.74, 0.69, 0.62, 0.56, 0.51, 0.47, 0.43, 0.39, 0.345, 0.31, 0.29, 0.33])
     cx = np.interp(ys, [0, 0.6, 2, 9, 13], [0.0, -0.02, 0.08, 0.10, 0.06])
     cz = np.interp(ys, [0, 0.6, 2, 9, 13], [0.02, -0.06, -0.10, -0.03, 0.02])
     spine = np.c_[cx, ys, cz]
@@ -1132,7 +1132,7 @@ def many_trunks(n_lo, n_hi, spread, lean, height):
 BASE = dict(crown="dome", shell=4.0, lump=0.12, rim_drop=0.0, min_y=0.5, D=0.42, di=3.2, dk=0.75, iters=140,
             inertia=0.35, wiggle=0.12, tropism=(0, 0, 0), pipe=2.45, twig_r=0.012, leaf_r=0.03, inner_leaves=0.35,
             cards_per_tip=1, card=0.9, card_aspect=1.0, card_lift=0.2, card_normal=0.35, card_bend=-0.05, ao_scale=22.0, far_keep=0.36,
-            min_wood=0.03, min_wood_far=0.06, flare=0.25, leaf_rough=0.55, translucency=0.5, sheen=0.0, cone_power=1.0,
+            min_wood=0.02, min_wood_far=0.06, flare=0.25, leaf_rough=0.55, translucency=0.5, sheen=0.0, cone_power=1.0,
             bark_tile=0.75, line=None, trunk_r=0.3, trunks=None)
 
 SPECIES = {

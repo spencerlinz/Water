@@ -118,7 +118,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 735720,
+   "byteLength": 752088,
    "uri": "cedarelm_b_lod0.bin"
   }
  ],
@@ -126,72 +126,72 @@
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 32316,
+   "byteLength": 35376,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 32316,
-   "byteLength": 32316,
+   "byteOffset": 35376,
+   "byteLength": 35376,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 64632,
-   "byteLength": 21544,
+   "byteOffset": 70752,
+   "byteLength": 23584,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 86176,
-   "byteLength": 10772,
+   "byteOffset": 94336,
+   "byteLength": 11792,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 96948,
-   "byteLength": 32316,
+   "byteOffset": 106128,
+   "byteLength": 35376,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 129264,
-   "byteLength": 51720,
+   "byteOffset": 141504,
+   "byteLength": 55848,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 180984,
+   "byteOffset": 197352,
    "byteLength": 118872,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 299856,
+   "byteOffset": 316224,
    "byteLength": 118872,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 418728,
+   "byteOffset": 435096,
    "byteLength": 79248,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 497976,
+   "byteOffset": 514344,
    "byteLength": 39624,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 537600,
+   "byteOffset": 553968,
    "byteLength": 118872,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 656472,
+   "byteOffset": 672840,
    "byteLength": 79248,
    "target": 34963
   }
@@ -200,12 +200,12 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2693,
+   "count": 2948,
    "type": "VEC3",
    "min": [
     -5.230291366577148,
     -0.009301398880779743,
-    -5.104020595550537
+    -6.07105016708374
    ],
    "max": [
     5.624094486236572,
@@ -216,31 +216,31 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2693,
+   "count": 2948,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2693,
+   "count": 2948,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5126,
-   "count": 2693,
+   "count": 2948,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 2693,
+   "count": 2948,
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5125,
-   "count": 12930,
+   "count": 13962,
    "type": "SCALAR"
   },
   {

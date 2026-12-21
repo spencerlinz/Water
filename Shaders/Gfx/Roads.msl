@@ -273,7 +273,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     float old = 0.35 + 0.65 * age;                     // older asphalt has faded grey and cracked more
     float3 fresh = float3(0.074, 0.071, 0.066), faded = float3(0.156, 0.147, 0.129);
     float speck = grain;
-    o.albedo = mix(fresh, faded, old) * mix(1.0, speck, 0.55 + 0.30 * old);
+    o.albedo = mix(fresh, faded, old) * mix(1.0, speck, 0.44 + 0.24 * old);
     o.albedo *= 0.76 + 0.28 * wear.b + 0.24 * wide.b;
     o.rough = 0.92;
 
@@ -351,7 +351,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     }
 
     // ---- paint. `keep` is how much of it the tyres have left.
-    float chips = grain * 0.55 + wear.b * 0.9 + (wide.b - 0.5) * 0.5;
+    float chips = 0.19 + grain * 0.36 + wear.b * 0.9 + (wide.b - 0.5) * 0.5;
     float keep = mix(smoothstep(0.42, 0.95, chips), 0.72, smoothstep(0.05, 0.4, fine));
     float white = 0.0, yellow = 0.0, green = 0.0, bold = 0.0;
     if (kind == roadLot) {
@@ -683,12 +683,15 @@ static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant Fram
     constant RoadLink *links = (constant RoadLink *)(w + roads.links);
     float fine = max(length(h.ax), length(h.ay));
     // The stone in it (`road_grain`), 1 on average, and how it leans.
-    float3 tex = wearTex.sample(linearRepeat, h.p / 2.6, 1).rgb;
-    // Gone before the tile can be seen to repeat.
-    float close = 1.0 - smoothstep(0.004, 0.16, fine);
+    // Turned from the streets' own directions, or its rows show along them.
+    float2 lay = float2(0.8387, 0.5446);
+    float3 tex = wearTex.sample(linearRepeat, float2(h.p.x * lay.x - h.p.y * lay.y, h.p.x * lay.y + h.p.y * lay.x) / 2.6, 1).rgb;
+    // Fading all the way out, so that no line shows where it ends, and gone before the tile can be seen to repeat.
+    float close = 0.026 / (0.022 + max(fine, 0.004)) * smoothstep(0.30, 0.06, fine);
     float grain = mix(1.0, tex.r * 2.0, close);
     RoadSurface o;
-    o.ts = float3((tex.gb * 2.0 - 1.0) * (0.24 * close * close), 1.0);
+    float2 lean = tex.gb * 2.0 - 1.0;
+    o.ts = float3(float2(lean.x * lay.x + lean.y * lay.y, lean.y * lay.x - lean.x * lay.y) * (0.24 * close * close), 1.0);
     o.tilt = 0.0;
     RoadLook a;
     if (h.path >= 0) {

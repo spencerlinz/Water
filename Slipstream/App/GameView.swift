@@ -274,6 +274,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private var sliderTrack = (x: Float(0), y: Float(0), w: Float(0))
     private var sensitivityToast: Float = 0
     private var slotRequest: Int?
+    /// PHASM's load last asked for on a client, and when (`keyClock`): the host's word of the change is a round trip
+    /// away, and a press again before it comes must still ask for the other load (`phasmSwapSlot`).
+    private var phasmAsked: (mech: Int, pistol: Bool, at: Float)?
     /// Royale: a heal asked for with 5-8, sent with the next command.
     private var healRequest: Int?
     /// In the anti-mech suit: the swap key, which fires the grapple or lets it go, for the next command.
@@ -749,6 +752,22 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
+    /// The mech the player is alive in and piloting, if any: its inputs come before anything worn on foot (the anti-mech
+    /// suit stays on in a cockpit).
+    private var pilotedMech: Mech? {
+        guard let p = game.player, p.alive else { return nil }
+        return game.mech(piloting: p)
+    }
+
+    /// PHASM's swap: the slot for the load it isn't in, 1 the pistol, 0 the shotgun. On a client the host's word of the
+    /// last press may not be back yet, so the one asked for then counts for half a second.
+    private func phasmSwapSlot(_ m: Mech) -> Int {
+        var pistol = m.phasm.pistol
+        if netClient != nil, let a = phasmAsked, a.mech == m.id, keyClock - a.at < 0.5, a.pistol != pistol { pistol = a.pistol }
+        phasmAsked = netClient != nil ? (m.id, !pistol, keyClock) : nil
+        return pistol ? 0 : 1
+    }
+
     /// An input went down during play. Inputs that act once per press are handled here; held ones in playerCmd.
     private func inputPressed(_ code: Int) {
         if chatInput != nil || hijacked { return }
@@ -862,16 +881,24 @@ final class GameView: MTKView, MTKViewDelegate {
             } else {
                 reloadPressed = true
             }
-        // The knife and the launcher come with the weapon's input, tapped twice and held.
-        case .launcher: slotRequest = 5
-        case .knife: slotRequest = 4
-        // In the anti-mech suit there is nothing to swap to: the key draws the katana, or puts it away. In PHASM it picks
-        // the revolver's other load: the pistol (1) or the shotgun (0).
+        // The knife and the launcher come with the weapon's input, tapped twice and held. In PHASM, which has neither,
+        // that input held or tapped twice still changes the revolver's load, as its tap does.
+        case .launcher, .knife:
+            if let m = pilotedMech, m.isPhasm {
+                slotRequest = phasmSwapSlot(m)
+            } else {
+                slotRequest = action == .launcher ? 5 : 4
+            }
+        // Piloting, the key is the mech's (even in the anti-mech suit, which can climb in): in PHASM it picks the
+        // revolver's other load, the pistol (1) or the shotgun (0); in the others it strikes. In the suit on foot there
+        // is nothing to swap to: the key draws the katana, or puts it away.
         case .swap:
-            if game.player.kit.suit {
+            if let m = pilotedMech, m.isPhasm {
+                slotRequest = phasmSwapSlot(m)
+            } else if pilotedMech != nil {
+                slotRequest = game.player.switchTarget
+            } else if game.player.kit.suit {
                 katanaPressed = true
-            } else if game.player.alive, let m = game.mech(piloting: game.player), m.isPhasm {
-                slotRequest = m.phasm.pistol ? 0 : 1
             } else {
                 slotRequest = game.player.switchTarget
             }
@@ -895,9 +922,10 @@ final class GameView: MTKView, MTKViewDelegate {
         case .lightSwitch: if game.player.alive { lightPressed = true }
         // Not while they are still falling: whoever dies shooting is still clicking.
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
-        // The knife (in the anti-mech suit, which has none, the grapple); dead, the spectate view, as V always did.
+        // The knife (in the anti-mech suit, which has none, the grapple; piloting, even in the suit, the mech's strike);
+        // dead, the spectate view, as V always did.
         case .melee:
-            if game.player.alive && game.player.kit.suit {
+            if game.player.alive && game.player.kit.suit && pilotedMech == nil {
                 grapplePressed = true
             } else if game.player.alive {
                 meleePressed = true
@@ -8151,6 +8179,122 @@ extension GameView {
             } else {
                 check("\(on): PHASM bought at a station", false, "alive \(me.alive), downed \(me.kit.downed), station \(game.buyStation(near: me) != nil), match \(r.phase)")
             }
+            controller.simulated = PadState()
+            frame(2)
+        }
+
+        // PHASM's swap key and GABRIEL's jab after going from one mech to another: climbing out of one whose keys were
+        // just used, climbing back in by Use, thrown out of one, and in the anti-mech suit (which climbs in with them).
+        // PHASM's swap key changes its load tapped, held and tapped twice; GABRIEL jabs on the melee key and the swap key.
+        for pad in [false, true] {
+            let on = pad ? "controller" : "keyboard"
+            play(pad ? .controller : .keyboardMouse)
+            setCapture(true)
+            func getOut(_ m: Mech) {
+                _ = acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil || m.leaving }
+                for _ in 0..<Int((m.spec.embarkTime * Mech.leaveTimeScale + 1) * 60) where me.mechID != nil { frame() }
+                seconds(0.3)
+            }
+            /// Back in by Use (Reload's tap, beside it), and seated. (`useWhy`: how things stood when Use was pressed.)
+            var useWhy = ""
+            func useIn(_ m: Mech) -> Bool {
+                for _ in 0..<Int(Mech.kickedOutWait * 60) + 30 where me.boardCool > 0 { frame() }
+                // (The way out of PHASM can set them down a little past its reach to climb in: a step closer first. This
+                // checks the keys, not where the way out ends.)
+                let off = float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z)
+                if length(off) > m.spec.reach - 0.4 {
+                    let q = m.pos + float3(off.x, 0, off.y) / length(off) * (m.spec.reach - 0.6)
+                    put(me, q)
+                    frame(2)
+                }
+                useWhy = String(format: "%.1f m off (reach %.1f), %.1f m up; use target %@, to board %@, can buy %@, pilot %@, cool %.1f",
+                                length(float2(m.pos.x - me.pos.x, m.pos.z - me.pos.z)), m.spec.reach, me.pos.y - m.pos.y,
+                                "\(game.hasUseTarget(me))", "\(game.mechToBoard(me).map { $0.id == m.id } ?? false)", "\(game.canBuy(me))",
+                                "\(m.pilot.map(String.init) ?? "none")", me.boardCool)
+                _ = acts(.reload, pad: pad, hold: 0.08, after: 0.2) { me.mechID == m.id }
+                if hud.showBuy { useWhy += "; the shop opened"; hud.showBuy = false }
+                for _ in 0..<Int((m.spec.embarkTime + 1) * 60) where me.mechID == m.id && m.embarkT < 1 { frame() }
+                seconds(0.3)
+                return me.mechID == m.id && m.embarkT >= 1
+            }
+            func phasmSwaps(_ m: Mech, _ after: String) {
+                func swap(hold: Float) -> String {
+                    let was = m.phasm.pistol
+                    let ok = acts(.swap, pad: pad, hold: hold, after: 0.4) { m.phasm.pistol != was }
+                    seconds(0.5)
+                    return ok ? "" : "stayed \(was ? "pistol" : "shotgun")"
+                }
+                let tap = swap(hold: 0.08), back = swap(hold: 0.08), held = swap(hold: 0.45)
+                check("\(on), \(after): PHASM's swap key tapped changes its load, and again changes it back", tap.isEmpty && back.isEmpty, tap + back)
+                check("\(on), \(after): PHASM's swap key held changes its load", held.isEmpty, held)
+                // Tapped twice quickly: two changes, back where it was (the double tap is the knife's on foot).
+                let was = m.phasm.pistol
+                var between = false
+                down(.swap, pad: pad); frame(4); up(.swap, pad: pad)
+                for _ in 0..<6 { frame(); between = between || m.phasm.pistol != was }
+                down(.swap, pad: pad); frame(4); up(.swap, pad: pad)
+                seconds(0.6)
+                check("\(on), \(after): PHASM's swap key tapped twice quickly changes its load and back", between && m.phasm.pistol == was,
+                      "changed \(between), now \(m.phasm.pistol ? "pistol" : "shotgun")")
+            }
+            func gabrielJabs(_ m: Mech, _ after: String) {
+                func jab(_ a: GameAction) -> Bool {
+                    let ok = acts(a, pad: pad, hold: 0.08, after: 0.4) { m.jabT > 0 }
+                    for _ in 0..<180 where m.jabT > 0 { frame() }
+                    seconds(Mech.jabRest + 0.2)
+                    return ok
+                }
+                let state = String(format: "spear %@, wait %.2f, caught %.1f s ago", "\(m.spear.phase)", m.jabCool, m.catchT)
+                check("\(on), \(after): GABRIEL jabs on the melee key", jab(.melee), state)
+                check("\(on), \(after): GABRIEL jabs on the swap key", jab(.swap), state)
+            }
+
+            // ANVIL's keys used, climbed out; then PHASM, climbed out and back in by Use; then GABRIEL.
+            if let a = pilot(.anvil, then: [.anvilRockets, .anvilSmash]) {
+                _ = acts(.fire, pad: pad, hold: 0.4) { a.firing }
+                _ = acts(.grenade, pad: pad) { a.salvoLeft > 0 }
+                _ = acts(.melee, pad: pad) { a.swingT > 0 }
+                _ = acts(.swap, pad: pad) { a.swingT > 0 }
+                seconds(1)
+                getOut(a)
+            }
+            if let m = pilot(.phasm) {
+                phasmSwaps(m, "after ANVIL")
+                getOut(m)
+                check("\(on): back into PHASM by Use", useIn(m), useWhy)
+                if me.mechID == m.id { phasmSwaps(m, "climbed out and back in") }
+            } else {
+                check("\(on): PHASM bought at a station", false)
+            }
+            if let m = pilot(.cleric) {
+                gabrielJabs(m, "after PHASM")
+                getOut(m)
+                check("\(on): back into GABRIEL by Use", useIn(m), useWhy)
+                if me.mechID == m.id { gabrielJabs(m, "climbed out and back in") }
+                // Thrown out (as a take-over does: `Commandeer.commandeer`), and its wait over, into PHASM and GABRIEL.
+                game.leaveMech(me, m, ejected: true)
+                me.boardCool = Mech.kickedOutWait
+                for _ in 0..<Int(Mech.kickedOutWait * 60) + 120 where me.boardCool > 0 || !me.onGround { frame() }
+            } else {
+                check("\(on): GABRIEL bought at a station", false)
+            }
+            if let m = pilot(.phasm) { phasmSwaps(m, "after being thrown out") }
+            if let m = pilot(.cleric) { gabrielJabs(m, "after being thrown out") }
+
+            // In the anti-mech suit: a mech bought and climbed into, and climbed out of and back into by Use, the suit on.
+            if let m = game.mech(piloting: me) { getOut(m) }
+            game.wearSuit(me)
+            frame(2)
+            if let m = pilot(.phasm) {
+                check("\(on): the suit stays on in PHASM's cockpit (as it did)", me.kit.suit)
+                phasmSwaps(m, "in the anti-mech suit")
+                getOut(m)
+                if useIn(m) { phasmSwaps(m, "in the suit, climbed out and back in by Use") } else { check("\(on): in the suit, back into PHASM by Use", false, useWhy) }
+            }
+            if let m = pilot(.cleric) { gabrielJabs(m, "in the anti-mech suit") }
+            if let m = game.mech(piloting: me) { getOut(m) }
+            game.standSuitEmpty(me)
+            game.emptySuits.removeAll()
             controller.simulated = PadState()
             frame(2)
         }

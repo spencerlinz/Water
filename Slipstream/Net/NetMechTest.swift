@@ -577,6 +577,17 @@ enum NetMechTest {
                     let back = dot(shotFrom - pm.pos, viewForward(yaw: lane, pitch: 0))
                     check("its kick shoves it back, where the host and the joiner's Mac both have it", back > 0.8 && length(pmine.pos - pm.pos) < 0.3,
                           String(format: "%.2f m back; %.2f m apart", back, length(pmine.pos - pm.pos)))
+                    // The swap key, as the joiner's own Mac asks (`GameView.phasmSwapSlot`: the load it isn't in): the other
+                    // load and back, on the host and on their Mac.
+                    let startPistol = pmine.phasm.pistol
+                    for want in [!startPistol, startPistol] {
+                        var swap = UserCmd(yaw: lane, pitch: 0)
+                        swap.selectSlot = pmine.phasm.pistol ? 0 : 1
+                        play(dt, swap)
+                        play(0.6, UserCmd(yaw: lane, pitch: 0))
+                        check("the joiner's swap key changes PHASM's load to the \(want ? "pistol" : "shotgun"), on the host and on their Mac",
+                              pm.phasm.pistol == want && pmine.phasm.pistol == want, "host \(pm.phasm.pistol), theirs \(pmine.phasm.pistol)")
+                    }
                     play(dt, sights)
                     play(0.3, UserCmd(yaw: lane, pitch: 0))
                     var out = UserCmd(yaw: lane, pitch: 0)

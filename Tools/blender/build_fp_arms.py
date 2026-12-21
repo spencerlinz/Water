@@ -782,7 +782,7 @@ def sleeve_pictures(v, rolled):
     colour = colour * (1 - 0.10 * patch)
     colour = colour * (1 - tab_) + (colour * 0.35 + accent * 0.45) * tab_
     grey = colour.mean(axis=2, keepdims=True)
-    colour = colour + (grey * 2.1 + 0.010 - colour) * 0.42 * worn
+    colour = colour + (grey * 1.8 + 0.006 - colour) * 0.24 * worn
     dust = np.clip(fbm(at / 0.035 + 9.0, 3).reshape(n, n, 1) * 1.6 - 0.75, 0, 1) * 0.22
     colour = colour * (1 - dust) + np.array([0.24, 0.195, 0.145]) * dust
     stain = smoothstep(0.56, 0.72, fbm(at / 0.045 + 15.0, 3)).reshape(n, n, 1)

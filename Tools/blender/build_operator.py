@@ -2796,8 +2796,13 @@ def hide_neck(head_ob):
     for w in bm.verts:
         rel = np.array(w.co[:]) - neck
         up_it = float(rel @ axis)
-        if up_it < 0.06 and up_it < neckline(math.atan2(rel @ left, rel @ front)) + 0.002:
+        depth = neckline(math.atan2(rel @ left, rel @ front)) + 0.002 - up_it
+        if up_it < 0.06 and depth > 0.034:
             gone.append(w)
+        elif up_it < 0.06 and depth > 0:
+            # Down inside the collar it is drawn in, clear of the cloth: a thin neck in a wide collar shows its foot.
+            across = rel - axis * up_it
+            w.co = w.co - Vector((across / max(np.linalg.norm(across), 1e-6) * 0.0055 * min(depth / 0.012, 1.0)).tolist())
     bmesh.ops.delete(bm, geom=gone, context="VERTS")
     bm.to_mesh(head_ob.data)
     bm.free()
@@ -3348,7 +3353,13 @@ def hair_cards(head_ob, key, hat=None):
     px = bs.pixels_of(source)
     solid = px[..., 3] > 0.5
     grey = float((px[..., :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32))[solid].mean())
-    want = srgb(HAIR.astype(np.float32) * 1.9)
+    # Its strands are painted from black to nearly white: brought together, or they read as streaks and a net.
+    raw = np.empty(len(source.pixels), np.float32)
+    source.pixels.foreach_get(raw)
+    raw = raw.reshape(-1, 4)
+    raw[:, :3] = np.clip(grey + (raw[:, :3] - grey) * 0.42, 0, 1)
+    source.pixels.foreach_set(raw.ravel())
+    want = srgb(HAIR.astype(np.float32) * 1.15)
     k = tuple(float(c) / max(grey, 1e-3) for c in want)
     fname = bs.write_texture(source, f"hd_{ID}_hair", 1024, colour=k, saturation=0.0, alpha=True)
     material("hair", albedo=fname, roughness=0.62, specular=0.6, alphaCut=0.45, twoSided=True)
@@ -3433,6 +3444,12 @@ def drape(kit, head_ob, shirt, kind):
         pad = np.concatenate([P[:, -2:-1], P, P[:, 1:2]], axis=1)
         P[1:-1] = P[1:-1] * 0.4 + 0.6 * (pad[1:-1, :-2] + pad[1:-1, 2:] + P[:-2] + P[2:]) / 4
     N = normals_of(P)
+    # (Turned to face out: the game does not draw the back of anything.)
+    from_middle = P - P.mean(axis=1, keepdims=True)
+    from_middle[..., 2] = 0
+    if float((from_middle * N).sum(axis=2).mean()) < 0:
+        P, phis = P[:, ::-1].copy(), phis[::-1]
+        N = normals_of(P)
     q = np.linspace(0, 1, m)[:, None]
     # Its folds: rolls lying round the neck, wandering up and down, sharper on the upper side, dying out at the hem.
     w1 = 0.9 * np.sin(phis + 0.7) + 0.5 * np.sin(2 * phis + 2.1) + 0.35 * np.sin(5 * phis)
@@ -3457,6 +3474,8 @@ def drape(kit, head_ob, shirt, kind):
             across = np.cross(way, out)
             across /= np.linalg.norm(across, axis=1, keepdims=True)
             grid = np.stack([tail + across * x * (0.007 + 0.006 * np.linspace(0, 1, 7))[:, None] for x in (-1, 0, 1)], axis=1)
+            if float((normals_of(grid) @ out).mean()) < 0:
+                grid = grid[:, ::-1].copy()
             gear.slab(grid, normals_of(grid), 0.0018, paint_scarf, round_=0.0008, colour=colour, second=light, kind="dots")
 
 

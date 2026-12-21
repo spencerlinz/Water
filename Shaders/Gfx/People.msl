@@ -72,6 +72,12 @@ static void peopleDead(thread float3 &albedo, thread float &rough, thread float 
             float2 q = abs(float2(p.z - 0.085, p.y - 1.30)) - float2(0.045, 0.052);
             line = max(line, 1.0 - smoothstep(0.0008, 0.0024, abs(max(q.x, q.y))));
         }
+        float grime = saturate(0.30 + 0.75 * (zFbm(p * 4.6 + s3) - 0.42) * 2.0 + 0.45 * smoothstep(0.55, 0.05, p.y));
+        float3 faded = mix(albedo, float3(lum), 0.42) * mix(float3(1.0), float3(1.06, 0.98, 0.84), grime);
+        albedo = mix(faded, float3(0.115, 0.092, 0.066) * (0.45 + 1.4 * sqrt(lum)), 0.62 * grime);
+        albedo *= 0.80 + 0.40 * zNoise(p * float3(19.0, 12.0, 19.0) + s3);
+        // Folds, hanging and pulled across.
+        height += (zNoise(p * float3(26.0, 8.0, 26.0) + s3) - 0.5) * 0.0052 + (zNoise(p * float3(34.0, 64.0, 34.0)) - 0.5) * 0.0016;
         albedo *= 1.0 - 0.45 * line;
         height -= line * 0.0008;
         albedo = mix(albedo, albedo * 1.35 + 0.02, worn * 0.45);
@@ -179,7 +185,7 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         float3 calm = mix(float3(lum), albedo, 0.80) * float3(0.97, 1.0, 1.03);
         albedo = mix(calm, albedo, hairCover);
         rough = mix(clamp(rough, 0.40, 0.72), rough, hairCover);
-        look.scatter = float3(0.42, 0.17, 0.10) * (1.0 - hairCover);
+        look.scatter = float3(0.34, 0.16, 0.10) * (1.0 - hairCover);
         look.soft = normalize(mix(geomN, N, 0.35));
         look.coat = 0.30 * (1.0 - hairCover);
         look.coatRough = 0.34;
@@ -211,16 +217,25 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         look.coatRough = 0.045;
     } else if (kind == PEOPLE_HAIR) {
         // Each lock a little lighter or darker than the next.
-        if (look.fine) albedo *= 0.78 + 0.5 * zNoise(float3(in.uv * float2(90.0, 5.0), 1.0));
+        if (look.fine) albedo *= 0.86 + 0.28 * zNoise(p * float3(260.0, 60.0, 260.0));
         rough = clamp(rough, 0.5, 0.85);
         specular = 0.25;
         look.scatter = float3(0.10, 0.07, 0.05);
     } else if (kind == PEOPLE_CLOTH || kind == PEOPLE_NYLON || kind == PEOPLE_SLEEVE || kind == PEOPLE_GLOVE) {
         // Nothing woven is darker than soot: lifted at the foot, so its folds and seams show in the shade.
-        albedo = max(albedo, 0.0) + 0.020 * exp(-lum * 28.0);
+        albedo = max(albedo, 0.0);
+        // Out of the sun everything is lit by the sky: a cool grey goes navy, which is a team's colour. Greys are kept
+        // warm, and the strong colours (the bands and patches) as they are.
+        float most = max(albedo.r, max(albedo.g, albedo.b)), least = min(albedo.r, min(albedo.g, albedo.b));
+        float strong = smoothstep(0.50, 0.80, (most - least) / max(most, 1e-3));
+        float cool = smoothstep(-0.05, 0.25, (albedo.b - albedo.r) / max(most, 1e-3));
+        albedo = mix(albedo, lum * float3(1.12, 1.0, 0.84), (0.25 + 0.45 * cool) * (1.0 - strong));
+        albedo += float3(0.030, 0.0250, 0.0185) * exp(-lum * 16.0);
+        specular *= 0.55;
         bool nylon = kind == PEOPLE_NYLON;
         rough = clamp(rough, nylon ? 0.56 : 0.70, 1.0);
-        look.sheen = mix(float3(peopleLum(albedo)), albedo, 0.6) * (nylon ? 0.35 : 0.75) + (nylon ? 0.008 : 0.014);
+        look.sheen = mix(float3(peopleLum(albedo)), albedo, 0.6) * (nylon ? 0.35 : 0.75) + (nylon ? 0.006 : 0.010);
+        look.sheen *= float3(1.12, 1.0, 0.84);
         if (look.fine) {
             // Faded where the sun and the wash have been, damp and grimy elsewhere.
             float fade = zNoise(p * 9.0 + 2.0) * 0.6 + zNoise(p * 27.0) * 0.4;
@@ -247,7 +262,8 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         }
     } else if (kind == PEOPLE_HARD) {
         // Moulded plastic and coated metal, scuffed along its edges.
-        albedo += 0.018 * exp(-lum * 30.0) * (1.0 - metal);
+        albedo += float3(0.0215, 0.0180, 0.0135) * exp(-lum * 30.0) * (1.0 - metal);
+        specular *= 0.75;
         rough = clamp(rough, 0.28, 0.95);
         if (look.fine) {
             float n = zNoise(p * 55.0) * 0.6 + zNoise(p * 210.0) * 0.4;
@@ -284,17 +300,21 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         // Steel under a dull phosphate or anodised coat: it is a mirror all the same, only a blurred, dark one. A gun's
         // maps give it soot's colour, which reflects nothing.
         if (steel > 0.01) {
-            float3 coated = max(mix(float3(lum), albedo, 0.7), float3(0.118, 0.121, 0.128) * mix(0.80, 1.22, n));
+            // (Lifted, not levelled: the scuffs, pins and dirt painted into them stay as far apart as they were.)
+            float3 own = mix(float3(lum), albedo, 0.7);
+            float3 coated = own * 1.5 + float3(0.078, 0.080, 0.085) * mix(0.62, 1.30, n) * exp(-lum * 5.0);
             albedo = mix(albedo, coated, steel);
             metal = max(metal, steel * 0.94);
-            float r = clamp(rough, 0.34, 0.62) + (n - 0.5) * 0.24 + (fineN - 0.5) * 0.05;
-            rough = mix(rough, clamp(r, 0.26, 0.72), steel);
+            float r = mix(0.50, clamp(rough, 0.30, 0.85), 0.65) + (n - 0.5) * 0.30 + (fineN - 0.5) * 0.12;
+            rough = mix(rough, clamp(r, 0.28, 0.80), steel);
+            // The blasted grain under the coat.
+            height += (fineN - 0.5) * 0.000055 * steel * look.near * (1.0 - smoothstep(0.0003, 0.0009, pixel));
             look.coat = max(look.coat, steel * smoothstep(0.52, 0.72, n) * 0.35);       // where the oil lies
             look.coatRough = 0.20;
             // Handled bright along its edges, in patches, and a few long scratches.
-            float wear = smoothstep(70.0, 330.0, edge) * smoothstep(0.30, 0.62, n);
+            float wear = smoothstep(45.0, 240.0, edge) * smoothstep(0.26, 0.56, n);
             if (look.fine) {
-                float line = smoothstep(0.955, 0.995, zNoise(p * float3(330.0, 330.0, 26.0) + n * 2.0)) * look.near;
+                float line = smoothstep(0.90, 0.985, zNoise(p.zyx * float3(620.0, 760.0, 34.0) + n * 3.0)) * smoothstep(0.45, 0.62, n) * look.near;
                 wear = max(wear, line * 0.5);
             }
             albedo = mix(albedo, float3(0.44, 0.43, 0.415), wear * steel * 0.80);
@@ -388,8 +408,8 @@ static float3 peopleLight(PeopleLook look, float3 N, float3 geomN, float3 V, flo
         float a = dot(normalize(T + N * (0.06 + jitter)), H), b = dot(normalize(T + N * (-0.12 + jitter)), H);
         float s1 = pow(sqrt(max(1.0 - a * a, 0.0)), 160.0), s2 = pow(sqrt(max(1.0 - b * b, 0.0)), 28.0);
         float face = saturate(dot(geomN, L) * 0.7 + 0.3);
-        sum += frame.sunColor * shadow * face * (0.030 * s1 + (albedo * 0.55 + 0.004) * s2);
-        sum += ambient * open * (albedo * 0.5 + 0.006) * pow(sqrt(max(1.0 - T.y * T.y * 0.0 - dot(T, V) * dot(T, V), 0.0)), 10.0) * 0.6;
+        sum += frame.sunColor * shadow * face * (0.012 * s1 + (albedo * 0.45 + 0.002) * s2);
+        sum += ambient * open * (albedo * 0.4 + 0.002) * pow(sqrt(max(1.0 - T.y * T.y * 0.0 - dot(T, V) * dot(T, V), 0.0)), 10.0) * 0.6;
     }
     return sum;
 }

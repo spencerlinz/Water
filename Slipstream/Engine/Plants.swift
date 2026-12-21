@@ -17,7 +17,7 @@ final class PlantField {
             case .bluebonnet, .paintbrush, .blanket, .daisy: return 48
             case .leaves: return 34
             case .twig, .pebbles: return 26
-            case .reeds: return 120
+            case .reeds: return 70
             case .sedge, .straw, .tallWeed: return 60
             case .weed: return 40
             }
@@ -26,6 +26,9 @@ final class PlantField {
         var blooms: Bool { rawValue <= Kind.daisy.rawValue }
         var lies: Bool { self == .leaves || self == .twig || self == .pebbles }
     }
+
+    private static let ranges = Kind.allCases.map { $0.range }, nears = Kind.allCases.map { $0.near }
+    private static let far = ranges.max() ?? 0
 
     private struct VertexGPU { var px, py, pz, nx, ny, nz: Float; var color: UInt32; var sway: Float }
     private struct InstanceGPU { var posScale, info: float4 }
@@ -148,16 +151,20 @@ final class PlantField {
                 let lean = ring(Float(s) * 2.3 + 0.4) * (s == 0 ? 0.015 : 0.075), h: Float = [0.31, 0.25, 0.22][s]
                 let foot = lean * 0.25, tip = foot + lean + float3(0, h, 0)
                 m.stick(foot, tip, 0.0022, 0.0012, stemGreen)
-                let rings = full ? 11 : 5, per = full ? 5 : 3
+                let rings = full ? 17 : 6, per = full ? 6 : 3
                 for i in 0..<rings {
                     let t = Float(i) / Float(rings - 1)
-                    let p = foot + (tip - foot) * (0.46 + 0.54 * t)
-                    let size: Float = (full ? 0.0145 : 0.027) * (1 - 0.62 * t)
+                    let p = foot + (tip - foot) * (0.44 + 0.56 * t)
+                    let size: Float = (full ? 0.0165 : 0.028) * (1 - 0.66 * t * t)
                     for k in 0..<per {
                         let d = ring(Float(k) / Float(per) * 2 * .pi + Float(i) * 2.4)
-                        let deep = float3(0.050, 0.066, 0.330), pale = float3(0.13, 0.16, 0.52), white = float3(0.62, 0.62, 0.60)
-                        let c0 = t > 0.86 ? white : deep, c1 = t > 0.8 ? white : (k % 2 == 0 ? deep * 1.25 : pale)
-                        m.leaf(p, d * size + float3(0, size * (0.35 + 0.9 * t), 0), size * 0.95, bend: float3(0, -size * 0.35 * (1 - t), 0), from: c0, to: c1, through: 0.5, segs: full ? 2 : 1, widest: 0.6)
+                        let deep = float3(0.042, 0.052, 0.290), pale = float3(0.12, 0.14, 0.47), white = float3(0.52, 0.53, 0.50)
+                        // The youngest, at the tip, still white; a fleck of it on the banner of each below.
+                        let young = smoothstep(0.78, 0.95, t)
+                        let c1 = deep + (pale - deep) * (k % 2 == 0 ? 0.25 : 0.9)
+                        let c0 = deep + (white - deep) * (k % 3 == 0 ? 0.45 : 0)
+                        m.leaf(p, d * size * (1 - 0.35 * young) + float3(0, size * (0.75 + 0.5 * t), 0), size * 1.15, bend: d * size * 0.25 + float3(0, -size * (0.85 - 0.5 * t), 0),
+                               from: c0 + (white - c0) * young, to: c1 + (white - c1) * young, through: 0.5, segs: full ? 3 : 1, widest: 0.62)
                     }
                 }
             }
@@ -174,11 +181,11 @@ final class PlantField {
                 let lean = ring(Float(s) * 2.1) * (s == 0 ? 0.01 : 0.06), h: Float = [0.30, 0.25, 0.27][s]
                 let tip = lean + float3(0, h, 0)
                 m.stick(lean * 0.2, tip, 0.0022, 0.0016, float3(0.16, 0.12, 0.05))
-                for i in 0..<(full ? 26 : 8) {
-                    let t = Float(i) / Float(full ? 25 : 7)
+                for i in 0..<(full ? 38 : 8) {
+                    let t = Float(i) / Float(full ? 37 : 7)
                     let p = lean * (0.6 + 0.4 * t) + float3(0, h * (0.62 + 0.38 * t), 0), d = ring(Float(i) * 2.4)
                     let l: Float = 0.032 * (1 - 0.35 * t)
-                    m.leaf(p, d * l * (0.75 - 0.4 * t) + float3(0, l * 0.85, 0), full ? 0.010 : 0.022, from: float3(0.22, 0.10, 0.03), to: float3(0.66, 0.085, 0.022), through: 0.6, segs: full ? 2 : 1, widest: 0.7)
+                    m.leaf(p, d * l * (0.75 - 0.4 * t) + float3(0, l * 0.85, 0), full ? 0.0085 : 0.022, bend: d * l * 0.18, from: float3(0.17, 0.10, 0.03), to: float3(i % 5 == 0 ? 0.60 : 0.56, i % 5 == 0 ? 0.13 : 0.050, 0.020), through: 0.6, segs: full ? 2 : 1, widest: 0.7)
                 }
                 for i in 0..<(full ? 8 : 2) {
                     m.leaf(lean * 0.4 + float3(0, h * (0.1 + 0.06 * Float(i)), 0), ring(Float(i) * 2.4) * 0.03 + float3(0, 0.025, 0), 0.006, from: green, to: green, segs: 1)
@@ -262,7 +269,7 @@ final class PlantField {
             for k in 0..<(full ? 34 : 13) {
                 let d = ring(Float(k) * 2.4), h = m.r.range(0.24, 0.46) * (dry ? 0.75 : 1), out = m.r.range(0.10, 0.36)
                 let c = m.r.float() < (dry ? 0.8 : 0.2) ? float3(0.27, 0.215, 0.115) * m.r.range(0.7, 1.15) : float3(0.075, 0.115, 0.036) * m.r.range(0.8, 1.3)
-                m.leaf(d * 0.05 * m.r.float(), d * out * 0.5 + float3(0, h, 0), full ? 0.008 : 0.019, bend: d * out * 0.6 + float3(0, -h * 0.35, 0), up: float3(d.z, 0, -d.x),
+                m.leaf(d * 0.05 * m.r.float(), d * out * 0.5 + float3(0, h, 0), full ? 0.008 : 0.026, bend: d * out * 0.6 + float3(0, -h * 0.35, 0), up: float3(d.z, 0, -d.x),
                        from: c * 0.7, to: c * 1.2, segs: full ? 4 : 2, widest: 0.3)
             }
         case .weed:
@@ -447,12 +454,15 @@ final class PlantField {
         draws.removeAll(keepingCapacity: true)
         triangles = 0
         guard !field.isEmpty else { return }
-        let T = GrassField.tile, far: Float = 120, kinds = Kind.allCases
+        let T = GrassField.tile, far = PlantField.far, kinds = Kind.allCases.count
         let ei = Int(((eye.x - city.coverOrigin.x) / T).rounded(.down)), ej = Int(((eye.z - city.coverOrigin.y) / T).rounded(.down))
         let reach = Int(far / T)
-        if tiles.count > 9000 { tiles.removeAll() }
+        // What was left behind goes when there is a lot of it.
+        if tiles.count > 7000 {
+            tiles = tiles.filter { abs(Int($0.key) % side - ei) <= reach + 8 && abs(Int($0.key) / side - ej) <= reach + 8 }
+        }
         var fresh = 0
-        var lists = [[(Int32, Int)]](repeating: [], count: kinds.count * 2)
+        var lists = [[(Int32, Int)]](repeating: [], count: kinds * 2)
         // Lighter meshes sooner on the lower steps.
         let detail: Float = step >= 3 ? 1 : 0.55
         // Nearest first, so what is new and close is worked out first.
@@ -470,20 +480,20 @@ final class PlantField {
                     if d > far + 3 || !visible(mid, 3.8) { continue }
                     let id = Int32(j * side + i)
                     if tiles[id] == nil {
-                        if fresh >= 90 { continue }
+                        if fresh >= 48 { continue }
                         fresh += 1
                         tiles[id] = build(id)
                     }
                     guard let t = tiles[id] else { continue }
-                    for k in kinds.indices where !t[k].isEmpty && d - 3 < kinds[k].range {
+                    for k in 0..<kinds where !t[k].isEmpty && d - 3 < PlantField.ranges[k] {
                         var n = t[k].count
-                        if kinds[k].blooms {
+                        if k <= Kind.daisy.rawValue {
                             // Those that are drawn as far as this come first.
                             var lo = 0
                             while lo < n { let m = (lo + n) / 2; if t[k][m].info.z > d - 3 { lo = m + 1 } else { n = m } }
                             if n == 0 { continue }
                         }
-                        lists[k * 2 + ((d - 2) * zoom < kinds[k].near * detail ? 0 : 1)].append((id, n))
+                        lists[k * 2 + ((d - 2) * zoom < PlantField.nears[k] * detail ? 0 : 1)].append((id, n))
                     }
                 }
             }

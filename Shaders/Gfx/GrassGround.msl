@@ -72,6 +72,6 @@ static void grassUnder(thread GroundSample &s, float3 world, constant FrameUnifo
     // Wildflowers in drifts: bluebonnets one way, warm ones the other. Seen as a haze of colour where they are not drawn.
     float bloom = (f.b - 0.502) * 2.0;
     float speck = smoothstep(0.26, 0.62, weatherNoise(world.xz * 1.7 + 3.0) * 0.55 + weatherNoise(world.xz * 0.45) * 0.45);
-    float haze = saturate(abs(bloom)) * f.r * speck * mix(0.16, 0.66, smoothstep(14.0, 50.0, dist));
+    float haze = saturate(abs(bloom)) * f.r * speck * mix(0.26, 0.50, smoothstep(14.0, 50.0, dist));
     s.albedo = mix(s.albedo, bloom > 0.0 ? float3(0.075, 0.085, 0.31) : float3(0.40, 0.17, 0.055), haze);
 }

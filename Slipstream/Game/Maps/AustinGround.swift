@@ -1,0 +1,740 @@
+import Foundation
+import simd
+
+// The shape of Austin's land, on the whole city and on Austin Compact.
+//
+// It is made in four steps, each a pure function of the plan, so every Mac in a match builds the same ground:
+//
+// 1. `AustinRelief`: the big, smooth forms. Congress climbs from the lake to a brow at Sixth Street, dips, and climbs
+//    again to the Capitol on its hill; the campus has the next hill north. The cross streets fall away west to Shoal
+//    Creek and east to Waller Creek and the interstate. East Austin is ridges and valleys running north to south, the
+//    railway in one of them; South Congress goes over two hills between Bouldin and Blunn creeks; the west is hill
+//    country, with Mount Bonnell a long ridge over the river.
+// 2. `AustinFeatures`: what is sharper than a street: the neighbourhoods' rows of lots stepped down the hillsides with
+//    banks between them, the creeks' draws through the grid, level lawns and pads, knolls in the parks.
+// 3. `AustinGrading`: every street is cut and filled into that along its own line, taken from the smooth forms and held
+//    to a grade that can be driven, level from kerb to kerb, meeting the streets it crosses at one height. What is left
+//    between a street and the land beside it is a bank: a cutting, or an embankment across a creek's draw.
+// 4. The plan's `carve`: the interstate's ramps, Barton Creek's canyon, the river and Barton Springs (`AustinLand`).
+
+/// A smooth line through given points that never overshoots them (a monotone cubic), level past its ends.
+struct LandProfile {
+    let x: [Float], y: [Float], m: [Float]
+
+    init(_ p: [(Float, Float)]) {
+        x = p.map { $0.0 }
+        y = p.map { $0.1 }
+        let n = p.count
+        let d = (0..<(n - 1)).map { (p[$0 + 1].1 - p[$0].1) / (p[$0 + 1].0 - p[$0].0) }
+        var m = [Float](repeating: 0, count: n)
+        m[0] = d[0]
+        m[n - 1] = d[n - 2]
+        for i in 1..<Swift.max(n - 1, 1) where d[i - 1] * d[i] > 0 {
+            let h0 = p[i].0 - p[i - 1].0, h1 = p[i + 1].0 - p[i].0
+            let w1 = 2 * h1 + h0, w2 = h1 + 2 * h0
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+        }
+        self.m = m
+    }
+
+    func callAsFunction(_ q: Float) -> Float {
+        let n = x.count
+        if q <= x[0] { return y[0] }
+        if q >= x[n - 1] { return y[n - 1] }
+        var i = 0
+        while x[i + 1] <= q { i += 1 }
+        let h = x[i + 1] - x[i], t = (q - x[i]) / h, u = 1 - t
+        let a = y[i] * (1 + 2 * t) * u * u + h * m[i] * t * u * u
+        return a + y[i + 1] * t * t * (3 - 2 * t) + h * m[i + 1] * t * t * (t - 1)
+    }
+}
+
+/// The big, smooth forms of the land: what the streets run over.
+enum AustinRelief {
+    // Heights north to south (z): Congress Avenue and the hills it runs over; Shoal Creek's valley, by Lamar; Waller
+    // Creek's, by the interstate; South Congress and the creeks either side of it; Pleasant Valley; the railway.
+    static let congress = LandProfile([(-2048, 42), (-1900, 43), (-1650, 38), (-1480, 43), (-1330, 54), (-1225, 60), (-1170, 59), (-1060, 48),
+                                       (-1000, 46), (-930, 52), (-860, 63), (-790, 66), (-735, 65), (-640, 57.5), (-555, 48.5), (-470, 39.5),
+                                       (-385, 34), (-300, 34.5), (-215, 38), (-130, 37), (-45, 32), (40, 25), (125, 18.6), (200, 15.8), (300, 15.4)])
+    static let shoal = LandProfile([(-2048, 36), (-1650, 33), (-1400, 31), (-1000, 27.5), (-640, 23), (-300, 19.5), (0, 17), (200, 15.8), (300, 15.4)])
+    static let waller = LandProfile([(-2048, 30), (-1650, 27), (-1400, 24.5), (-950, 19), (-640, 18.2), (-300, 17.4), (0, 16.6), (200, 15.8), (300, 15.4)])
+    /// Across downtown, how much of the way up from the creeks to Congress's own height each street is.
+    static let acrossWest = LandProfile([(-600, 0), (-510, 0.13), (-425, 0.42), (-340, 0.72), (-255, 0.74), (-170, 0.86), (-85, 0.98), (0, 1)])
+    static let acrossEast = LandProfile([(0, 1), (85, 0.95), (170, 0.80), (255, 0.68), (340, 0.47), (425, 0.22), (515, 0)])
+    static let soco = LandProfile([(300, 15.4), (480, 15.8), (530, 18), (620, 26.5), (700, 31.5), (780, 30.5), (880, 25.5), (960, 26), (1080, 35),
+                                   (1180, 41.5), (1260, 42), (1370, 36), (1470, 33), (1560, 36), (1690, 45), (1800, 49), (1900, 49), (2048, 52)])
+    static let bouldin = LandProfile([(300, 15.4), (480, 15.4), (700, 17), (900, 19), (1200, 25), (1500, 29), (1800, 37), (2048, 42)])
+    static let blunn = LandProfile([(300, 15.4), (470, 15.4), (560, 17), (700, 18.5), (900, 20), (1200, 26), (1500, 30), (1800, 36), (2048, 42)])
+    static let pleasant = LandProfile([(300, 15.4), (480, 15.6), (700, 19), (1000, 24), (1300, 27), (1600, 31), (1900, 35), (2048, 38)])
+    static let railFull = LandProfile([(-2048, 38), (-1500, 31), (-1000, 27.5), (-740, 22.5), (-60, 22.5), (210, 18.8), (300, 18.5), (480, 18.5),
+                                       (700, 20), (1200, 27), (1700, 34), (2048, 38.5)])
+    static let railCompact = LandProfile([(-2048, 34), (-1300, 24.5), (-1000, 24), (-740, 22.5), (-60, 22.5), (210, 18.8), (300, 18.5), (480, 18.5),
+                                          (700, 20), (1200, 27), (2048, 38.5)])
+    /// Where the airfield is level: Mueller, and how wide the slopes down to it are.
+    static let airfield: Float = 24
+
+    /// 0 at `a` and at `b`, 1 at `c` between them: a ridge's cross-section.
+    @inline(__always) static func hump(_ x: Float, _ a: Float, _ c: Float, _ b: Float) -> Float {
+        x <= a || x >= b ? 0 : x < c ? smoothstep(a, c, x) : 1 - smoothstep(c, b, x)
+    }
+
+    /// A noise along one line, `size` metres to a step.
+    @inline(__always) static func wander(_ z: Float, _ amount: Float, _ size: Float, _ at: Float, _ seed: Int32) -> Float {
+        amount * Noise.value(z / size, at, seed: seed)
+    }
+
+    /// Everything about one line of latitude, worked out once for all the points on it.
+    struct Row {
+        let z: Float
+        let compact: Bool
+        let north: Bool
+        // The middle's crest and its valleys to the west and the east (Congress, Shoal and Waller north of the river;
+        // South Congress, Bouldin and Blunn south of it).
+        var crest: Float = 0, west: Float = 0, east: Float = 0, rail: Float = 0, vale: Float = 0
+        // Ridges: how high, and where their crests (or the creeks between them) are.
+        var h0: Float = 0, h1: Float = 0, h2: Float = 0, h3: Float = 0, w0: Float = 0
+        var c0: Float = 0, c1: Float = 0, c2: Float = 0, c3: Float = 0, c5: Float = 0, k: Float = 0
+
+        init(_ z: Float, compact c: Bool) {
+            self.z = z
+            compact = c
+            north = z < 335
+            rail = c ? AustinRelief.railCompact(z) : AustinRelief.railFull(z)
+            if north {
+                crest = AustinRelief.congress(z)
+                west = AustinRelief.shoal(z)
+                east = AustinRelief.waller(z)
+                let riv = smoothstep(230, 20, z), q = 0.35 + 0.65 * riv
+                if c {
+                    h0 = (9.5 + 3 * Noise.value(z / 300, 1.5, seed: 31)) * riv
+                    c0 = -700 + wander(z, 28, 420, 43.84, 32)
+                    w0 = 8 * riv
+                    h1 = (10 + 2.5 * Noise.value(z / 300, 2.5, seed: 35)) * q
+                    c1 = 712 + wander(z, 22, 300, 49.32, 36)
+                    h2 = (12 + 3 * Noise.value(z / 320, 4.5, seed: 37)) * q
+                    c2 = 962 + wander(z, 25, 300, 52.06, 38)
+                } else {
+                    h0 = (17 + 5 * Noise.value(z / 420, 1.5, seed: 31)) * riv
+                    c0 = -860 + wander(z, 70, 420, 43.84, 32)
+                    w0 = (9 + 4 * Noise.value(z / 500, 7.5, seed: 33)) * riv
+                    h1 = (13.5 + 4 * Noise.value(z / 380, 2.5, seed: 35)) * q
+                    c1 = 800 + wander(z, 55, 420, 49.32, 36)
+                    h2 = (14 + 4 * Noise.value(z / 430, 4.5, seed: 37)) * q
+                    c2 = 1270 + wander(z, 50, 420, 52.06, 38)
+                    h3 = (15 + 4 * Noise.value(z / 400, 6.5, seed: 39)) * q
+                    c3 = 1735 + wander(z, 45, 420, 54.8, 40)
+                    c5 = 1500 + wander(z, 45, 520, 57.54, 42)
+                    vale = rail + 3 + 3 * Noise.value(z / 600, 8.5, seed: 41)
+                }
+            } else {
+                crest = AustinRelief.soco(z)
+                west = AustinRelief.bouldin(z)
+                east = AustinRelief.blunn(z)
+                vale = AustinRelief.pleasant(z)
+                let n = smoothstep(468, 600, z)
+                c0 = -330 + wander(z, 35, 420, 71.24, 52)
+                k = 235 + wander(z, 28, 420, 79.46, 58)
+                h0 = (9 + 4 * Noise.value(z / 330, 3.5, seed: 51)) * n
+                h1 = (13 + 5 * Noise.value(z / 360, 5.5, seed: 53)) * n
+                c1 = 415 + wander(z, 20, 420, 82.2, 60)
+                if c {
+                    h2 = (11 + 3 * Noise.value(z / 300, 9.5, seed: 55)) * n
+                    h3 = (12 + 3 * Noise.value(z / 300, 11.5, seed: 57)) * n
+                } else {
+                    h2 = (13 + 5 * Noise.value(z / 400, 9.5, seed: 55)) * n
+                    c2 = 795 + wander(z, 55, 420, 87.68, 64)
+                    h3 = (14 + 5 * Noise.value(z / 380, 11.5, seed: 57)) * n
+                    c3 = 1270 + wander(z, 50, 420, 90.42, 66)
+                    c5 = 1500 + wander(z, 45, 420, 84.94, 62)
+                }
+            }
+        }
+
+        /// The land before the hills in the west and the rolling of the ground.
+        @inline(__always) func city(_ x: Float) -> Float {
+            if north {
+                if x > 600 {
+                    if compact {
+                        return east + (rail - east) * smoothstep(610, 820, x) + h1 * AustinRelief.hump(x, 608, c1, 820) + h2 * smoothstep(842, c2, x)
+                    }
+                    let floor = x < 1050 ? east + (rail - east) * smoothstep(610, 1050, x)
+                        : x < 1500 ? rail + (vale - rail) * smoothstep(1060, 1500, x) : vale + 4 * smoothstep(1500, 1960, x)
+                    return floor + h1 * AustinRelief.hump(x, 608, c1, 1036) + h2 * AustinRelief.hump(x, 1064, c2, c5)
+                        + h3 * smoothstep(c5 + 4, c3, x) * (1 - 0.4 * smoothstep(c3, 1960, x))
+                }
+                if x >= 0 { return east + (crest - east) * AustinRelief.acrossEast(x) }
+                if x >= -600 { return west + (crest - west) * AustinRelief.acrossWest(x) }
+                if compact { return west + h0 * AustinRelief.hump(x, -792, c0, -606) + smoothstep(-705, -800, x) * w0 }
+                return west + h0 * AustinRelief.hump(x, -1125, c0, -605) + smoothstep(c0, -1130, x) * w0
+            }
+            if x < 0 { return west + (crest - west) * smoothstep(c0, -28, x) + h0 * smoothstep(c0, -520, x) }
+            if x < k { return east + (crest - east) * smoothstep(k, 30, x) }
+            if x < 560 { return east + h1 * AustinRelief.hump(x, k, c1, 560) }
+            if compact {
+                if x < 830 { return east + (rail - east) * smoothstep(566, 820, x) + h2 * AustinRelief.hump(x, 572, 705, 820) }
+                return rail + h3 * smoothstep(842, 960, x)
+            }
+            if x < 1050 { return east + (rail - east) * smoothstep(560, 1050, x) + h2 * AustinRelief.hump(x, 575, c2, 1036) }
+            return rail + (vale - rail) * smoothstep(1060, 1500, x) + h3 * (AustinRelief.hump(x, 1064, c3, c5) + smoothstep(c5, 1740, x))
+        }
+
+        /// The land's height there.
+        func height(_ x: Float) -> Float {
+            let L = AustinLand.self
+            var h = city(x)
+            // Rolling ground, though not downtown nor where something level or straight is.
+            var core = L.rect(x, z, -600, 600, -1330, 460, 130)
+            if compact {
+                core = Swift.max(core, L.rect(x, z, 615, 1060, -1300, -1030, 60), L.rect(x, z, -660, -186, 470, 800, 50))
+                core = Swift.max(core, L.rect(x, z, 820, 840, -2048, 2048, 30), L.rect(x, z, -60, 60, 300, 2048, 60) * 0.8)
+                if core < 1 { h += 6 * Noise.fbm(x / 260 + 0.31 * z / 260, z / 260 - 0.27 * x / 260, octaves: 2, seed: 71) * (1 - core) }
+            } else {
+                core = Swift.max(core, L.rect(x, z, 880, 1850, -1700, -1100, 130), L.rect(x, z, -1200, -560, 360, 1000, 60))
+                core = Swift.max(core, L.rect(x, z, 1040, 1060, -2048, 2048, 30), L.rect(x, z, -60, 60, 300, 2048, 60) * 0.8)
+                if core < 1 { h += 9 * Noise.fbm(x / 330 + 0.31 * z / 330, z / 330 - 0.27 * x / 330, octaves: 2, seed: 71) * (1 - core) }
+            }
+            // The hill country in the west, and Mount Bonnell: a long ridge, its river side a cliff.
+            if compact {
+                let wf = smoothstep(-815, -1130, x)
+                if wf > 0 {
+                    let (r, k) = AustinRelief.ridges(x / 0.7, z / 0.7)
+                    h += (16 + 34 * r + 14 * k) * wf
+                }
+                h += 16 * smoothstep(600, 760, z) * smoothstep(-700, -840, x)
+                h += 82 * AustinRelief.gauss(x + 900, z + 620, x < -900 ? 75 : 60, 120)
+            } else {
+                let wf = smoothstep(-1165, -1640, x)
+                if wf > 0 {
+                    let (r, k) = AustinRelief.ridges(x, z)
+                    h += (28 + 58 * r + 24 * k) * wf
+                }
+                h += 100 * AustinRelief.gauss(x + 1560, z + 820, x < -1560 ? 95 : 105, 235)
+            }
+            // Hills past the edge of the map close the view.
+            let e: Float, near: Float, far: Float
+            if compact {
+                let b = AustinCompactLand.box
+                (e, near, far) = (Swift.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1), 50, 950)
+            } else {
+                (e, near, far) = (Swift.max(abs(x), abs(z)), 1950, 2900)
+            }
+            if e > near { h += smoothstep(near, far, e) * (30 + 70 * (0.5 + 0.5 * Noise.fbm(x / 500, z / 500, octaves: 3, seed: 11))) }
+            // The airfield.
+            return compact ? AustinRelief.level(h, x, z, (615, 1060, -1300, -1030), 60, AustinRelief.airfield)
+                : AustinRelief.level(h, x, z, (880, 1850, -1700, -1100), 150, AustinRelief.airfield)
+        }
+    }
+
+    @inline(__always) static func gauss(_ dx: Float, _ dz: Float, _ sx: Float, _ sz: Float) -> Float {
+        exp(-(dx * dx / (2 * sx * sx) + dz * dz / (2 * sz * sz)))
+    }
+
+    /// The hill country's long ridges, and the hollows across them.
+    @inline(__always) static func ridges(_ x: Float, _ z: Float) -> (Float, Float) {
+        let u = x * 0.94 + z * 0.34, v = -x * 0.34 + z * 0.94
+        return (1 - abs(Noise.fbm(u / 620, v / 760, octaves: 3, seed: 61)) * 1.7, Noise.fbm(u / 300, v / 300, octaves: 2, seed: 63))
+    }
+
+    /// Level at `y` inside a rectangle, sloping to the land round it over `feather`, its edge wandering out by up to `lobes`.
+    @inline(__always) static func level(_ h: Float, _ x: Float, _ z: Float, _ r: (x0: Float, x1: Float, z0: Float, z1: Float), _ feather: Float,
+                                        _ y: Float, lobes: Float = 0) -> Float {
+        let dx = Swift.max(r.x0 - x, x - r.x1, 0), dz = Swift.max(r.z0 - z, z - r.z1, 0)
+        var d = (dx * dx + dz * dz).squareRoot()
+        if d >= feather + lobes { return h }
+        if lobes > 0 { d = Swift.max(0, d - lobes * (0.5 + 0.5 * Noise.value(x / 45, z / 45, seed: 85))) }
+        return h + (y - h) * (1 - smoothstep(0, feather, d))
+    }
+
+    /// The land at a point.
+    static func height(_ x: Float, _ z: Float, compact: Bool) -> Float { Row(z, compact: compact).height(x) }
+}
+
+/// What the land has that is sharper than a street can follow.
+struct AustinFeatures {
+    /// A creek's draw: its line from the head down, half its floor's width, how deep it is cut, how steep its sides are.
+    struct Draw {
+        var points: [float2]
+        var floor: Float
+        var depth: Float
+        var wall: Float
+        var lo: float2, hi: float2
+
+        init(_ p: [float2], floor: Float, depth: Float, wall: Float) {
+            points = p
+            self.floor = floor
+            self.depth = depth
+            self.wall = wall
+            lo = p.reduce(p[0]) { simd_min($0, $1) } - float2(40, 30)
+            hi = p.reduce(p[0]) { simd_max($0, $1) } + float2(40, 30)
+        }
+    }
+
+    /// Shoal Creek and Waller Creek down either side of downtown, one block at a time between the streets' embankments;
+    /// Blunn Creek and Bouldin Creek down to the south bank.
+    static func draws(compact: Bool) -> [Draw] {
+        var d = [
+            Draw([float2(-566, -905), float2(-574, -760), float2(-562, -600), float2(-572, -430), float2(-561, -260), float2(-570, -90), float2(-560, 60),
+                  float2(-568, 190), float2(-556, 300)], floor: 4, depth: 5.5, wall: 0.55),
+            Draw([float2(498, -905), float2(486, -760), float2(497, -600), float2(488, -430), float2(498, -260), float2(487, -90), float2(497, 60),
+                  float2(488, 190), float2(492, 330)], floor: 4, depth: 5, wall: 0.55),
+        ]
+        d.append(Draw([compact ? float2(236, 1100) : float2(232, 1400), compact ? float2(240, 960) : float2(250, 1150), float2(226, 900), float2(240, 740),
+                       float2(228, 600), float2(236, 470), float2(232, 400)], floor: 4, depth: 5, wall: 0.55))
+        if !compact {
+            d.append(Draw([float2(-330, 1750), float2(-318, 1500), float2(-342, 1250), float2(-322, 1000), float2(-338, 760), float2(-326, 560),
+                           float2(-335, 400)], floor: 4, depth: 5, wall: 0.55))
+        }
+        return d
+    }
+
+    /// Knolls in the parks: where, how high, how wide.
+    static func knolls(compact: Bool) -> [(at: float2, height: Float, width: Float)] {
+        compact ? [(float2(-215, 437), 4, 15), (float2(-330, 500), 7, 26), (float2(-230, 650), 6, 24), (float2(-560, 600), 5, 20)]
+            : [(float2(-215, 437), 4, 15), (float2(-690, 900), 13, 42), (float2(-1060, 560), 11, 38), (float2(-760, 480), 5, 22),
+               (float2(-1050, 940), 8, 30), (float2(-700, 700), 5, 20)]
+    }
+
+    /// The great lawn of Zilker Park.
+    @inline(__always) static func lawn(_ h: Float, _ x: Float, _ z: Float, compact: Bool) -> Float {
+        let y = 10 + 1.2 * Noise.fbm(x / 120, z / 120, octaves: 2, seed: 5)
+        return compact ? AustinRelief.level(h, x, z, (-600, -206, 478, 780), 34, y, lobes: 14)
+            : AustinRelief.level(h, x, z, (-1100, -650, 435, 985), 44, y, lobes: 18)
+    }
+
+    /// Stair-stepped hillsides, as the limestone beds weather out: a broad tread and a short steep riser to each `step`.
+    @inline(__always) static func bench(_ h: Float, step: Float, amount: Float) -> Float {
+        let k = h / step, f = k - k.rounded(.down)
+        let g: Float = f < 0.66 ? f * (0.30 / 0.66) : 0.30 + (f - 0.66) * (0.70 / 0.34)
+        return h + ((k.rounded(.down) + g) * step - h) * amount
+    }
+
+    /// A neighbourhood's rows of lots, each nearly level with the street through it: what the land is along each street.
+    struct Rows {
+        let x0: Float, x1: Float, z0: Float, z1: Float
+        let pitch: Float, flat: Float, keep: Float
+        let count: Int
+        /// How high each street is, every two metres from `x0`.
+        let line: [[Float]]
+    }
+
+    let compact: Bool
+    let rows: [Rows]
+    let draws: [Draw]
+    let knolls: [(at: float2, height: Float, width: Float)]
+
+    init(compact c: Bool, districts: [(AustinGenerator.District, [AustinGrading.Street])]) {
+        compact = c
+        draws = AustinFeatures.draws(compact: c)
+        knolls = AustinFeatures.knolls(compact: c)
+        rows = districts.compactMap { d, streets in
+            guard d.kind != .mixed, !streets.isEmpty else { return nil }
+            let pitch = AustinGenerator.rowPitch(d.kind)
+            let n = Int((d.x1 - d.x0) / 2) + 2
+            return Rows(x0: d.x0, x1: d.x1, z0: d.z0, z1: d.z1, pitch: pitch, flat: pitch * 0.5 - (d.kind == .mansions ? 35 : d.kind == .warehouses ? 15 : 10),
+                        keep: d.kind == .mansions ? 0.3 : 0.22, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
+        }
+    }
+
+    /// The land at (x, z) with everything in it but the streets, from its smooth height there. `near` is the rows of
+    /// lots this line of latitude goes through.
+    func height(_ x: Float, _ z: Float, smooth s: Float, near: [Rows]) -> Float {
+        var h = s
+        for r in near where x >= r.x0 && x <= r.x1 {
+            let k = Swift.min(Swift.max(Int((z - r.z0) / r.pitch), 0), r.count - 1)
+            let dz = abs(z - (r.z0 + r.pitch * (Float(k) + 0.5)))
+            let f = (x - r.x0) / 2, i = Int(f)
+            let street = r.line[k][i] + (r.line[k][i + 1] - r.line[k][i]) * (f - Float(i))
+            let amount = smoothstep(0, 18, Swift.min(x - r.x0, r.x1 - x)) * smoothstep(0, 12, Swift.min(z - r.z0, r.z1 - z)) * (1 - smoothstep(r.flat, r.pitch * 0.5, dz))
+            h += (street + r.keep * (s - street) - s) * amount
+        }
+        let benched: Float = compact ? smoothstep(-840, -960, x) : smoothstep(-1190, -1420, x)
+        if benched > 0 { h = AustinFeatures.bench(h, step: 7.5, amount: 0.5 * benched) }
+        for d in draws where x > d.lo.x && x < d.hi.x && z > d.lo.y && z < d.hi.y {
+            let (dist, along) = AustinLand.distance(float2(x, z), d.points)
+            let out = Swift.max(dist + 2.5 * Noise.value(x / 14, z / 14, seed: 87) - d.floor, 0)
+            h = AustinLand.smin(h, s - d.depth * smoothstep(0, 70, along) + out * d.wall, 1.2)
+        }
+        h = AustinFeatures.lawn(h, x, z, compact: compact)
+        // The stadium's field in the side of the campus's hill, the Capitol's terrace, the Tower's.
+        h = AustinRelief.level(h, x, z, (250, 388, -1275, -1105), 38, 24)
+        h = AustinRelief.level(h, x, z, (-68, 68, -852, -762), 34, 65.5)
+        h = AustinRelief.level(h, x, z, (-52, 52, -1240, -1181), 22, 59.5)
+        for k in knolls {
+            let d = float2(x, z) - k.at
+            if abs(d.x) < k.width * 4 && abs(d.y) < k.width * 4 { h += k.height * AustinRelief.gauss(d.x, d.y, k.width, k.width) }
+        }
+        return h
+    }
+}
+
+/// The streets, cut and filled into the land.
+final class AustinGrading {
+    /// A street, its line, and its height along it.
+    final class Street {
+        let points: [float2]
+        /// How far along it each of its points is.
+        let run: [Float]
+        let length: Float
+        /// Half its width, its pavements with it: level across so far.
+        let half: Float
+        let step: Float
+        /// How much its height counts for where it meets another, and the steepest it goes.
+        let weight: Float
+        let grade: Float
+        /// The land along it (`natural`; `land` is what it is to follow), and its own height, every `step`.
+        let natural: [Float]
+        var land: [Float]
+        var height: [Float]
+        /// Where other streets cross it: how far along it, which, how far along that.
+        var crossings: [(at: Float, other: Int, along: Float)] = []
+        /// The crossings near each eight metres of it, once every street is settled.
+        var near: [[(at: Float, other: Street, base: Float)]] = []
+        /// Whether the land beside it moves with it.
+        var leads = true
+        /// Heights it must be at: a bridge's ends.
+        var pins: [(at: Float, y: Float)] = []
+        let deepest: Float
+
+        init(_ p: [float2], width: Float, walk: Float, weight: Float, grade: Float, deepest: Float, land f: (float2) -> Float) {
+            points = p
+            var r: [Float] = [0]
+            for i in 1..<p.count { r.append(r[i - 1] + simd_length(p[i] - p[i - 1])) }
+            run = r
+            length = r[r.count - 1]
+            half = width * 0.5 + walk + 0.5
+            self.weight = weight
+            self.grade = grade
+            self.deepest = deepest
+            let n = Int(length / 4) + 2
+            step = length / Float(n - 1)
+            var h: [Float] = []
+            for i in 0..<n {
+                let s = Float(i) * step
+                var k = 0
+                while k < p.count - 2 && s > r[k + 1] { k += 1 }
+                h.append(f(p[k] + (p[k + 1] - p[k]) * ((s - r[k]) / (r[k + 1] - r[k]))))
+            }
+            natural = h
+            land = h
+            height = h
+        }
+
+        @inline(__always) func y(_ s: Float) -> Float {
+            let f = simd_clamp(s / step, 0, Float(height.count - 1) - 0.001), i = Int(f)
+            return height[i] + (height[i + 1] - height[i]) * (f - Float(i))
+        }
+
+        /// How far it is cut (below 0) or filled there.
+        @inline(__always) func moved(_ s: Float) -> Float {
+            let f = simd_clamp(s / step, 0, Float(height.count - 1) - 0.001), i = Int(f)
+            let a = height[i] - natural[i], b = height[i + 1] - natural[i + 1]
+            return a + (b - a) * (f - Float(i))
+        }
+
+        /// How far a point is from its line, and how far along the nearest place is.
+        @inline(__always) func nearest(_ p: float2) -> (d: Float, along: Float) {
+            var best = Float.greatestFiniteMagnitude, at: Float = 0
+            for k in 0..<(points.count - 1) {
+                let a = points[k], u = points[k + 1] - a, l = run[k + 1] - run[k]
+                let t = simd_clamp(simd_dot(p - a, u) / (l * l), 0, 1)
+                let d = simd_length_squared(p - (a + u * t))
+                if d < best {
+                    best = d
+                    at = run[k] + t * l
+                }
+            }
+            return (best.squareRoot(), at)
+        }
+
+        func point(_ s: Float) -> float2 {
+            var k = 0
+            while k < points.count - 2 && s > run[k + 1] { k += 1 }
+            return points[k] + (points[k + 1] - points[k]) * ((s - run[k]) / (run[k + 1] - run[k]))
+        }
+
+        func findCrossings(_ all: [Street]) {
+            let bins = Int(length / 8) + 1
+            near = [[(at: Float, other: Street, base: Float)]](repeating: [], count: bins)
+            for c in crossings {
+                let o = all[c.other], w = o.half + 30
+                for b in Swift.max(0, Int((c.at - w) / 8))...Swift.min(bins - 1, Swift.max(0, Int((c.at + w) / 8))) { near[b].append((c.at, o, o.y(c.along))) }
+            }
+        }
+
+        /// Its height along it: the land's, held to its grade by cutting the crests and filling the dips, through its pins
+        /// and the heights of the streets already done where it meets them.
+        func settle(_ all: [Street], done: [Bool]) {
+            let n = land.count, k = grade * step
+            var lo = land, hi = land
+            for i in 1..<n {
+                lo[i] = Swift.min(lo[i], lo[i - 1] + k)
+                hi[i] = Swift.max(hi[i], hi[i - 1] - k)
+            }
+            for i in stride(from: n - 2, through: 0, by: -1) {
+                lo[i] = Swift.min(lo[i], lo[i + 1] + k)
+                hi[i] = Swift.max(hi[i], hi[i + 1] - k)
+            }
+            let fixed = pins + crossings.filter { done[$0.other] }.map { (at: $0.at, y: all[$0.other].y($0.along)) }
+            var p = [Float](repeating: 0, count: n)
+            for i in 0..<n {
+                p[i] = (lo[i] + hi[i]) * 0.5
+                var a = -Float.greatestFiniteMagnitude, b = Float.greatestFiniteMagnitude
+                for f in fixed {
+                    let d = abs(Float(i) * step - f.at) * grade
+                    a = Swift.max(a, f.y - d)
+                    b = Swift.min(b, f.y + d)
+                }
+                p[i] = a > b ? (a + b) * 0.5 : simd_clamp(p[i], a, b)
+                if pins.isEmpty { p[i] = simd_clamp(p[i], land[i] - deepest, land[i] + deepest) }
+            }
+            for _ in 0..<12 {
+                var q = p
+                for i in 1..<(n - 1) { q[i] = 0.25 * p[i - 1] + 0.5 * p[i] + 0.25 * p[i + 1] }
+                p = q
+            }
+            // Smoothing moved it off its pins a little: put back, the difference spread along it.
+            for f in fixed {
+                let s = simd_clamp(f.at / step, 0, Float(n - 1) - 0.001), j = Int(s)
+                let e = f.y - (p[j] + (p[j + 1] - p[j]) * (s - Float(j)))
+                let i0 = Swift.max(0, Int((f.at - 40) / step)), i1 = Swift.min(n - 1, Int((f.at + 40) / step) + 1)
+                for i in i0...i1 { p[i] += e * (0.5 + 0.5 * cos(.pi * Swift.min(abs(Float(i) * step - f.at) / 40, 1))) }
+            }
+            height = p
+        }
+    }
+
+    var streets: [Street] = []
+
+    /// Works out every street's height: the wider first, the narrower meeting them.
+    func settle() {
+        for i in streets.indices {
+            for j in (i + 1)..<Swift.max(streets.count, i + 1) { cross(i, j) }
+        }
+        let order = streets.indices.sorted { streets[$0].weight != streets[$1].weight ? streets[$0].weight > streets[$1].weight : $0 < $1 }
+        var done = [Bool](repeating: false, count: streets.count)
+        for i in order {
+            streets[i].settle(streets, done: done)
+            done[i] = true
+        }
+    }
+
+    private func cross(_ i: Int, _ j: Int) {
+        let a = streets[i], b = streets[j]
+        for m in 0..<(a.points.count - 1) {
+            let p = a.points[m], u = a.points[m + 1] - p, lu = simd_length(u)
+            for n in 0..<(b.points.count - 1) {
+                let q = b.points[n], v = b.points[n + 1] - q, lv = simd_length(v)
+                let den = u.x * v.y - u.y * v.x
+                guard abs(den) > 0.2 * lu * lv else { continue }
+                let w = q - p
+                let t = (w.x * v.y - w.y * v.x) / den, s = (w.x * u.y - w.y * u.x) / den
+                // (Ending at the other's kerb counts.)
+                let ea = (b.half + 3) / lu, eb = (a.half + 3) / lv
+                guard t >= -ea, t <= 1 + ea, s >= -eb, s <= 1 + eb else { continue }
+                let sa = a.run[m] + simd_clamp(t, 0, 1) * lu, sb = b.run[n] + simd_clamp(s, 0, 1) * lv
+                a.crossings.append((sa, j, sb))
+                b.crossings.append((sb, i, sa))
+            }
+        }
+    }
+
+    /// How steep the banks beside a street are, on average, and how far they may reach.
+    static let bank: Float = 0.42
+    static let reach: Float = 30
+
+    /// The land between the streets goes up or down with them, so a block is as high as the streets round it, not a pit
+    /// between their banks nor a bump over their cuttings.
+    static let follow: Float = 64
+
+    /// The heights of the model and what is summed over them for each point.
+    struct Grid {
+        let h: UnsafeMutablePointer<Float>
+        let n: Int
+        let origin: float2
+        let cell: Float
+    }
+
+    /// Goes through every point within `reach` of the kerbs of every street, in bands of rows side by side:
+    /// `body(street, point, its index, how far outside the kerb, how far along the street)`. `then` sees each band after.
+    private func each(_ g: Grid, reach: Float, _ body: (Street, float2, Int, Float, Float) -> Void, then: (Range<Int>) -> Void) {
+        let bands = 48
+        DispatchQueue.concurrentPerform(iterations: bands) { band in
+            let rows = (band * g.n / bands)..<((band + 1) * g.n / bands)
+            for r in streets {
+                for k in 0..<(r.points.count - 1) {
+                    let a = r.points[k], u = r.points[k + 1] - a, l = r.run[k + 1] - r.run[k], ll = l * l, far = r.half + reach
+                    let lo = (simd_min(a, a + u) - far - g.origin) / g.cell, hi = (simd_max(a, a + u) + far - g.origin) / g.cell
+                    let i0 = Swift.max(0, Int(lo.x)), i1 = Swift.min(g.n - 1, Int(hi.x) + 1)
+                    let j0 = Swift.max(rows.lowerBound, Int(lo.y)), j1 = Swift.min(rows.upperBound - 1, Int(hi.y) + 1)
+                    guard i0 <= i1, j0 <= j1 else { continue }
+                    for j in j0...j1 {
+                        for i in i0...i1 {
+                            let p = g.origin + float2(Float(i), Float(j)) * g.cell
+                            let t = simd_clamp(simd_dot(p - a, u) / ll, 0, 1)
+                            let d = simd_length(p - (a + u * t)) - r.half
+                            if d < reach { body(r, p, j * g.n + i, d, r.run[k] + t * l) }
+                        }
+                    }
+                }
+            }
+            then((rows.lowerBound * g.n)..<(rows.upperBound * g.n))
+        }
+    }
+
+    /// Moves the land between the streets with them.
+    func lead(_ g: Grid) {
+        let weight = UnsafeMutablePointer<float3>.allocate(capacity: g.n * g.n)
+        weight.initialize(repeating: .zero, count: g.n * g.n)
+        defer { weight.deallocate() }
+        each(g, reach: AustinGrading.follow, { r, _, at, d, s in
+            guard r.leads else { return }
+            let w = 1 - smoothstep(0, AustinGrading.follow, d), o = Swift.max(d, 0) / 6
+            let q = w * w / (1 + o * o)
+            weight[at] = float3(weight[at].x + q, weight[at].y + q * r.moved(s), Swift.max(weight[at].z, w))
+        }, then: { for i in $0 where weight[i].x > 0 { g.h[i] += weight[i].y / weight[i].x * weight[i].z } })
+    }
+
+    /// Cuts the streets into the land, level from kerb to kerb, with a bank either side.
+    func carve(_ g: Grid) {
+        let weight = UnsafeMutablePointer<float3>.allocate(capacity: g.n * g.n)
+        weight.initialize(repeating: .zero, count: g.n * g.n)
+        defer { weight.deallocate() }
+        for r in streets { r.findCrossings(streets) }
+        each(g, reach: AustinGrading.reach, { r, p, at, d, s in
+            var y = r.y(s)
+            // Where another street crosses, the ground goes with that one's slope as well as its own, easing back to
+            // level across past the corner.
+            for c in r.near[Swift.min(Int(s / 8), r.near.count - 1)] {
+                let fade = 1 - smoothstep(c.other.half + 4, c.other.half + 22, abs(s - c.at))
+                if fade > 0 { y += simd_clamp(c.other.y(c.other.nearest(p).along) - c.base, -3, 3) * fade }
+            }
+            let w: Float = d <= 0 ? 1 : 1 - smoothstep(0, simd_clamp(abs(y - g.h[at]) / AustinGrading.bank, 3.5, AustinGrading.reach), d)
+            guard w > 0 else { return }
+            let q = w * w * w * r.weight / 300
+            weight[at] = float3(weight[at].x + q, weight[at].y + q * y, Swift.max(weight[at].z, w))
+        }, then: { for i in $0 where weight[i].x > 0 { g.h[i] += (weight[i].y / weight[i].x - g.h[i]) * weight[i].z } })
+    }
+}
+
+extension AustinGenerator {
+    /// The heights of the whole model: the land, the streets cut into it, then the water's own cuts.
+    func shapeLand(_ city: CityModel) {
+        let compact = plan.kind == .compact
+        let districts = compact ? AustinGenerator.compactDistricts : AustinGenerator.fullDistricts
+        let land = { (p: float2) in AustinRelief.height(p.x, p.y, compact: compact) }
+        let grading = AustinGrading()
+        for r in roadList {
+            let mid = r.points.reduce(.zero, +) / Float(r.points.count)
+            let hills = mid.x < (compact ? -820 : -1160)
+            let highway = r.width >= 30 && r.walk == 0
+            // (On Austin, Barton Springs Road goes down across Zilker's lawn and up again.)
+            let low = !compact && r.points[0] == float2(-1100, 465)
+            let s = AustinGrading.Street(r.points, width: r.width, walk: r.walk, weight: low ? 0.01 : r.width * r.width, grade: highway ? 0.08 : hills ? 0.24 : 0.11,
+                                         deepest: hills ? 7 : 12, land: low ? { AustinFeatures.lawn(land($0), $0.x, $0.y, compact: false) } : land)
+            s.leads = !low
+            pinBridge(s)
+            grading.streets.append(s)
+        }
+        var lots: [(District, [AustinGrading.Street])] = []
+        for d in districts {
+            let hills = (d.x0 + d.x1) * 0.5 < (compact ? -820 : -1160)
+            let own = AustinGenerator.streets(of: d).map {
+                AustinGrading.Street($0, width: AustinGenerator.streetWidth(d.kind), walk: 0, weight: 60, grade: hills ? 0.24 : 0.11, deepest: hills ? 7 : 12, land: land)
+            }
+            lots.append((d, Array(own.prefix(AustinGenerator.rowStreets(d).count))))
+            grading.streets += own
+        }
+        // The railway: nothing steeper than a train climbs, and the streets come to it. Its siding is beside it.
+        let P = plan.playable
+        let rail = AustinGrading.Street([float2(plan.railX + 3, P.min.z - 40), float2(plan.railX + 3, P.max.z + 40)], width: 20, walk: 0, weight: 5000, grade: 0.03,
+                                        deepest: 12, land: { land(float2(self.plan.railX, $0.y)) })
+        pinBridge(rail)
+        grading.streets.append(rail)
+        grading.settle()
+
+        city.fillHeightRows { z, x0, step, out, n in
+            let row = AustinRelief.Row(z, compact: compact)
+            for i in 0..<n { out[i] = row.height(x0 + Float(i) * step) }
+        }
+        let features = AustinFeatures(compact: compact, districts: lots)
+        let carve = plan.carve
+        city.heights.withUnsafeMutableBufferPointer {
+            grading.lead(AustinGrading.Grid(h: $0.baseAddress!, n: city.heightSize, origin: city.heightOrigin, cell: city.heightCell))
+        }
+        city.fillHeightRows { z, x0, step, out, n in
+            let near = features.rows.filter { z >= $0.z0 && z <= $0.z1 }
+            for i in 0..<n { out[i] = features.height(x0 + Float(i) * step, z, smooth: out[i], near: near) }
+        }
+        city.heights.withUnsafeMutableBufferPointer {
+            grading.carve(AustinGrading.Grid(h: $0.baseAddress!, n: city.heightSize, origin: city.heightOrigin, cell: city.heightCell))
+        }
+        city.fillHeightRows { z, x0, step, out, n in
+            for i in 0..<n { out[i] = Swift.max(0, carve(out[i], x0 + Float(i) * step, z)) }
+        }
+    }
+
+    /// A street that goes over the river comes down to its bridge's deck at both banks.
+    private func pinBridge(_ s: AustinGrading.Street) {
+        let river = AustinLand.river
+        var spans: [(Int, Int)] = [], from = -1, wet = false
+        for i in s.land.indices {
+            let p = s.point(Float(i) * s.step)
+            let d = AustinLand.distance(p, river).d - AustinLand.riverHalfWidth(p.y)
+            if d < 38 {
+                if from < 0 { from = i; wet = false }
+                // (Over the middle, not only along the bank.)
+                if d < -40 { wet = true }
+            }
+            if from >= 0 && (d >= 38 || i == s.land.count - 1) {
+                if wet { spans.append((from, i)) }
+                from = -1
+            }
+        }
+        for (a, b) in spans where a > 0 && b < s.land.count - 1 {
+            for i in a...b { s.land[i] = AustinLand.deckTop + 0.4 }
+            s.pins.append((Float(a) * s.step, AustinLand.deckTop + 0.4))
+            s.pins.append((Float(b) * s.step, AustinLand.deckTop + 0.4))
+        }
+    }
+
+    // MARK: the neighbourhoods' streets
+
+    static func rowPitch(_ k: District.Kind) -> Float { k == .mansions ? 150 : k == .warehouses ? 130 : 96 }
+    static func streetWidth(_ k: District.Kind) -> Float { k == .mansions ? 8 : 10 }
+
+    /// Where a neighbourhood's east-west streets are (z).
+    static func rowStreets(_ d: District) -> [Float] {
+        var out: [Float] = []
+        var z = d.z0 + rowPitch(d.kind) * 0.5
+        while z < d.z1 - 20 {
+            out.append(z)
+            z += rowPitch(d.kind)
+        }
+        return out
+    }
+
+    /// Its streets' lines: east-west every so often, a north-south one every few hundred metres.
+    static func streets(of d: District) -> [[float2]] {
+        var out = rowStreets(d).map { [float2(d.x0, $0), float2(d.x1, $0)] }
+        let pitch: Float = d.kind == .mansions ? 400 : 260
+        var x = d.x0 + pitch * 0.5
+        while x < d.x1 - 20 {
+            out.append([float2(x, d.z0), float2(x, d.z1)])
+            x += pitch
+        }
+        return out
+    }
+}
+
+extension CityModel {
+    /// Fills the heights a row at a time, in parallel: z, the first x, the step in x, and the row to fill (as it is).
+    func fillHeightRows(_ f: (_ z: Float, _ x0: Float, _ step: Float, _ out: UnsafeMutablePointer<Float>, _ n: Int) -> Void) {
+        let n = heightSize
+        heights.withUnsafeMutableBufferPointer { buf in
+            let p = buf.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: n) { j in
+                f(heightOrigin.y + Float(j) * heightCell, heightOrigin.x, heightCell, p + j * n, n)
+            }
+        }
+    }
+}

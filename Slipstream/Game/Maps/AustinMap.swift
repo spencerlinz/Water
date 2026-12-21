@@ -84,30 +84,10 @@ enum AustinLand {
         return s
     }
 
-    /// Where downtown's grid is: the ground there only rises and falls gently.
-    static func calm(_ x: Float, _ z: Float) -> Float {
-        1 - 0.8 * Swift.max(rect(x, z, -650, 620, -1000, 260, 120), rect(x, z, 900, 1850, -1700, -1100, 100))
-    }
-
-    static func height(_ x: Float, _ z: Float) -> Float {
-        var h: Float = z < 450 ? 17 - 0.0035 * z : 15.4 + (z - 450) * 0.022
-        h += 14 * gauss(x, z, 0, -790, 230)
-        h += 5 * gauss(x, z, 0, -1250, 380)
-        h += 12 * gauss(x, z, 380, 950, 260)
-        let wf = smoothstep(-650, -1450, x)
-        if wf > 0 { h += (38 + 48 * Noise.fbm(x / 650, z / 650, octaves: 4, seed: 3)) * wf }
-        h += 82 * gauss(x, z, -1560, -820, 170)
-        h += 3.5 * Noise.fbm(x / 260, z / 260, octaves: 3, seed: 7) * calm(x, z)
-        // Level ground for the parks and the airfield.
-        let zilker = rect(x, z, -1150, -620, 430, 1000, 90)
-        if zilker > 0 { h = h + (10 + 1.2 * Noise.fbm(x / 120, z / 120, octaves: 2, seed: 5) - h) * zilker }
-        let mueller = rect(x, z, 880, 1850, -1700, -1100, 120)
-        if mueller > 0 { h = h + (24 - h) * mueller }
-        let field = rect(x, z, 285, 355, -1250, -1110, 40)
-        if field > 0 { h = h + (21 - h) * field }
-        // Hills past the edge of the map close the view.
-        let e = Swift.max(abs(x), abs(z))
-        if e > 1900 { h += smoothstep(1950, 2900, e) * (30 + 70 * (0.5 + 0.5 * Noise.fbm(x / 500, z / 500, octaves: 3, seed: 11))) }
+    /// What is cut into the shaped land (`AustinGround.swift`) last: the interstate's ramps, the creek's canyon, the river
+    /// and the pool. `land` is the ground's height at (x, z) before them.
+    static func carve(_ land: Float, _ x: Float, _ z: Float) -> Float {
+        var h = land
         // I-35's decks come down to the ground on embankments at their north ends.
         if z < -950 && z > -1400 {
             let side = Swift.max(0, abs(x - 560) - 20) * 0.7
@@ -118,8 +98,10 @@ enum AustinLand {
         let c = distance(float2(x, z), fullCreek)
         if c.d < 260 {
             let floor = 5.5 + Swift.max(0, c.along - 550) * 0.03
-            let exits = Noise.value(c.along / 90, 0, seed: 21) > 0.35
-            let slope: Float = exits ? 0.55 : 1.6 + 0.4 * Noise.value(c.along / 40, 3, seed: 23)
+            // A cliff most of the way, easing to a slope that can be walked here and there.
+            let exits = smoothstep(0.12, 0.42, Noise.value(c.along / 90, 0, seed: 21))
+            let cliff = 1.6 + 0.4 * Noise.value(c.along / 40, 3, seed: 23)
+            let slope = cliff + (0.55 - cliff) * exits
             // The walls wander in and out and have ledges.
             let wd = c.d + 7 * Noise.value(c.along / 70, 1, seed: 22) + 2.5 * Noise.value(c.along / 17, x / 23 + z / 29, seed: 24)
             // A rounded foot where the floor meets the wall.
@@ -179,8 +161,8 @@ final class AustinGenerator {
         city = CityModel(half: plan.half, heightCell: 2, heightMargin: 1024)
         city.waterLevel = AustinLand.waterLevel
         city.pools = [(AustinLand.pool.x0, AustinLand.pool.x1, AustinLand.pool.z0, AustinLand.pool.z1, AustinLand.pool.level)]
-        let height = plan.height
-        city.fillHeights { height($0, $1) }
+        listRoads()
+        shapeLand(city)
         terrain = city.makeTerrain()
         let t1 = Date()
         b = CityBuilder(city: city, terrain: terrain, seed: 0x5EED_A057)
@@ -309,8 +291,8 @@ final class AustinGenerator {
     static let gridZ: [(Float, Float)] = [(210, 24), (125, 16), (40, 16), (-45, 16), (-130, 18), (-215, 18), (-300, 16), (-385, 16),
                                           (-470, 16), (-555, 16), (-640, 18), (-725, 14), (-810, 14), (-900, 14), (-1000, 22)]
 
-    func roads() {
-        let c = city!
+    /// Which roads there are: the land is graded to them (`AustinGround.swift`) before they are painted.
+    func listRoads() {
         if plan.kind == .compact { compactArterials() } else {
         // Arterials, north-south.
         road([float2(-600, -2048), float2(-600, 2048)], width: 24, walk: 3)                  // Lamar
@@ -351,7 +333,10 @@ final class AustinGenerator {
         // I-35 at ground level: north of its decks, and south over the river.
         road([float2(560, -1400), float2(560, -2048)], width: 40, walk: 0)
         road([float2(560, 100), float2(560, 2048)], width: 40, walk: 0)
+    }
 
+    func roads() {
+        let c = city!
         // Paint them: sidewalks first, then the carriageway over them. Nothing on the water.
         let wet: (Float, Float) -> Bool = { x, z in self.g(x, z) < c.waterLevel + 1.2 }
         for r in roadList where r.walk > 0 {
@@ -1261,34 +1246,35 @@ final class AustinGenerator {
         enum Kind { case bungalows, ranch, mansions, warehouses, apartments, mixed }
     }
 
+    static let fullDistricts: [District] = [
+        District(x0: -600, x1: 520, z0: -2000, z1: -1500, kind: .bungalows),      // Hyde Park
+        District(x0: -1130, x1: -620, z0: -1950, z1: -1020, kind: .bungalows),    // Rosedale, Tarrytown north
+        District(x0: -1130, x1: -620, z0: -1000, z1: 190, kind: .ranch),          // Tarrytown, Clarksville
+        District(x0: -620, x1: 520, z0: -995, z1: -910, kind: .mixed),            // north of the Capitol
+        District(x0: -600, x1: -160, z0: -900, z1: -650, kind: .mixed),           // either side of the Capitol
+        District(x0: 160, x1: 515, z0: -900, z1: -650, kind: .mixed),
+        District(x0: 620, x1: 1040, z0: -1000, z1: 190, kind: .warehouses),       // East Austin by the railway
+        District(x0: 1060, x1: 2000, z0: -1000, z1: 260, kind: .bungalows),       // East Austin
+        District(x0: 620, x1: 880, z0: -2000, z1: -1010, kind: .bungalows),       // Cherrywood
+        District(x0: 900, x1: 2000, z0: -2000, z1: -1450, kind: .ranch),          // north of Mueller
+        District(x0: 900, x1: 2000, z0: -1240, z1: -1010, kind: .apartments),     // Mueller's new streets
+        District(x0: -580, x1: -60, z0: 490, z1: 2000, kind: .bungalows),         // Bouldin Creek
+        District(x0: 60, x1: 1000, z0: 600, z1: 2000, kind: .bungalows),          // Travis Heights
+        District(x0: 200, x1: 1000, z0: 480, z1: 600, kind: .apartments),         // Riverside
+        District(x0: 1020, x1: 2000, z0: 480, z1: 2000, kind: .ranch),            // south-east
+        District(x0: -1130, x1: -620, z0: 1000, z1: 2000, kind: .ranch),          // Barton Hills
+        District(x0: -2000, x1: -1170, z0: 300, z1: 2000, kind: .mansions),       // West Lake Hills
+        District(x0: -2000, x1: -1170, z0: -2000, z1: -1050, kind: .mansions),    // north-west hills
+        District(x0: -1500, x1: -1170, z0: -1000, z1: 250, kind: .mansions),      // Bonnell's slopes
+    ]
+
     func neighborhoods() {
         if plan.kind == .compact {
             compactNeighborhoods()
             return
         }
-        let districts: [District] = [
-            District(x0: -600, x1: 520, z0: -2000, z1: -1500, kind: .bungalows),      // Hyde Park
-            District(x0: -1130, x1: -620, z0: -1950, z1: -1020, kind: .bungalows),    // Rosedale, Tarrytown north
-            District(x0: -1130, x1: -620, z0: -1000, z1: 190, kind: .ranch),          // Tarrytown, Clarksville
-            District(x0: -620, x1: 520, z0: -995, z1: -910, kind: .mixed),            // north of the Capitol
-            District(x0: -600, x1: -160, z0: -900, z1: -650, kind: .mixed),           // either side of the Capitol
-            District(x0: 160, x1: 515, z0: -900, z1: -650, kind: .mixed),
-            District(x0: 620, x1: 1040, z0: -1000, z1: 190, kind: .warehouses),       // East Austin by the railway
-            District(x0: 1060, x1: 2000, z0: -1000, z1: 260, kind: .bungalows),       // East Austin
-            District(x0: 620, x1: 880, z0: -2000, z1: -1010, kind: .bungalows),       // Cherrywood
-            District(x0: 900, x1: 2000, z0: -2000, z1: -1450, kind: .ranch),          // north of Mueller
-            District(x0: 900, x1: 2000, z0: -1240, z1: -1010, kind: .apartments),     // Mueller's new streets
-            District(x0: -580, x1: -60, z0: 490, z1: 2000, kind: .bungalows),         // Bouldin Creek
-            District(x0: 60, x1: 1000, z0: 600, z1: 2000, kind: .bungalows),          // Travis Heights
-            District(x0: 200, x1: 1000, z0: 480, z1: 600, kind: .apartments),         // Riverside
-            District(x0: 1020, x1: 2000, z0: 480, z1: 2000, kind: .ranch),            // south-east
-            District(x0: -1130, x1: -620, z0: 1000, z1: 2000, kind: .ranch),          // Barton Hills
-            District(x0: -2000, x1: -1170, z0: 300, z1: 2000, kind: .mansions),       // West Lake Hills
-            District(x0: -2000, x1: -1170, z0: -2000, z1: -1050, kind: .mansions),    // north-west hills
-            District(x0: -1500, x1: -1170, z0: -1000, z1: 250, kind: .mansions),      // Bonnell's slopes
-        ]
         var r = SplitMix(808)
-        for d in districts { district(d, r: &r) }
+        for d in AustinGenerator.fullDistricts { district(d, r: &r) }
         pois.append(PointOfInterest(name: "East Side", center: float3(1250, g(1250, -350), -350), radius: 420, tier: 1))
         pois.append(PointOfInterest(name: "Hyde Park", center: float3(0, g(0, -1750), -1750), radius: 360, tier: 0))
         pois.append(PointOfInterest(name: "Tarrytown", center: float3(-880, g(-880, -500), -500), radius: 380, tier: 0))
@@ -1300,16 +1286,11 @@ final class AustinGenerator {
     func district(_ d: District, r: inout SplitMix) {
         let c = city!
         // Local streets: east-west every so often, a north-south one every few hundred metres.
-        let rowPitch: Float = d.kind == .mansions ? 150 : d.kind == .warehouses ? 130 : 96
+        let rowPitch = AustinGenerator.rowPitch(d.kind)
         let colPitch: Float = d.kind == .mansions ? 400 : 260
-        var streetsZ: [Float] = []
-        var z = d.z0 + rowPitch * 0.5
-        while z < d.z1 - 20 {
-            streetsZ.append(z)
-            z += rowPitch
-        }
+        let streetsZ = AustinGenerator.rowStreets(d)
         let wet: (Float, Float) -> Bool = { x, z in self.g(x, z) < c.waterLevel + 1.2 || self.b.occupancy(x, z) == 3 }
-        let streetW: Float = d.kind == .mansions ? 8 : 10
+        let streetW = AustinGenerator.streetWidth(d.kind)
         for sz in streetsZ {
             let pts = [float2(d.x0, sz), float2(d.x1, sz)]
             c.paintLine(pts, width: streetW, .asphalt, unless: { $0 == .runway || $0 == .turf }, skip: wet)

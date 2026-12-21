@@ -196,6 +196,7 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
         if (f.W > 0.0 && f.W < 1.7) h.shift = f.nw * (1.7 - f.W);
     }
     if (h.cover < 1.0 || h.top > 0.0) {
+        bool beside = false;
         for (uint i = 0; i < count; ++i) {
             constant RoadLink &l = links[list[i]];
             int kind = int(l.d.w);
@@ -216,7 +217,8 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
                     h.path = int(list[i]);
                     h.f.s = s; h.f.v = v; h.f.D = d; h.f.n = g; h.f.W = d;
                 }
-                if (kind == roadPath && d > 0.0 && d < 1.3 && all(h.shift == 0.0)) h.shift = g * (1.6 - d);
+                // What the cover map has of it past its edges is left out.
+                if (kind == roadPath && d > 0.0 && d < 1.3 && !beside) { h.shift += g * (1.6 - d); beside = true; }
             }
         }
     }
@@ -683,10 +685,10 @@ static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant Fram
     // The stone in it (`road_grain`), 1 on average, and how it leans.
     float3 tex = wearTex.sample(linearRepeat, h.p / 2.6, 1).rgb;
     // Gone before the tile can be seen to repeat.
-    float close = smoothstep(0.045, 0.010, fine);
+    float close = 1.0 - smoothstep(0.004, 0.16, fine);
     float grain = mix(1.0, tex.r * 2.0, close);
     RoadSurface o;
-    o.ts = float3((tex.gb * 2.0 - 1.0) * (0.42 * close), 1.0);
+    o.ts = float3((tex.gb * 2.0 - 1.0) * (0.24 * close * close), 1.0);
     o.tilt = 0.0;
     RoadLook a;
     if (h.path >= 0) {

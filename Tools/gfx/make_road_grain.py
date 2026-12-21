@@ -45,8 +45,13 @@ def blur(a, n):
     for _ in range(n):
         a = (a + np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) + np.roll(a, -1, 1)) / 5
     return a
-height = blur(height, 2); tone = blur(tone, 1)
-tone = .5 + (tone - tone.mean()) * (.20 / tone.std())
+def even(a, sigma):
+    """Nothing in it wider than a few stones, or the tile shows as it repeats."""
+    f = np.fft.fftfreq(N)
+    g = np.exp(-2 * (np.pi * sigma) ** 2 * (f[:, None] ** 2 + f[None, :] ** 2))
+    return a - np.fft.ifft2(np.fft.fft2(a) * g).real
+height = blur(height, 2); tone = even(blur(tone, 1), 14)
+tone = .5 + (tone - tone.mean()) * (.15 / tone.std())
 nx = (np.roll(height, 1, 1) - np.roll(height, -1, 1)); nz = (np.roll(height, 1, 0) - np.roll(height, -1, 0))
 k = .55
 out = np.stack([tone, .5 + nx * k, .5 + nz * k], -1)

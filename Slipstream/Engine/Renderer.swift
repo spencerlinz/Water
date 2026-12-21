@@ -984,7 +984,6 @@ final class Renderer {
             cascadeReach = [r0 + 40, r1 + 200]
             ws.debris = f.debris
             ws.vegetation?.treeDetail = quality.treeDetail
-            ws.vegetation?.fineShade = quality.step >= 3
             ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
         }
         grove?.prepare(eye: f.eye, viewProj: viewProj, planes: WorldStream.Frustum(viewProj).planes, detail: quality.treeDetail, fineShade: quality.step >= 3, time: f.time)

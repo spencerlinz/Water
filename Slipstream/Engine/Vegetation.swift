@@ -126,7 +126,7 @@ final class Vegetation {
     /// In the wide shadow cascade impostors take over much sooner: a tree's shade far off needs no leaves.
     static let shadowImpFrom: Float = 50
     /// The graphics slider's (`GraphicsQuality.treeDetail`): all three distances above times this.
-    var treeDetail: Float = 1 { didSet { treeDetail *= Vegetation.detailTest } }
+    var treeDetail: Float = 1 { didSet { fineShade = treeDetail >= 1; treeDetail *= Vegetation.detailTest } }
     /// For seeing the levels side by side: SLIPSTREAM_TREE_DETAIL=0.1 brings them all that much nearer.
     static let detailTest = Float(ProcessInfo.processInfo.environment["SLIPSTREAM_TREE_DETAIL"] ?? "") ?? 1
     /// Whether the trees by the eye throw the shade of their full meshes (the upper graphics steps).

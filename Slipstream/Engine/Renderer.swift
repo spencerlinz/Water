@@ -141,8 +141,11 @@ final class RenderFrame {
     var lightning = float4.zero
     /// The lit street lights nearest the eye at night (`CITY_LAMPS` at most): where, how far each reaches, its colour.
     var cityLamps: [(position: float3, radius: Float, color: float3)] = []
+    /// The rain falling round the eye (`WeatherFX`, drawn by `RainPass`), nil for none.
+    var rain: RainField?
 
     func reset() {
+        rain = nil
         voidLook = 0
         items.removeAll(keepingCapacity: true)
         skins.removeAll(keepingCapacity: true)
@@ -257,6 +260,8 @@ final class Renderer {
     /// The big map, drawn in streamed chunks (`WorldStream`) instead of one static buffer.
     private(set) var worldStream: WorldStream?
     private var library: MTLLibrary?
+    /// Falling rain and wet ground's reflections.
+    private var rainPass: RainPass?
 
     init?(device: MTLDevice) {
         self.device = device
@@ -357,6 +362,8 @@ final class Renderer {
             return false
         }
         library = lib
+        rainPass = RainPass(device: device, library: lib)
+        if rainPass == nil { print("Rain pipelines failed: rain is not drawn") }
         func fn(_ n: String) -> MTLFunction { lib.makeFunction(name: n)! }
         func make(_ vs: String, _ fs: String?, color: MTLPixelFormat?, depth: Bool, blend: Bool = false) -> MTLRenderPipelineState? {
             let d = MTLRenderPipelineDescriptor()
@@ -1292,6 +1299,28 @@ final class Renderer {
         enc.setCullMode(.none)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
+        // Wet ground mirrors what is on screen round it: a pass of its own over the scene so far, then on with the scene's.
+        if let wet = rainPass, RainPass.mirrors(wet: environment.wet, step: quality.step) {
+            enc.endEncoding()
+            wet.encodeWetGround(cb, target: hdr, copy: hdrCopy, depth: depth, sky: skyTexture, uniforms: &uniforms)
+            let again = MTLRenderPassDescriptor()
+            again.colorAttachments[0].texture = hdr
+            again.colorAttachments[0].loadAction = .load
+            again.colorAttachments[0].storeAction = .store
+            again.depthAttachment.texture = depth
+            again.depthAttachment.loadAction = .load
+            again.depthAttachment.storeAction = .store
+            guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
+            enc = next
+            enc.label = "after wet ground"
+            enc.setFrontFacing(.counterClockwise)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentTexture(skyTexture, index: 3)
+            enc.setFragmentTexture(shadowTexture, index: 4)
+            enc.setFragmentTexture(vmShadowTexture, index: 5)
+        }
+
         if let ws = worldStream {
             var copied = false
             if ws.waterInView {
@@ -1416,6 +1445,12 @@ final class Renderer {
             enc.setVertexBuffer(b, offset: o, index: 0)
             enc.setFragmentTexture(textures.white, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: waterSpray.count)
+        }
+
+        if let rain = f.rain, let rp = rainPass {
+            let right = normalize(cross(forward, up))
+            rp.encodeRain(enc, rain, eye: f.eye, right: right, up: normalize(cross(right, forward)), fovY: f.fovY, height: hdr.height,
+                          step: quality.step) { upload($0) }
         }
 
         // Smoke grenades' clouds (`Shaders/Smoke.msl`), over all of that and under the gun in hand: a pass of their own

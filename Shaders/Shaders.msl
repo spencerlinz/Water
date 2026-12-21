@@ -301,54 +301,7 @@ static float weatherNoise(float2 p) {
     return mix(mix(weatherHash(i), weatherHash(i + float2(1, 0)), u.x), mix(weatherHash(i + float2(0, 1)), weatherHash(i + float2(1, 1)), u.x), u.y);
 }
 
-// Rings spreading where drops land in standing water: the slope they give its surface, across x and z.
-static float2 rainRipples(float2 p, float t) {
-    const float cell = 0.3;
-    float2 g = floor(p / cell);
-    float2 slope = 0.0;
-    for (int j = -1; j <= 1; ++j) {
-        for (int i = -1; i <= 1; ++i) {
-            float2 c = g + float2(i, j);
-            float h = weatherHash(c), h2 = weatherHash(c + 31.7);
-            float life = fract(t * 1.7 + h * 9.0);
-            float2 d = p - (c + float2(h, h2)) * cell;
-            float r = length(d);
-            float x = (r - life * 0.26) / 0.02;
-            float wave = sin(x * 2.2) * exp(-x * x * 0.3) * (1.0 - life) * (1.0 - life);
-            slope += d / max(r, 1e-3) * wave;
-        }
-    }
-    return slope;
-}
-
-// Out in the rain (`frame.weather.x`, how wet): darker and shinier the more it faces up and the more of the sky it sees,
-// the bumps of its texture filled in. On the flat (`puddles`), standing water: near black, mirror-smooth, rippled by the
-// rain near the eye.
-static void rainSurface(thread float3 &albedo, thread float &rough, thread float &specular, thread float3 &N,
-                        float3 geomN, float3 world, float skyVis, float camDist, bool puddles, constant FrameUniforms &frame) {
-    float wet = frame.weather.x * smoothstep(0.3, 0.7, skyVis);
-    if (wet <= 0.001) return;
-    float up = saturate(geomN.y);
-    // Walls take it in runs; what faces up is soaked.
-    float w = wet * mix(0.6, 1.0, up);
-    albedo *= mix(1.0, 0.5, w);
-    albedo = mix(albedo, albedo * albedo * 2.0, w * 0.2);
-    rough = mix(rough, min(rough, mix(0.42, 0.2, up)), w);
-    specular = mix(specular, max(specular, 1.0), w);
-    N = normalize(mix(N, geomN, w * mix(0.3, 0.65, up)));
-    if (!puddles || up < 0.97) return;
-    float n = weatherNoise(world.xz * 0.42) * 0.6 + weatherNoise(world.xz * 1.4 + 7.1) * 0.3 + weatherNoise(world.xz * 5.1) * 0.1;
-    float puddle = smoothstep(0.63, 0.67, n) * saturate(wet * 2.0 - 1.0);
-    if (puddle <= 0.0) return;
-    albedo *= mix(1.0, 0.3, puddle);
-    rough = mix(rough, 0.03, puddle);
-    float3 flat = geomN;
-    if (frame.weather.y > 0.0 && camDist < 35.0) {
-        float2 sl = rainRipples(world.xz, frame.time) * 0.16 * frame.weather.y * (1.0 - camDist / 35.0);
-        flat = normalize(geomN + float3(sl.x, 0.0, sl.y));
-    }
-    N = normalize(mix(N, flat, puddle));
-}
+#include "Gfx/Rain.msl"
 
 // The street lights near the eye at night (`frame.lampPos`): light with no shadow, falling off with distance and gone at
 // each one's reach.
@@ -677,6 +630,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     // What faces down reflects the ground, darker and warmer than the sky: metal gets a horizon line across it.
     float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
     env = mix(env, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, below);
+    if (frame.weather.x > 0.0 && draw.viewModel < 0.5) env = wetHorizon(env, R, normalize(in.normal), frame);
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
     float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
     float4 r = rough * c0 + c1;
@@ -726,6 +680,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
 
     // Distance haze
     color = applyFog(color, in.world, camDist, frame);
+    if (frame.weather.x > 0.0 && draw.useBaked == 0.0 && draw.viewModel < 0.5) return float4(color, wetMirror(normalize(in.normal), in.light.a, false, frame));
     return float4(color, 1.0);
 }
 
@@ -1226,6 +1181,7 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.45);
     float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
     env = mix(env, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, below);
+    if (frame.weather.x > 0.0) env = wetHorizon(env, R, geomN, frame);
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
     float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
     float4 r = rough * c0 + c1;
@@ -1634,6 +1590,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
         float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
         color += emit * keep;
     }
+    if (frame.weather.x > 0.0 && style == 0u) return float4(color, wetMirror(Ng, in.ao, false, frame));
     return float4(color, 1.0);
 }
 
@@ -1806,6 +1763,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         s.albedo *= 1.0 - 0.85 * burnt;
         rough = mix(rough, 1.0, burnt);
     }
+    rough = soaksRain(rough, street < 0.5, frame);
     float3 ground = shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap);
     if (burnt > 0.0) ground += emberGlow(in.world, frame.time) * burnt * 0.7;
     // At night, the streets further off than the street lights drawn one by one (`frame.lampPos`): lit as they are on
@@ -1817,6 +1775,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         float pools = 0.55 + 0.45 * weatherNoise(in.world.xz / 26.0);
         ground += s.albedo * float3(1.0, 0.72, 0.45) * (0.9 * street * far * keep * pools);
     }
+    if (frame.weather.x > 0.0) return float4(ground, wetMirror(Ng, vis, street < 0.5, frame));
     return float4(ground, 1.0);
 }
 

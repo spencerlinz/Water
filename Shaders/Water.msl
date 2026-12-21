@@ -60,44 +60,44 @@ static float waterShadow(float3 world, float camDist, constant FrameUniforms &fr
     return result;
 }
 
-// The scene's distance along the view axis at a point of the screen (reversed, infinitely far depth: `near` over it).
-static float sceneViewZ(depth2d<float> depthTex, float2 uv, float near) {
-    float d = depthTex.sample(pointClamp, uv);
-    return d > 0.0 ? near / d : 1e6;
+// Screen-space reflections, shared with wet streets.
+#include "Gfx/ScreenTrace.msl"
+#include "Gfx/WetGround.msl"
+#include "Gfx/RainFall.msl"
+
+// One size of the wind's waves, from the detail texture `tile` metres across, running at `run` (m/s): adds its slope, as
+// much of it as this distance shows, and what is too fine to see here to `lost`, the spread of slopes inside a pixel.
+static void addWaves(thread float2 &slope, thread float &lost, texture2d<float> detail, float2 p, float2x2 turn, float2 run, float time,
+                     float tile, float amp, float footprint) {
+    float seen = 1.0 - smoothstep(tile * 0.10, tile * 0.5, footprint);
+    if (seen > 0.0) {
+        float2 s = detail.sample(linearRepeat, (turn * p - run * time) / tile).rg;
+        // (Turned back: the texture's axes are the turned ones.)
+        slope += (s * turn) * (amp * seen);
+    }
+    lost += amp * amp * 0.09 * (1.0 - seen * seen);
 }
 
-// Reflection from the scene on screen: a ray from the surface, in steps growing with distance, until it passes behind
-// something drawn, then halved back to where it met it. Alpha says how sure it is (fading at the screen's edges).
-static float4 traceReflection(float3 P, float3 R, float near, constant FrameUniforms &frame,
-                              depth2d<float> depthTex, texture2d<float> colorTex) {
-    float t = 0.35, prev = 0.0;
-    for (int i = 0; i < 18; ++i) {
-        float3 q = P + R * t;
-        float4 c = frame.viewProj * float4(q, 1.0);
-        if (c.w < 0.06) break;
-        float2 uv = float2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
-        if (any(uv < 0.0) || any(uv > 1.0)) break;
-        float diff = c.w - sceneViewZ(depthTex, uv, near);
-        if (diff > 0.0) {
-            // Passed behind something between the last step and this one: halve back to where, then make sure it
-            // met that surface rather than passing behind something thin in front of it.
-            float a = prev, b = t;
-            diff = 1e6;
-            for (int k = 0; k < 6; ++k) {
-                float m = (a + b) * 0.5;
-                float4 cm = frame.viewProj * float4(P + R * m, 1.0);
-                float2 um = float2(cm.x / cm.w * 0.5 + 0.5, 0.5 - cm.y / cm.w * 0.5);
-                float dm = cm.w - sceneViewZ(depthTex, um, near);
-                if (dm > 0.0) { b = m; uv = um; diff = dm; } else { a = m; }
-            }
-            if (diff > 0.5 + b * 0.05) break;
-            float2 e = smoothstep(0.0, 0.07, uv) * smoothstep(1.0, 0.93, uv);
-            return float4(colorTex.sample(linearClamp, uv).rgb, e.x * e.y * smoothstep(450.0, 200.0, b));
-        }
-        prev = t;
-        t = t * 1.38 + 0.3;
+// The street lights near the eye glinting off the water at night.
+static float3 waterLamps(float3 P, float3 N, float3 V, float NoV, float a2, constant FrameUniforms &frame) {
+    float3 sum = 0.0;
+    int n = int(frame.lampInfo.x);
+    for (int k = 0; k < n; ++k) {
+        float3 d = frame.lampPos[k].xyz - P;
+        float d2 = dot(d, d);
+        // Seen in the water from much further than they light it.
+        float r = frame.lampPos[k].w * 4.0;
+        if (d2 >= r * r) continue;
+        float3 L = d * rsqrt(max(d2, 1e-3));
+        float3 H = normalize(L + V);
+        float NoH = saturate(dot(N, H));
+        float dd = NoH * NoH * (a2 - 1.0) + 1.0;
+        float D = a2 / (M_PI_F * dd * dd);
+        float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(V, H)), 5.0);
+        float fall = 1.0 - d2 / (r * r);
+        sum += min(frame.lampColor[k].rgb * (fall * fall / (d2 + 1.0) * D * F * 0.25 / max(NoV, 0.05)), float3(6.0));
     }
-    return float4(0.0);
+    return sum;
 }
 
 fragment float4 water_fs(WaterOut in [[stage_in]],
@@ -110,6 +110,8 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
                          depth2d<float> sceneDepth [[texture(6)]],
                          texture2d<float> detail [[texture(7)]]) {
     float3 P = in.world;
+    float2 px = in.position.xy;
+    float footprint = max(length(dfdx(P.xz)), length(dfdy(P.xz)) * 0.35);
     // Nothing over ground that stands above the surface: far off the ground is drawn coarser than it is.
     float2 ht = (P.xz - city.heightOrigin) / city.heightCell;
     int2 h0 = int2(floor(ht));
@@ -118,6 +120,7 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
                     mix(terrainHeightAt(heights, h0 + int2(0, 1)), terrainHeightAt(heights, h0 + int2(1, 1)), hf.x), hf.y);
     if (bed > P.y + 0.3) discard_fragment();
 
+    float step = frame.gfx.x;
     float3 toCam = frame.cameraPos - P;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
@@ -127,44 +130,79 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
     float white = saturate(in.white);
     float trail = saturate(in.trail);
     float clarity = saturate(in.clarity);
-
-    // Ripples dragged along by the current: long swells and short chop, rougher the faster and whiter it runs; on still
-    // water, the wind's catspaws drifting over it in patches.
-    // Fine detail only near enough to be seen: far off it is lost in the texture's smaller mips anyway.
     float close = 1.0 - smoothstep(110.0, 200.0, camDist);
-    float offset = detail.sample(linearRepeat, P.xz / 173.0).b * 2.0;
-    float4 big = flowDetail(detail, P.xz / 8.0, flow / 8.0, time, 2.0, offset);
-    float4 small = float4(0.0, 0.0, 0.45, 0.2);
-    if (close > 0.0) small = mix(small, flowDetail(detail, P.xz / 2.2, flow / 2.2, time, 1.0, offset + 0.3), close);
-    float2 wind = float2(0.82, 0.57);
-    float gust = smoothstep(0.3, 0.75, detail.sample(linearRepeat, (P.xz - wind * time * 2.0) / 120.0).b);
-    float still = 1.0 - saturate(speed / 0.5);
-    float2 cat = detail.sample(linearRepeat, (P.xz - wind * time * 0.6) / 1.5).rg;
-    if (close > 0.0 && still > 0.0) cat += detail.sample(linearRepeat, (P.xz - float2(-0.45, 0.89) * time * 0.45) / 0.85 + 0.5).rg * 0.7 * close;
-    float churn = saturate(speed / 1.3) + white * 1.4;
-    float2 slope = big.rg * (0.16 + 0.32 * churn) + small.rg * (0.09 + 0.26 * churn) + cat * (0.035 + 0.09 * gust) * still;
-    // White water boils: the surface heaves in lumps that come and go.
-    if (white > 0.05) {
-        float2 boil = detail.sample(linearRepeat, P.xz / 3.1 + float2(time * 0.13, -time * 0.11)).rg
-                    - detail.sample(linearRepeat, P.xz / 2.3 - float2(time * 0.09, time * 0.17)).rg;
-        slope += boil * 0.45 * white;
-    }
-    float3 N = normalize(float3(-slope.x, 1.0, -slope.y));
-    // Ripples turned away from the eye would show their backs: lean them back toward it.
-    float NoV = dot(N, V);
-    if (NoV < 0.02) { N = normalize(N + V * (0.02 - NoV)); NoV = 0.02; }
+    float jitter = screenNoise(px);
 
     // What is under the surface, from the copy of the scene.
     float2 size = float2(sceneColor.get_width(), sceneColor.get_height());
-    float2 uv = in.position.xy / size;
+    float2 uv = px / size;
     float near = (frame.viewProj * float4(P, 1.0)).z;
     float surfZ = -(frame.view * float4(P, 1.0)).z;
     float rayScale = camDist / max(surfZ, 1e-4);
     float sceneZ0 = sceneViewZ(sceneDepth, uv, near);
     float thick0 = max(sceneZ0 - surfZ, 0.0) * rayScale;
     float depth0 = max(P.y - (frame.cameraPos.y - V.y * sceneZ0 * rayScale), 0.0);
+
+    // The wind over open water: patches where it ruffles the surface and slicks it leaves alone, drifting down it, and
+    // long lanes of both along the way it blows. Less of it in the lee of the banks, and on a pool.
+    const float2 wind = float2(0.82, 0.57);
+    float2 lane = float2(dot(P.xz, wind), dot(P.xz, float2(-wind.y, wind.x)));
+    float gusts = detail.sample(linearRepeat, (P.xz - wind * time * 2.2) / 210.0).b;
+    float lanes = detail.sample(linearRepeat, float2(lane.x * 0.0021 - time * 0.004, lane.y * 0.011)).b;
+    float ruffle = smoothstep(0.28, 0.72, gusts * 0.6 + lanes * 0.4);
+    float still = 1.0 - saturate((speed - 0.12) / 0.5);
+    float reach = mix(1.0, 0.55, smoothstep(0.75, 1.0, clarity)) * mix(0.45, 1.0, saturate((P.y - bed) / 1.6));
+    float blow = (0.3 + 0.95 * ruffle) * reach * (0.35 + 0.65 * still);
+
+    float2 slope = 0.0;
+    float lost = 0.0;
+    float4 big = float4(0.0, 0.0, 0.45, 0.2), small = big;
+    float churn = saturate(speed / 1.3) + white * 1.4;
+    // Long waves, chop crossing them, then ripples, each running the way the wind drives it but none quite along it.
+    addWaves(slope, lost, detail, P.xz, float2x2(0.92, 0.39, -0.39, 0.92), float2(1.5, 0.2), time, 17.0, 0.10 * blow, footprint);
+    addWaves(slope, lost, detail, P.xz, float2x2(0.64, -0.77, 0.77, 0.64), float2(0.3, 1.0), time, 6.3, 0.15 * blow, footprint);
+    addWaves(slope, lost, detail, P.xz, float2x2(0.97, 0.26, -0.26, 0.97), float2(0.55, 0.35), time, 2.3, 0.19 * blow, footprint);
+    addWaves(slope, lost, detail, P.xz, float2x2(0.34, 0.94, -0.94, 0.34), float2(0.4, -0.2), time, 0.9, 0.20 * blow, footprint);
+    if (step > 1.5 && camDist < 30.0) {
+        float a = 0.18 * blow * (1.0 - camDist / 30.0);
+        addWaves(slope, lost, detail, P.xz, float2x2(0.8, -0.6, 0.6, 0.8), float2(0.16, 0.22), time, 0.37, a, footprint);
+    }
+    // Ripples dragged along by the current, rougher the faster and whiter it runs.
+    float offset = detail.sample(linearRepeat, P.xz / 173.0).b * 2.0;
+    if (speed > 0.13 || trail > 0.02 || white > 0.02) {
+        big = flowDetail(detail, P.xz / 8.0, flow / 8.0, time, 2.0, offset);
+        if (close > 0.0) small = mix(small, flowDetail(detail, P.xz / 2.2, flow / 2.2, time, 1.0, offset + 0.3), close);
+        slope += big.rg * (0.10 + 0.34 * churn) * (1.0 - still * 0.6) + small.rg * (0.07 + 0.28 * churn) * (1.0 - still * 0.6);
+    } else {
+        big = detail.sample(linearRepeat, (P.xz - wind * time * 0.1) / 8.0);
+        small = detail.sample(linearRepeat, (P.xz - wind * time * 0.07) / 1.7);
+    }
+    // White water boils: the surface heaves in lumps that come and go.
+    if (white > 0.05) {
+        float2 boil = detail.sample(linearRepeat, P.xz / 3.1 + float2(time * 0.13, -time * 0.11)).rg
+                    - detail.sample(linearRepeat, P.xz / 2.3 - float2(time * 0.09, time * 0.17)).rg;
+        slope += boil * 0.55 * white;
+    }
+    // Rings spreading from what stands in it: a pier, a trunk, a post, someone wading, seen just behind the surface.
+    float away = thick0 * length(V.xz);
+    float beside = smoothstep(0.25, 0.5, depth0) * (1.0 - smoothstep(0.0, 1.6, away)) * close;
+    if (beside > 0.0) {
+        float2 dir = V.xz / max(length(V.xz), 1e-3);
+        slope += dir * (sin(away * 13.0 - time * 3.6 + offset * 5.0) * 0.12 * beside * beside);
+    }
+    // Rain: rings near, and the whole surface dulled by them further off.
+    if (frame.weather.y > 0.0) {
+        slope += rainPits(P.xz, camDist, frame) * 1.3;
+        lost += 0.012 * frame.weather.y * smoothstep(8.0, 34.0, camDist);
+    }
+    float sigma = sqrt(lost);
+    float3 N = normalize(float3(-slope.x, 1.0, -slope.y));
+    // Ripples turned away from the eye would show their backs: lean them back toward it.
+    float NoV = dot(N, V);
+    if (NoV < 0.02) { N = normalize(N + V * (0.02 - NoV)); NoV = 0.02; }
+
     // Bent by the ripples, more the deeper the bed; never toward something standing in front of the water.
-    float2 ruv = uv + N.xz * (min(depth0, 3.0) * 0.2 / max(camDist, 1.5));
+    float2 ruv = uv + N.xz * (min(depth0, 3.0) * 0.22 / max(camDist, 1.5));
     float sceneZ = sceneViewZ(sceneDepth, ruv, near);
     if (sceneZ < surfZ + 0.02) { ruv = uv; sceneZ = sceneZ0; }
     float thick = max(sceneZ - surfZ, 0.0) * rayScale;
@@ -177,64 +215,87 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
 
     // Caustics: the ripples focus the sun into a moving net of light on a shallow, sunlit bed.
     if (depth > 0.02 && depth < 7.0 && close > 0.0) {
-        float2 cp = under.xz + frame.sunDir.xz / max(frame.sunDir.y, 0.25) * depth;
+        float2 cp = under.xz + frame.sunDir.xz / max(frame.sunDir.y, 0.25) * depth + slope * depth * 0.6;
         float2 drift = flow * 0.35;
-        float c1 = detail.sample(linearRepeat, (cp - drift * time) / 2.7 + time * float2(0.019, 0.011)).a;
-        float c2 = detail.sample(linearRepeat, (cp - drift * time) / 2.1 - time * float2(0.014, -0.022) + 0.31).a;
-        float k = smoothstep(0.0, 0.3, depth) * exp(-depth * 0.4) * shadow * sunUp * (0.5 + 0.5 * clarity) * (1.0 - white) * close;
-        behind *= 1.0 + min(c1, c2) * 2.4 * k;
+        float blur = 0.6 + depth * 0.5;
+        float c1 = detail.sample(linearRepeat, (cp - drift * time) / 2.7 + time * float2(0.019, 0.011), bias(blur)).a;
+        float c2 = detail.sample(linearRepeat, (cp - drift * time) / 2.1 - time * float2(0.014, -0.022) + 0.31, bias(blur)).a;
+        float k = smoothstep(0.0, 0.3, depth) * exp(-depth * 0.35) * shadow * sunUp * (0.5 + 0.5 * clarity) * (1.0 - white) * close;
+        behind *= 1.0 + (min(c1, c2) * 3.4 + c1 * c2 * 2.0 - 0.12) * k;
     }
 
-    // Light taken out on the way down to the bed and back up to the eye: red first, so clear shallows are green-blue
-    // and deep water dark; a silty lake loses more, and greener. Bubbles in white water cloud it.
-    float3 sigma = mix(float3(0.75, 0.33, 0.48), float3(0.40, 0.075, 0.095), clarity);
-    float3 T = exp(-sigma * (thick + depth) * (1.0 + 3.0 * white));
+    // Light taken out on the way down to the bed and back up to the eye. The lake is green and cloudy with silt and
+    // algae, more in some reaches than others: its bed shows for a metre or two off the bank and is gone. A spring is
+    // clear to the bottom, blue-green. Bubbles in white water cloud it.
+    float murk = 0.8 + 0.5 * offset * 0.5;
+    float3 sigmaT = mix(float3(0.95, 0.42, 0.72) * murk, float3(0.36, 0.062, 0.082), smoothstep(0.1, 1.0, clarity));
+    float3 T = exp(-sigmaT * (thick + depth) * (1.0 + 3.0 * white));
     float3 skyDown = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient;
-    float3 scatter = mix(float3(0.024, 0.046, 0.028), float3(0.010, 0.058, 0.056), clarity);
+    float3 scatter = mix(float3(0.030, 0.050, 0.022) * murk, float3(0.008, 0.062, 0.060), smoothstep(0.1, 1.0, clarity));
     // The light the water gives back from inside it. Most of it is the sky's; the sun's part is light scattered
     // sideways through the water too, so a shadow on the surface (a bridge, a tower) only dims it, and keeps the
     // water's colour, rather than cutting out a hard dark shape: what a shadow takes away is the glint.
-    float3 inscatter = scatter * (skyDown * 1.25 + frame.sunColor * sunUp * 0.2 * mix(0.55, 1.0, shadow));
+    float3 inscatter = scatter * (skyDown * 1.25 + frame.sunColor * sunUp * 0.24 * mix(0.55, 1.0, shadow));
+    // Sun through the backs of the waves that stand between it and the eye.
+    float glow = saturate(dot(-V.xz, normalize(frame.sunDir.xz + 1e-4))) * saturate(length(slope) * 5.0) * shadow;
+    inscatter += scatter * frame.sunColor * glow * 0.35;
 
-    // The foam: lines at the banks and round whatever stands in the water, faint on still water; white water; and
-    // what white water upstream left floating on the pools below.
-    float lap = 0.04 * sin(time * 1.4 + dot(P.xz, float2(0.27, 0.41)));
-    float shore = 1.0 - smoothstep(0.0, 0.1 + 0.3 * saturate(speed) + lap, depth0);
-    shore *= saturate(0.12 + speed * 0.9 + white);
-    float amount = max(max(white, trail * 0.5), shore);
+    // The foam: a wash of it lapping at the banks and round whatever stands in the water; white water; and what white
+    // water upstream left floating on the pools below.
+    float swell = detail.sample(linearRepeat, P.xz / 11.0 + time * 0.013).b;
+    float lap = 0.05 + 0.045 * sin(time * 1.15 + swell * 11.0);
+    float shore = (1.0 - smoothstep(lap, lap + 0.10 + 0.25 * saturate(speed), depth0)) * saturate(0.55 + speed * 0.9 + white);
+    float trailing = smoothstep(0.05, 0.0, abs(depth0 - lap - 0.24)) * 0.4;
+    float ring = beside * smoothstep(0.35, 0.05, away + 0.12 * swell) * 0.6;
+    float amount = max(max(white, trail * 0.5), max(max(shore, trailing), ring) * (1.0 - smoothstep(60.0, 160.0, camDist)));
     // Patches from the coarse pattern, broken up by the fine one into bubbles and lace.
-    float patches = smoothstep(0.95 - amount * 1.15, 1.15 - amount * 1.15, big.b * 0.75 + small.b * 0.25);
-    float cover = patches * (0.5 + 0.5 * smoothstep(0.2, 0.7, small.b)) * smoothstep(0.0, 0.1, amount);
+    float patches = smoothstep(0.95 - amount * 1.15, 1.15 - amount * 1.15, big.b * 0.6 + small.b * 0.4);
+    float cover = patches * (0.45 + 0.55 * smoothstep(0.25, 0.7, small.b)) * smoothstep(0.0, 0.1, amount);
     // Churned white water is all foam, broken only here and there.
-    cover = max(cover, smoothstep(0.4, 0.8, white) * (0.75 + 0.25 * small.b));
+    cover = max(cover, smoothstep(0.4, 0.8, white) * (0.62 + 0.38 * small.b));
     float3 foamN = normalize(N + float3(0.0, 1.5, 0.0));
     // Foam scatters the sky's light every way: in shade it is pale blue-grey, not the sky's own blue.
     float3 foamSky = skyAmbient(foamN, sky);
-    foamSky = mix(foamSky, float3(dot(foamSky, float3(0.3, 0.6, 0.1))), 0.35) * 1.15;
-    float3 foamLit = 0.8 * (frame.sunColor * saturate(dot(foamN, frame.sunDir)) * shadow / M_PI_F + foamSky * frame.ambient);
+    foamSky = mix(foamSky, float3(dot(foamSky, float3(0.3, 0.6, 0.1))), 0.45) * 1.15;
+    float3 foamLit = 0.72 * (frame.sunColor * saturate(dot(foamN, frame.sunDir)) * shadow / M_PI_F + foamSky * frame.ambient);
+    // Thin foam shows the water through it.
+    foamLit *= 0.7 + 0.5 * small.b;
     inscatter = mix(inscatter, foamLit * 0.7, white * 0.8);
 
-    // Reflection: the scene on screen where the ray finds it, the sky where it doesn't.
-    float rough = 0.035 + 0.12 * saturate(churn);
+    // How much it reflects. Seen from low over ruffled water, the waves' near sides fill the view and mirror less than a
+    // flat surface would, and from higher up the sky: so the wind's patches show dark on a bright lake from far off.
+    float F = 0.02 + 0.98 * pow(1.0 - NoV, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
+    F *= 1.0 - 0.3 * saturate(churn);
     float3 R = reflect(-V, N);
     R = normalize(float3(R.x, max(R.y, 0.005), R.z));
-    float3 reflected = sky.sample(linearClamp, equirect(R), level(1.0 + 4.0 * rough)).rgb;
-    float F = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
-    F *= 1.0 - 0.3 * saturate(churn);
-    // Traced only near enough to matter: far off, the sky and the haze take over.
-    float traced = 1.0 - smoothstep(170.0, 300.0, camDist);
-    if (F * traced > 0.03) {
-        float4 hit = traceReflection(P, R, near, frame, sceneDepth, sceneColor);
-        reflected = mix(reflected, hit.rgb, hit.a * traced);
+    float3 Rs = normalize(R + float3(0.0, sigma * 1.1, 0.0));
+    float rough = 0.03 + 0.12 * saturate(churn);
+    float3 reflected = sky.sample(linearClamp, equirect(Rs), level(1.0 + 4.0 * rough + 9.0 * sigma)).rgb;
+    // Low down the sky is behind the far bank and its trees, whatever the picture has of them.
+    reflected *= mix(0.55, 1.0, smoothstep(0.0, 0.07, Rs.y));
+    if (F > 0.025) {
+        bool best = step > 3.5;
+        int steps = best ? 32 : (step > 2.5 ? 24 : 14);
+        ScreenHit hit = traceScreen(P, R, 1100.0, steps, 0.4 + 0.6 * jitter, frame, sceneDepth);
+        if (hit.sure > 0.0) {
+            float spread = (0.006 + sigma * 0.75) * hit.t / (hit.t + camDist);
+            float3 seen = smearedScene(sceneColor, hit.uv, spread, step > 2.5 ? (best ? 6 : 4) : 2, jitter);
+            reflected = mix(reflected, seen, hit.sure);
+        }
     }
-    // The sun's glint.
+    // The sun's glint: a sharp point off each ripple near by, a broad glitter of them all further off.
     float3 H = normalize(frame.sunDir + V);
     float NoH = saturate(dot(N, H));
-    float a2 = rough * rough;
+    float a2 = max(rough * rough, 0.0016) + lost * 1.6;
     float dd = NoH * NoH * (a2 - 1.0) + 1.0;
     float D = a2 / (M_PI_F * dd * dd);
     float Fs = 0.02 + 0.98 * pow(1.0 - saturate(dot(V, H)), 5.0);
-    float3 glint = min(frame.sunColor * (D * Fs * 0.25 / max(NoV, 0.05)) * saturate(dot(N, frame.sunDir)) * shadow, float3(40.0));
+    // It breaks into sparks, there one moment and gone the next.
+    float spark = detail.sample(linearRepeat, P.xz / 1.31 + time * float2(0.21, 0.13), level(0.0)).b
+                * detail.sample(linearRepeat, P.xz / 1.07 - time * float2(0.17, 0.19), level(0.0)).b;
+    float glitter = mix(1.0, smoothstep(0.16, 0.42, spark) * 3.2, saturate(sigma * 9.0));
+    float3 glint = min(frame.sunColor * (D * Fs * 0.25 / max(NoV, 0.05) * glitter) * saturate(dot(N, frame.sunDir)) * shadow, float3(40.0));
+    if (frame.lampInfo.x > 0.0) glint += waterLamps(P, N, V, NoV, max(a2, 0.004), frame);
 
     float3 own = F * reflected + glint + (1.0 - F) * (1.0 - T) * inscatter;
     float3 through = (1.0 - F) * T;
@@ -243,13 +304,14 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
     float fog = fogAmount(P, camDist, frame);
     float3 color = own * (1.0 - fog) + frame.fogColor * fog * (1.0 - through) + through * behind;
     // A soft edge where the water thins to nothing at the bank.
-    float edge = smoothstep(0.0, 0.035, thick0);
+    float edge = smoothstep(0.0, 0.07 + min(footprint, 1.0) * 0.3, thick0);
     color = mix(sceneColor.sample(linearClamp, uv).rgb, color, edge);
     return float4(color, 1.0);
 }
 
-// Water falling down a face (a spillway's steps): glassy over the crest, then torn white as it tumbles, in streaks
-// that run down it at the speed the water is going; lit like foam, hazed, a little see-through where it is thin.
+// Water falling down a face (a spillway's steps): glassy over the crest, then torn into ropes and curtains that lengthen
+// as they fall, white where they tumble, dark rock between them; bursting over each step; lit like foam, a little of the
+// sun through it, fraying into spray at its foot.
 fragment float4 waterfall_fs(WaterOut in [[stage_in]],
                              constant FrameUniforms &frame [[buffer(1)]],
                              texture2d<float> sky [[texture(3)]],
@@ -263,27 +325,46 @@ fragment float4 waterfall_fs(WaterOut in [[stage_in]],
     if (dot(Ng, V) < 0.0) Ng = -Ng;
     float across = in.flow.x, down = in.flow.y, travel = in.along;
     float time = frame.time;
-    float2 uv1 = float2(across / 2.4, (travel - time) * 0.9);
-    float2 uv2 = float2(across / 1.2 + 0.4, (travel - time) * 2.1);
-    float4 d1 = detail.sample(linearRepeat, uv1), d2 = detail.sample(linearRepeat, uv2);
     float whiteness = saturate(in.white);
-    float streak = d1.b * 0.6 + d2.b * 0.4;
-    float foam = smoothstep(0.55 - 0.45 * whiteness, 0.8 - 0.3 * whiteness, streak);
-    // Each step throws the water up white over its nose: a band of foam a step apart.
-    float band = 0.5 + 0.5 * cos(6.2832 * (down / 1.46 + 0.15));
-    foam = mix(foam * 0.3, max(foam, 0.78 + 0.2 * band), whiteness);
-    float3 T1 = normalize(cross(Ng, float3(0.0, 0.0, 1.0)));
-    float3 N = normalize(Ng + (T1 * (d1.r + d2.r * 0.6) + float3(0.0, 0.0, 1.0) * (d1.g + d2.g * 0.6)) * (0.25 + 0.3 * whiteness));
+    // Everything on it is carried down at the water's own speed (`travel` is how long it has fallen), so it stretches
+    // as it goes. Ropes sway from side to side.
+    float s = travel - time;
+    float sway = (weatherNoise(float2(across * 0.35, s * 0.8)) - 0.5) * 0.9;
+    float x = across + sway * whiteness;
+    float ropes = weatherNoise(float2(x * 1.5, s * 0.75)) * 0.55 + weatherNoise(float2(x * 3.7 + 9.0, s * 1.3)) * 0.45;
+    float strands = weatherNoise(float2(x * 11.0, s * 2.1 + 4.0)) * 0.6 + weatherNoise(float2(x * 24.0, s * 3.3)) * 0.4;
+    // Surges: a heavier gush runs down it now and then.
+    float surge = 0.5 + 0.5 * weatherNoise(float2(across * 0.22, s * 0.55 + 20.0));
+    float froth = detail.sample(linearRepeat, float2(x / 1.6, s * 1.4)).b;
+    float body = ropes * 0.62 + strands * 0.38;
+    // Each step throws the water up white over its nose: a burst of foam a step apart, thinning before the next.
+    float nose = fract(down / 1.46 + 0.1);
+    float burst = exp(-nose * 3.2) * whiteness;
+    float foam = smoothstep(0.62 - 0.5 * whiteness * surge, 0.95 - 0.42 * whiteness, body + burst * 0.34 + (froth - 0.45) * 0.25);
+    foam = saturate(foam + burst * 0.25);
+    // Round ropes: their sides turned from each other.
+    float e = 0.05;
+    float side = weatherNoise(float2((x + e) * 1.5, s * 0.75)) - weatherNoise(float2((x - e) * 1.5, s * 0.75))
+               + (weatherNoise(float2((x + e) * 11.0, s * 2.1 + 4.0)) - weatherNoise(float2((x - e) * 11.0, s * 2.1 + 4.0))) * 0.35;
+    float3 T1 = normalize(cross(float3(0.0, 1.0, 0.0), Ng) + float3(1e-4, 0.0, 0.0));
+    float2 rg = detail.sample(linearRepeat, float2(x / 1.2 + 0.4, s * 2.1)).rg;
+    float3 N = normalize(Ng - T1 * (side * 2.6 * whiteness + rg.r * 0.25) + float3(0.0, 1.0, 0.0) * (burst * 0.5 + rg.g * 0.2));
     float shadow = shadowAt(P, Ng, frame.sunDir, camDist, frame, shadowMap);
     float3 foamSky = skyAmbient(N, sky);
-    foamSky = mix(foamSky, float3(dot(foamSky, float3(0.3, 0.6, 0.1))), 0.35) * 1.15;
-    float3 foamLit = 0.85 * (frame.sunColor * saturate(dot(N, frame.sunDir)) * shadow / M_PI_F + foamSky * frame.ambient);
+    foamSky = mix(foamSky, float3(dot(foamSky, float3(0.3, 0.6, 0.1))), 0.5) * 1.1;
+    float lit = saturate(dot(N, frame.sunDir)) * 0.75 + saturate(dot(Ng, frame.sunDir) * 0.5 + 0.5) * 0.25;
+    // Darker in the hollows between the ropes.
+    float hollow = mix(0.52, 1.0, smoothstep(0.25, 0.75, body + burst * 0.3));
+    float3 foamLit = 0.78 * hollow * (frame.sunColor * lit * shadow / M_PI_F + foamSky * frame.ambient);
+    foamLit *= mix(float3(0.80, 0.93, 0.95), float3(1.0), foam);
     float NoV = saturate(abs(dot(N, V)));
     float F = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
     float3 R = reflect(-V, N);
     float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) + 0.02, R.z))), level(1.5)).rgb;
-    float3 glassy = env * F + float3(0.02, 0.07, 0.06) * (skyAmbient(N, sky) * frame.ambient + frame.sunColor * shadow * 0.3);
-    float alpha = mix(0.25 + 0.5 * F, 1.0, foam);
+    float3 H = normalize(frame.sunDir + V);
+    float3 glint = frame.sunColor * pow(saturate(dot(N, H)), 90.0) * 1.2 * shadow;
+    float3 glassy = env * F + glint + float3(0.02, 0.07, 0.06) * (skyAmbient(N, sky) * frame.ambient + frame.sunColor * shadow * 0.3);
+    float alpha = mix(0.30 + 0.5 * F, 0.97, foam);
     // Fades in where it leaves the lake.
     alpha *= smoothstep(2.6, 4.0, down);
     float3 color = applyFog(mix(glassy, foamLit, foam), P, camDist, frame);

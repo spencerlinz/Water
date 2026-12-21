@@ -1,0 +1,209 @@
+// Falling rain (Engine/RainPass.swift): drops, sheets of it further off, and the splashes where it lands, all worked out
+// here from nothing but a number each, so none of it is kept from one frame to the next or costs the CPU anything.
+//
+// `u`: 0 the eye, w the rain's clock; 1 the wind that carries it, w how hard it rains (0..1); 2 the map of what is over
+// each half metre round the eye (cell size, cells a side, the eye's cell x, z); 3 the sky's light in a drop, w the
+// lightning; 4 the eye's right, w the size of a pixel a metre off; 5 the eye's up; 6 this band: half its width, how far
+// it reaches above the eye and below, how long a drop smears (seconds); 7 the narrowest a drop is drawn (metres), how
+// much of what is behind it hides, a seed, unused.
+
+struct RainOut {
+    float4 position [[position]];
+    float2 uv;
+    float4 color;
+    float seed [[flat]];
+};
+
+static float3 rainHash(uint i, uint seed) {
+    uint3 v = uint3(i, seed, i ^ 0x9E3779B9u) * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return float3(v >> 8u) / 16777216.0;
+}
+
+// The highest thing over a point near the eye (a roof, an awning, the ground, the water), where it is known.
+static float rainRoof(float2 xz, constant float4 *u, constant float *roofs) {
+    int n = int(u[2].y);
+    int2 c = int2(floor(xz / u[2].x)), e = int2(u[2].zw);
+    if (any(abs(c - e) >= n / 2 - 1)) return -1e9;
+    return roofs[(c.y & (n - 1)) * n + (c.x & (n - 1))];
+}
+
+// What lights a drop besides the sky: street lights, brightest when they shine through it toward the eye, and gun lights.
+static float3 rainLamps(float3 p, float3 away, constant FrameUniforms &frame) {
+    float3 sum = 0.0;
+    int n = int(frame.lampInfo.x);
+    for (int k = 0; k < n; ++k) {
+        float3 d = frame.lampPos[k].xyz - p;
+        float d2 = dot(d, d), r = frame.lampPos[k].w;
+        if (d2 >= r * r) continue;
+        float fall = 1.0 - d2 / (r * r);
+        float through = saturate(dot(d * rsqrt(max(d2, 1e-3)), away));
+        through *= through;
+        sum += frame.lampColor[k].rgb * (fall * fall / (d2 + 2.0) * (0.12 + 0.9 * through * through));
+    }
+    int m = int(frame.torchInfo.x);
+    for (int k = 0; k < m; ++k) {
+        float3 d = p - frame.torchPos[k].xyz;
+        float len = max(length(d), 0.05);
+        float cone = smoothstep(frame.torchDir[k].w, frame.torchColor[k].w, dot(d / len, frame.torchDir[k].xyz));
+        sum += frame.torchColor[k].rgb * (cone * saturate(1.0 - len / max(frame.torchPos[k].w, 0.1)) / (len * len + 1.0) * 0.25);
+    }
+    return sum;
+}
+
+vertex RainOut rain_drop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                            constant float4 *u [[buffer(0)]],
+                            constant FrameUniforms &frame [[buffer(1)]],
+                            constant float *roofs [[buffer(2)]]) {
+    RainOut o;
+    o.position = float4(2.0, 2.0, 2.0, 0.0);
+    o.uv = 0.0;
+    o.color = 0.0;
+    o.seed = 0.0;
+    uint seed = uint(u[7].z);
+    float3 h = rainHash(iid, seed);
+    float hv = rainHash(iid, seed + 77u).x;
+    float R = u[6].x, above = u[6].y, span = u[6].y + u[6].z;
+    float3 eye = u[0].xyz;
+    float speed = 8.0 + 2.6 * hv;
+    // Gusts: the wind leans it more here, less there.
+    float2 wind = u[1].xz * (0.75 + 0.5 * h.y);
+    // Each keeps its place in a box that wraps round the eye, falling through its column over and over.
+    float2 xz = h.xz * 2.0 * R + wind * u[0].w;
+    xz = eye.xz + (xz - eye.xz) - 2.0 * R * round((xz - eye.xz) / (2.0 * R));
+    // (Its height wraps with the world, not the eye, so it stays put as the eye climbs.)
+    float y = h.y * span - u[0].w * speed;
+    y = eye.y + above - span * fract((eye.y + above - y) / span);
+    float3 head = float3(xz.x, y, xz.y);
+    float3 to = head - eye;
+    float d = length(to);
+    if (d < 0.3 || d > R || y < rainRoof(xz, u, roofs)) return o;
+    float3 vel = float3(wind.x, -speed, wind.y);
+    float3 tail = head - vel * u[6].w;
+    float3 away = to / d;
+    float3 side = cross(normalize(vel), away);
+    float sl = length(side);
+    if (sl < 1e-4) return o;
+    side /= sl;
+    float drawn = max(u[7].x * (0.7 + 0.6 * h.x), d * u[4].w * 0.8);
+    float2 q = float2(float(vid & 1u), float(vid >> 1u));
+    float3 p = mix(tail, head, q.y) + side * ((q.x * 2.0 - 1.0) * drawn);
+    o.position = frame.viewProj * float4(p, 1.0);
+    o.uv = float2(q.x * 2.0 - 1.0, q.y);
+    float fade = smoothstep(0.3, 1.3, d) * (1.0 - smoothstep(R * 0.72, R, d));
+    float thin = u[7].x / drawn;
+    float a = u[7].y * fade * min(1.0, sqrt(thin)) * (0.5 + 0.5 * hv);
+    float3 lit = u[3].rgb + rainLamps(head, away, frame);
+    o.color = float4(lit * a, a);
+    return o;
+}
+
+fragment float4 rain_drop_fs(RainOut in [[stage_in]]) {
+    float across = 1.0 - in.uv.x * in.uv.x;
+    float along = smoothstep(0.0, 0.35, in.uv.y) * smoothstep(1.0, 0.92, in.uv.y);
+    return in.color * (across * along);
+}
+
+// Sheets of rain past where drops are drawn one by one: soft upright panes hung round the eye, streaked, their streaks
+// running down at the rain's speed, drifting with the wind.
+vertex RainOut rain_sheet_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                             constant float4 *u [[buffer(0)]],
+                             constant FrameUniforms &frame [[buffer(1)]],
+                             constant float *roofs [[buffer(2)]]) {
+    RainOut o;
+    float3 h = rainHash(iid, 9001u);
+    float R = u[6].x;
+    float3 eye = u[0].xyz;
+    float2 xz = h.xz * 2.0 * R + u[1].xz * (u[0].w * 0.8);
+    xz = eye.xz + (xz - eye.xz) - 2.0 * R * round((xz - eye.xz) / (2.0 * R));
+    float2 to = xz - eye.xz;
+    float d = length(to);
+    float2 q = float2(float(vid & 1u), float(vid >> 1u));
+    float wide = 5.0 + 0.16 * d + 4.0 * h.y, tall = 6.0 + 0.24 * d;
+    float2 side = d > 0.01 ? float2(-to.y, to.x) / d : float2(1.0, 0.0);
+    float3 p = float3(xz.x, eye.y + (h.y - 0.35) * 0.22 * d, xz.y);
+    p.xz += side * ((q.x * 2.0 - 1.0) * wide);
+    p.y += (q.y * 2.0 - 1.0) * tall;
+    // Leaning as the drops do.
+    p.xz -= u[1].xz / 9.3 * ((q.y * 2.0 - 1.0) * tall);
+    o.position = frame.viewProj * float4(p, 1.0);
+    o.uv = q;
+    o.seed = h.x * 97.0 + wide;
+    float a = u[7].y * smoothstep(11.0, 22.0, d) * (1.0 - smoothstep(R * 0.7, R, d));
+    float3 lit = u[3].rgb * 0.9 + rainLamps(float3(xz.x, eye.y + 2.0, xz.y), normalize(float3(to.x, 0.0, to.y)), frame) * 0.6;
+    o.color = float4(lit * a, a);
+    if (a <= 0.0) o.position = float4(2.0, 2.0, 2.0, 0.0);
+    return o;
+}
+
+fragment float4 rain_sheet_fs(RainOut in [[stage_in]], constant FrameUniforms &frame [[buffer(1)]]) {
+    float2 q = in.uv * 2.0 - 1.0;
+    float soft = saturate(1.0 - dot(q, q));
+    if (soft <= 0.0) return float4(0.0);
+    float t = frame.time;
+    float x = in.uv.x * 74.0 + in.seed;
+    float s1 = weatherNoise(float2(x, in.uv.y * 2.2 + t * 1.25 + in.seed));
+    float s2 = weatherNoise(float2(x * 2.3 + 9.0, in.uv.y * 3.1 + t * 1.6));
+    float streaks = smoothstep(0.45, 1.0, s1) * 0.9 + smoothstep(0.55, 1.0, s2) * 0.6;
+    return in.color * (soft * soft * (0.18 + streaks));
+}
+
+// Where drops land: a crown of spray a few centimetres high, there and gone, somewhere new each time.
+vertex RainOut rain_splash_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                              constant float4 *u [[buffer(0)]],
+                              constant FrameUniforms &frame [[buffer(1)]],
+                              constant float *roofs [[buffer(2)]]) {
+    RainOut o;
+    o.position = float4(2.0, 2.0, 2.0, 0.0);
+    o.uv = 0.0;
+    o.color = 0.0;
+    float3 h0 = rainHash(iid, 311u);
+    float beat = u[0].w * (4.2 + 2.0 * h0.x) + h0.y * 7.0;
+    float age = fract(beat);
+    uint turn = uint(floor(beat));
+    float3 h = rainHash(iid * 131u + turn, 47u);
+    float r = u[6].x * sqrt(h.x), ang = h.y * 6.2831853;
+    float3 eye = u[0].xyz;
+    float2 xz = eye.xz + float2(cos(ang), sin(ang)) * r;
+    float cell = u[2].x;
+    // The ground's height there, between the middles of the squares round it where they lie close.
+    float2 g = xz / cell - 0.5, f = fract(g);
+    float2 c0 = (floor(g) + 0.5) * cell;
+    float a = rainRoof(c0, u, roofs), b = rainRoof(c0 + float2(cell, 0.0), u, roofs);
+    float c = rainRoof(c0 + float2(0.0, cell), u, roofs), e = rainRoof(c0 + cell, u, roofs);
+    float y = rainRoof(xz, u, roofs);
+    if (y < -1e8 || y > eye.y + 1.5) return o;
+    if (max(max(a, b), max(c, e)) - min(min(a, b), min(c, e)) < 0.4) y = mix(mix(a, b, f.x), mix(c, e, f.x), f.y);
+    float3 at = float3(xz.x, y + 0.005, xz.y);
+    float d = length(at - eye);
+    float size = (0.028 + 0.05 * h.z * h.z) * (0.7 + 0.6 * age);
+    size = max(size, d * u[4].w * 1.6);
+    float2 q = float2(float(vid & 1u), float(vid >> 1u));
+    float3 p = at + u[4].xyz * ((q.x * 2.0 - 1.0) * size) + float3(0.0, 1.0, 0.0) * (q.y * size * 1.5) + u[5].xyz * ((q.y - 0.1) * size * 0.25);
+    o.position = frame.viewProj * float4(p, 1.0);
+    o.uv = float2(q.x * 2.0 - 1.0, q.y);
+    o.seed = h0.z + age;
+    float alpha = u[7].y * (1.0 - age) * (1.0 - smoothstep(u[6].x * 0.6, u[6].x, r)) * smoothstep(0.4, 1.2, d);
+    float3 lit = u[3].rgb * 1.25 + rainLamps(at + float3(0.0, 0.05, 0.0), (at - eye) / d, frame) * 1.6;
+    o.color = float4(lit * alpha, alpha);
+    return o;
+}
+
+fragment float4 rain_splash_fs(RainOut in [[stage_in]]) {
+    float age = fract(in.seed);
+    // The crown: thin walls out and up from where it hit, open at the top; and drops thrown clear of it.
+    float x = in.uv.x, y = in.uv.y;
+    float wall = abs(abs(x) - (0.18 + 0.55 * age + 0.3 * y * (0.4 + age)));
+    float crown = smoothstep(0.16, 0.0, wall) * smoothstep(0.75 - 0.4 * age, 0.0, y);
+    float drops = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        float s = float(k) * 1.7 + in.seed * 5.0;
+        float2 v = float2(sin(s * 2.1) * 0.9, 0.75 + 0.35 * cos(s * 3.3));
+        float2 p = float2(v.x * age, 0.1 + v.y * age * 1.5 - age * age * 1.1);
+        drops += smoothstep(0.13, 0.03, length((float2(x, y) - p) * float2(1.0, 1.4)));
+    }
+    float foot = smoothstep(0.2, 0.0, abs(length(float2(x, (y - 0.06) * 4.5)) - 0.2 - 0.6 * age)) * 0.6;
+    return in.color * saturate(crown + drops + foot);
+}

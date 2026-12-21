@@ -1,0 +1,91 @@
+// The scene's distance along the view axis at a point of the screen (reversed, infinitely far depth: `near` over it).
+static float sceneViewZ(depth2d<float> depthTex, float2 uv, float near) {
+    float d = depthTex.sample(pointClamp, uv);
+    return d > 0.0 ? near / d : 1e6;
+}
+
+// Where a reflected ray meets what is on screen: `uv` there, `t` how far along the ray, `sure` 0 to 1 (0: it met nothing,
+// or left the picture). `edge`: where it left the picture, if it did, and how high the ray points (for what to guess).
+struct ScreenHit {
+    float2 uv;
+    float t;
+    float sure;
+};
+
+// Walks the ray's own line across the screen in even steps, closer together near its start, so that a thin pole is met as
+// surely as a tower; the distance along it is found from 1/z, which runs evenly along the line. What it passes behind by
+// more than a step's worth (a person or a lamp post nearer than the ray) is passed by.
+static ScreenHit traceScreen(float3 P, float3 R, float reach, int steps, float jitter, constant FrameUniforms &frame,
+                             depth2d<float> depthTex) {
+    ScreenHit hit = {float2(0.0), 0.0, 0.0};
+    float4 c0 = frame.viewProj * float4(P, 1.0), c1 = frame.viewProj * float4(P + R * reach, 1.0);
+    float near = c0.z;
+    if (c0.w < 0.06) return hit;
+    if (c1.w < 0.06) {
+        // It comes back toward the eye: only as far as the eye's plane.
+        float s = (c0.w - 0.06) / (c0.w - c1.w);
+        c1 = mix(c0, c1, s);
+        reach *= s;
+    }
+    float2 a = float2(c0.x, -c0.y) / c0.w * 0.5 + 0.5, b = float2(c1.x, -c1.y) / c1.w * 0.5 + 0.5;
+    float k0 = 1.0 / c0.w, k1 = 1.0 / c1.w;
+    float2 d = b - a;
+    float end = 1.0;
+    if (d.x > 0.0) end = min(end, (1.0 - a.x) / d.x); else if (d.x < 0.0) end = min(end, -a.x / d.x);
+    if (d.y > 0.0) end = min(end, (1.0 - a.y) / d.y); else if (d.y < 0.0) end = min(end, -a.y / d.y);
+    if (end <= 0.0) return hit;
+    float prev = 0.0, prevZ = c0.w;
+    for (int i = 0; i < steps; ++i) {
+        float f = (float(i) + jitter) / float(steps);
+        f = f * (0.35 + 0.65 * f) * end;
+        float2 q = a + d * f;
+        float z = 1.0 / mix(k0, k1, f);
+        float sz = sceneViewZ(depthTex, q, near);
+        if (z > sz && sz > 0.0) {
+            if (z - sz < (z - prevZ) + 0.5 + 0.03 * z) {
+                float lo = prev, hi = f;
+                for (int k = 0; k < 5; ++k) {
+                    float m = (lo + hi) * 0.5;
+                    float zm = 1.0 / mix(k0, k1, m);
+                    if (zm > sceneViewZ(depthTex, a + d * m, near)) hi = m; else lo = m;
+                }
+                float2 h = a + d * hi;
+                float zh = 1.0 / mix(k0, k1, hi);
+                // Met where it seemed to, not where the ground it left hides something from it.
+                if (zh - sceneViewZ(depthTex, h, near) < 0.6 + 0.05 * zh) {
+                    float2 e = smoothstep(0.0, 0.05, h) * smoothstep(1.0, 0.95, h);
+                    hit.uv = h;
+                    hit.t = reach * hi * k1 / mix(k0, k1, hi);
+                    hit.sure = e.x * e.y * (1.0 - smoothstep(0.8, 1.0, hit.t / reach));
+                    return hit;
+                }
+            }
+        }
+        prev = f;
+        prevZ = z;
+    }
+    return hit;
+}
+
+// The scene where a ray met it, smeared up and down the picture by `blur` (of its height) as a rough or rippled surface
+// smears a reflection into a column, in `taps` samples. `jitter` moves them between pixels so they don't show as copies.
+static float3 smearedScene(texture2d<float> sceneColor, float2 uv, float blur, int taps, float jitter) {
+    if (taps < 2 || blur < 0.0008) return min(sceneColor.sample(linearClamp, uv).rgb, float3(12.0));
+    float3 sum = 0.0;
+    float total = 0.0;
+    for (int k = 0; k < taps; ++k) {
+        float o = (float(k) + jitter) / float(taps) * 2.0 - 1.0;
+        float w = 1.0 - o * o * 0.85;
+        float2 q = uv + float2(o * blur * 0.06, o * blur);
+        // Past the picture's edge there is nothing to smear in.
+        if (q.y < 0.002 || q.y > 0.998) continue;
+        sum += min(sceneColor.sample(linearClamp, q).rgb, float3(6.0)) * w;
+        total += w;
+    }
+    return total > 0.0 ? sum / total : min(sceneColor.sample(linearClamp, uv).rgb, float3(6.0));
+}
+
+// Even noise over the screen, for jitter.
+static float screenNoise(float2 px) {
+    return fract(52.9829189 * fract(dot(px, float2(0.06711056, 0.00583715))));
+}

@@ -116,6 +116,27 @@ enum SuitShots {
         settle(3)
         snap("standing")
 
+        // Crouched, through their own eyes (never inside their own body): ahead, down, up, and creeping forward.
+        do {
+            var low = cmd
+            low.crouch = true
+            settle(1, low)
+            snap("crouched")
+            low.pitch = -0.7
+            settle(0.5, low)
+            snap("crouched_down")
+            low.pitch = 0.6
+            settle(0.5, low)
+            snap("crouched_up")
+            low.pitch = -0.04
+            low.forward = 1
+            settle(0.6, low)
+            snap("crouched_walking")
+            settle(1, cmd)
+            put(me, here)
+            settle(0.5, cmd)
+        }
+
         // A jump, and the double jump at its top: the thrusters lit.
         var jump = cmd
         jump.jump = true

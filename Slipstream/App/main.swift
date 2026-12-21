@@ -178,6 +178,42 @@ if let i = arguments.firstIndex(of: "--fal-shots"), i + 1 < arguments.count {
     FalShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--sylvara-cockpit-shots"), i + 1 < arguments.count {
+    SylvaraCockpitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--raijin-cockpit-shots"), i + 1 < arguments.count {
+    RaijinCockpitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--seeker-cockpit-shots"), i + 1 < arguments.count {
+    SeekerCockpitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--anvil-cockpit-shots"), i + 1 < arguments.count {
+    AnvilCockpitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--seat-views"), i + 1 < arguments.count {
+    SeatViews.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--cockpit-shots"), i + 1 < arguments.count {
+    CockpitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--phasm-cockpit-shots"), i + 1 < arguments.count {
+    PhasmCockpitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--gabriel-cockpit-shots"), i + 1 < arguments.count {
+    CockpitShotsGabriel.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--gabriel-shield-shots"), i + 1 < arguments.count {
+    ShieldShotsGabriel.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--phasm-hud-shots"), i + 1 < arguments.count {
     PhasmHudShots.run(directory: arguments[i + 1])
     exit(0)

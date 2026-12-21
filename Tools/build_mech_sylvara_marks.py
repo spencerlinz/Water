@@ -269,12 +269,10 @@ def torso(mark):
     lk = Look(mark)
     m = Mesh()
     hi = mark > 2
-    # A fluted breastplate down the keel of the chest, kept inside the arms' sweep.
-    fluted(m, (0, 0.78, -0.325), (0, 0.12, -0.25), 0.14 if hi else 0.12, (0, 0.02, -1), lk, arch=0.05, flutes=3, depth=0.014, curl=-0.0, thick=0.03,
-           trim=lk.trim, channel=lk.glow if hi else None, prof=((0, 0.9), (0.2, 1.0), (0.5, 0.85), (0.8, 0.45), (1, 0.03)))
-    # (Its bulge over the keel.)
-    c = v3(0, 0.6, -0.325)
-    lathe(m, c, (0, 0.1, -1), [(0, 0.055), (0.02, 0.05), (0.02, 0.036), (0.012, 0.0)], ["frame", "frame", lk.glow], 6, caps=False)
+    # A fluted plate down the keel under the cab, over the core (the rest of the breastplate is on the cab's deck,
+    # `deck`, and frames its canopy, `canopy`: they open with them).
+    fluted(m, (0, 0.355, -0.228), (0, 0.08, -0.19), 0.11 if hi else 0.095, (0, 0.05, -1), lk, arch=0.04, flutes=3, depth=0.012, thick=0.026,
+           trim=lk.trim, channel=lk.glow if hi else None, prof=((0, 0.95), (0.3, 1.0), (0.6, 0.8), (0.85, 0.4), (1, 0.03)))
     # The gorget: plates standing round the neck, higher each side at Mk III.
     for s in (-1, 1):
         fluted(m, v3(s * 0.13, 0.84, -0.05), v3(s * (0.3 if hi else 0.24), 1.16 if hi else 1.03, 0.1), 0.13 if hi else 0.11, (s * 1, 0.1, -0.35), lk,
@@ -294,6 +292,38 @@ def torso(mark):
         for k, (x, w) in enumerate(((0, 0.085), (-0.1, 0.07), (0.1, 0.07))):
             fluted(m, v3(x * 0.6, 0.28, 0.15 - 0.01 * abs(k)), v3(x * 1.5, 0.02, 0.24), w, (x * 2, 0.2, 1), lk, arch=0.02, flutes=1, depth=0.008, mat=lk.under)
     return m, {}
+
+
+def deck(mark):
+    """On the cab's lower leaf, letting down with it: the breastplate's upper half over its keel, the glow in its boss,
+    clear of the hinge under it and the latches over it."""
+    lk = Look(mark)
+    m = Mesh()
+    hi = mark > 2
+    fluted(m, (0, 0.575, -0.305), (0, 0.405, -0.262), 0.12 if hi else 0.105, (0, 0.05, -1), lk, arch=0.05, flutes=3, depth=0.014, thick=0.028,
+           trim=lk.trim, channel=lk.glow if hi else None, prof=((0, 0.85), (0.25, 1.0), (0.6, 0.9), (0.85, 0.55), (1, 0.08)))
+    c = v3(0, 0.52, -0.318)
+    lathe(m, c, (0, 0.1, -1), [(0, 0.05), (0.02, 0.046), (0.02, 0.032), (0.012, 0.0)], ["frame", "frame", lk.glow], 6, caps=False)
+    return bm.shift(m, sv.DECK_HINGE), {}
+
+
+def canopy(mark):
+    """On the cab's upper leaf, swinging up with it: a fluted lame down each side of its frame, beside the glass and
+    never over it, and from Mk III a beaked brow over its top edge."""
+    lk = Look(mark)
+    m = Mesh()
+    hi = mark > 2
+    for s in (-1, 1):
+        th = sv.TH0 if s > 0 else sv.TH1
+        root, tip = sv.chest_pt(th - s * 0.02, sv.CAB_Y1 - 0.03, 0.03), sv.chest_pt(th - s * 0.02, sv.CAB_SEAM + 0.01, 0.03)
+        n = unit(root - v3(0, root[1], 0.05))
+        fluted(m, root, tip, 0.04 if hi else 0.034, n, lk, arch=0.02, flutes=2, depth=0.008, thick=0.02, trim=lk.trim if hi else None,
+               channel=lk.glow if hi else None, prof=((0, 0.8), (0.3, 1.0), (0.7, 0.9), (0.9, 0.5), (1, 0.1)))
+    if hi:
+        a = sv.chest_pt(math.pi / 2, sv.CAB_Y1 - 0.02, 0.03)
+        fluted(m, a + v3(0, 0.0, 0.02), a + v3(0, -0.07, -0.04), 0.1, unit((0, 0.6, -1)), lk, arch=0.05, flutes=3, depth=0.01, thick=0.022,
+               trim=lk.trim, prof=((0, 1.0), (0.4, 0.9), (0.8, 0.5), (1, 0.05)))
+    return bm.shift(m, sv.CANOPY_HINGE), {}
 
 
 def pelvis(mark):
@@ -402,6 +432,8 @@ def part(name, on, feature, lo, hi, make, size=512, ground=2.2, side=None):
 
 for _mk in (2, 3, 4):
     part("torso_%d" % _mk, "torso", "armor", _mk, _mk, lambda k=_mk: torso(k), 1024, 2.18)
+    part("deck_%d" % _mk, "deck", "armor", _mk, _mk, lambda k=_mk: deck(k), 512, 2.7)
+    part("canopy_%d" % _mk, "canopy", "armor", _mk, _mk, lambda k=_mk: canopy(k), 512, 2.9)
     part("pauldron_r_%d" % _mk, "arm_rifle", "armor", _mk, _mk, lambda k=_mk: pauldron(1, k), 512, 2.88)
     part("pauldron_l_%d" % _mk, "arm_left", "armor", _mk, _mk, lambda k=_mk: pauldron(-1, k), 512, 2.88)
     part("skirt_%d" % _mk, "pelvis", "armor", _mk, _mk, lambda k=_mk: pelvis(k), 512, 1.98)

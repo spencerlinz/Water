@@ -231,8 +231,16 @@ extension Mech {
         return c * c * (3 - 2 * c) * (1 - saturate(st.guardK * 3))
     }
 
-    /// The katana's hold now, and how much the left hand is on it.
+    /// The katana's hold now, and how much the left hand is on it: as it fights, or held aside in its right hand
+    /// alone while its left lifts its pilot in (`MechBoardingRaijin.swift`).
     var raijinHold: (hold: Hold, twoHands: Float) {
+        let free = raijinFreeHold
+        let aside = raijinSwordAside
+        guard aside > 0 else { return free }
+        return (Hold.mix(free.hold, Mech.raijinBoardHold, aside), free.twoHands * (1 - aside))
+    }
+
+    private var raijinFreeHold: (hold: Hold, twoHands: Float) {
         let st = raijin
         func ease(_ x: Float) -> Float { let c = saturate(x); return c * c * (3 - 2 * c) }
         if st.healT > 0 {
@@ -1064,9 +1072,9 @@ extension Mech.Spec {
     static let raijin = Mech.Spec(
         kind: .raijin, name: Mech.raijinName, price: Mech.raijinPrice, maxHealth: 8000, baseHealth: 8000,
         radius: 1.0 * Mech.size, height: 4.4 * Mech.size, walkSpeed: 14, runSpeed: 25.5, dashSpeed: 0, dashTime: 0, dashCharges: 0,
-        dashRecharge: 1, accel: 34, reach: 1.0 * Mech.size + 3, embarkTime: 0.9,
+        dashRecharge: 1, accel: 34, reach: 1.0 * Mech.size + 3, embarkTime: 4.6,
         hipHeight: 2.3 * Mech.size, hipHalf: 0.42 * Mech.size, thigh: 1.05 * Mech.size, shin: 1.08 * Mech.size, ankle: 0.22 * Mech.size,
-        waist: 0.3 * Mech.size, shoulder: float3(0.86, 1.2, 0) * Mech.size, cockpit: float3(0, 1.55, -0.3) * Mech.size,
+        waist: 0.3 * Mech.size, shoulder: float3(0.86, 1.2, 0) * Mech.size, cockpit: float3(0, 1.52, -0.17) * Mech.size,
         thighR: 0.26 * Mech.size, shinR: 0.22 * Mech.size, footR: 0.26 * Mech.size,
         strideBase: 0.42, strideGain: 0.034, bob: 0.1, lean: 0.07, liftBase: 0.22, liftGain: 0.017, footOut: 0.03,
         sway: 0.05, roll: 0.04, twist: 0.06, toeOut: 0.03, toeDip: 0, stompRadius: 1.9,

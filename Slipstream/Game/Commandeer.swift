@@ -20,6 +20,9 @@ extension Mech {
     static let mashGap: Float = 0.07
     /// The wait for the grapple after being shaken off.
     static let contestThrown: Float = 7
+    /// A pilot thrown out of their mech by someone taking it waits this long before they can climb into one, or try to
+    /// take it back.
+    static let kickedOutWait: Float = 5
 
     /// Where a fight for it starts (1 won), and what each press is worth to the suit and to the pilot.
     var contestOdds: (start: Float, attack: Float, defend: Float) {
@@ -338,7 +341,10 @@ extension Game {
                 return
             }
         }
-        if let p = m.pilot.flatMap(soldier) { leaveMech(p, m, ejected: true) }
+        if let p = m.pilot.flatMap(soldier) {
+            leaveMech(p, m, ejected: true)
+            p.boardCool = Swift.max(p.boardCool, Mech.kickedOutWait)
+        }
         letGoOf(s)
         // One of their own squad's, won back: still its owner's.
         let enemy = m.squad != s.squad
@@ -347,7 +353,8 @@ extension Game {
             m.squad = s.squad
         }
         boardMech(s, m)
-        m.embarkT = 0.4
+        // Already up on it: straight down into the seat (no hand to lift them), the visor shutting over them.
+        m.embarkT = m.boardsByHand ? m.boardHijackAt : 0.4
         if enemy { pay(s, 1000 * (mechRoyale ? HexRules.wreckScale : 1), .kill) }
     }
 

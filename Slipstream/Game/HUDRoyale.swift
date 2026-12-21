@@ -246,14 +246,14 @@ extension HUD {
         let center = p.kit.aboard ? r.shipPos : p.pos
         let scale = size / span
         func at(_ q: float2) -> float2 { float2(ox + size * 0.5 + (q.x - center.x) * scale, oy + size * 0.5 + (q.y - center.z) * scale) }
-        ui.rect(ox, oy, size, size, float4(0.05, 0.07, 0.09, 0.72))
+        ui.rect(ox, oy, size, size, float4(0.05, 0.07, 0.09, seeThrough ? 0.25 : 0.72))
         if let pic = mapPicture() {
             // The 700 m round the player, cut from the map picture.
             let L = r.layout.playable
             let mapSpan = Swift.max(L.max.x - L.min.x, L.max.z - L.min.z)
             let u0 = float2((center.x - span * 0.5 - L.min.x) / mapSpan, (center.z - span * 0.5 - L.min.z) / mapSpan)
             let u1 = u0 + float2(repeating: span / mapSpan)
-            ui.image(pic, ox, oy, size, size, tint: float4(1, 1, 1, 0.92), uv0: u0, uv1: u1)
+            ui.image(pic, ox, oy, size, size, tint: float4(1, 1, 1, seeThrough ? 0.5 : 0.92), uv0: u0, uv1: u1)
         }
         ui.frame(ox, oy, size, size, 1.5, float4(1, 1, 1, 0.25))
         drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, size, size))
@@ -636,6 +636,10 @@ extension HUD {
             ui.rect(cx - w * 0.5, y + 31, w * saturate(p.vineFree), 3, float4(0.9, 0.15, 0.12, 1))
             ui.text(text, cx, y + 6, size: 20, color: float4(1, 0.8, 0.75, 1), align: .center)
             return true
+        } else if p.boardCool > 0, p.mechID == nil, p.boarding == nil, let m = game.mechs.first(where: {
+            $0.landed && !$0.wrecked && length(float2($0.pos.x - p.pos.x, $0.pos.z - p.pos.z)) < $0.spec.reach + 1 }) {
+            // Just thrown out (or off): how long before they can climb in or fight for it again.
+            text = "\(m.spec.name)  -  WAIT \(Int(p.boardCool.rounded(.up))) s TO CLIMB IN"
         } else if let m = game.mechToBoard(p) {
             text = "\(inputName(.use))  PILOT \(m.spec.name)"
         } else if let suit = game.suitToEnter(p) {
@@ -657,13 +661,16 @@ extension HUD {
     private func drawMech(_ ui: UIBatch, _ m: Mech) {
         let W = ui.size.x, H = ui.size.y
         let x = W * 0.5 - 300, y = H - 100
-        ui.rect(x, y, 600, 82, dim)
+        // Its own look, matched to its cab (`HUDMechStyle.swift`).
+        let look = mechStyle(m)
+        ui.rect(x, y, 600, 82, float4(look.panel.x, look.panel.y, look.panel.z, seeThrough ? Swift.min(look.panel.w, 0.25) : look.panel.w))
+        drawMechTrim(ui, look, x: x, y: y, w: 600, h: 82)
         let frac = saturate(m.health / m.maxHealth)
-        let hull = frac > 0.35 ? float4(1, 0.78, 0.3, 1) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
+        let hull = frac > 0.35 ? look.hull : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
         // SYLVARA comes with all the armour it will ever have.
         let armored = m.has(.armor) || m.spec.shop.isEmpty
         let named = m.spec.name + (armored ? "" : "  -  HALF ARMOR") + (m.tide ? "  -  ON THE TIDE" : "")
-        ui.text(named, x + 14, y + 8, size: 16, color: m.tide ? HUD.tideBlue : float4(1, 1, 1, 0.7))
+        ui.text(named, x + 14, y + 8, size: 16, color: m.tide ? HUD.tideBlue : look.name)
         // SYLVARA's special round, when one is in, beside her name (`roundStatus`).
         if m.isSylvara, let loaded = roundStatus(m) {
             ui.text(loaded, x + 24 + ui.measure(named, size: 16), y + 10, size: 13, color: m.round == .standard ? float4(0.8, 0.45, 1, 1) : m.round.color)
@@ -693,10 +700,10 @@ extension HUD {
             // A long one (a mouse button's name, a long weapon) is drawn smaller to stay in its slot.
             let label = owned ? "\(key)  \(said)" : said
             let ls = Swift.min(13, 13 * (slotW - 10) / Swift.max(ui.measure(label, size: 13), 1))
-            ui.text(label, sx, y + 50 + (13 - ls) * 0.5, size: ls, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8)) : float4(1, 1, 1, 0.3))
+            ui.text(label, sx, y + 50 + (13 - ls) * 0.5, size: ls, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : look.label) : float4(1, 1, 1, 0.3))
             if owned {
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-                ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
+                ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? look.ready : look.filling)
             } else if game.royale?.downpour == nil {
                 ui.text("BUY AT A STATION", sx, y + 66, size: 9, color: float4(1, 1, 1, 0.3))
             }
@@ -709,9 +716,10 @@ extension HUD {
             let fill = m.chargeT > 0 ? m.chargeT / m.chargeTime : 1 - m.rocketCool / Mech.sniperReload
             slot(1, .cannon, inputName(.fire), rifle, fill, false)
             // Its special rounds (`SylvaraRounds.swift`): MK-Ultra (on the ground), mend and surge.
-            drawRoundSlot(ui, m, x: x + 14 + 2 * slotW, y: y, w: slotW - 14)
+            drawRoundSlot(ui, m, x: x + 14 + 2 * slotW, y: y, w: slotW - 14, key: look.label)
             let scoped = game.player?.scoped == true
-            ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 3 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
+            ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 3 * slotW, y + 50, size: 13, color: look.label)
+            drawSylvaraTrim(ui, look, x: x, y: y, w: 600, zoom: x + 14 + 3 * slotW, slotW: slotW - 14, scoped: scoped)
             if m.aloft {
                 // In the air: the rolls (on a controller, the bumpers), hovering, and down.
                 let left = inputName(usingController() ? .grenade : .swap)
@@ -719,14 +727,14 @@ extension HUD {
                 let jump = inputName(.jump)
                 let hover = "\(m.hover ? "HOVERING    " : "")\(jump) HOLD TO CLIMB    \(jump) TWICE STOP FLYING"
                 ui.text("\(left) / \(right) ROLL    \(hover)    \(inputName(.crouch)) DIVE",
-                        W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+                        W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
             } else {
                 ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN\(climbOut)\(game.royale?.killstreak != nil ? "" : " (ON THE GROUND)")",
-                        W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+                        W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
             }
             drawSylvaraCharge(ui, m)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -740,7 +748,7 @@ extension HUD {
             // The rounds in it, of all it holds; the bar a piece for each, the one going in filling.
             let rounds = m.pistolRounds
             let going = reloading ? 0.999 * saturate(1 - st.reloadT / m.pistolRoundTime) : 0
-            drawPhasmRevolver(ui, m, x: x + 14 + slotW, y: y, w: slotW - 14, rounds: rounds, fill: (Float(st.ammo) + going) / Float(rounds))
+            drawPhasmRevolver(ui, m, look, x: x + 14 + slotW, y: y, w: slotW - 14, rounds: rounds, fill: (Float(st.ammo) + going) / Float(rounds))
             slot(2, .cluster, inputName(.grenade), m.has(.cluster) ? "CLUSTER  \(st.clusters)" : "CLUSTER",
                  st.clusters >= m.clusterCarry ? 1 : st.clusterT / m.clusterEvery, st.grenadeOut)
             if st.grenadeOut {
@@ -752,24 +760,25 @@ extension HUD {
             if cloaks {
                 let cloak = st.cloak >= 1 ? "CLOAKED" : st.cloak > 0 ? "CLOAKING" : st.cloakWait > 0 ? "SEEN" : "CLOAK"
                 let sx = x + 14 + 3 * slotW
-                ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.6, 0.75, 1, 1) : float4(1, 1, 1, 0.8))
+                // (Cloaked, lit white-blue, as its cloak's lamp in the cab.)
+                ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.85, 0.97, 1, 1) : look.label)
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
                 let still = st.cloak > 0 ? st.cloak : st.cloakWait > 0 ? 0 : saturate(st.stillT / m.cloakStill)
-                ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
+                ui.rect(sx, y + 68, (slotW - 14) * still, 6, st.cloak > 0 ? float4(0.85, 0.97, 1, 1) : look.filling)
             } else {
                 slot(3, .cloak, "", "CLOAK", 0, false)
             }
             // Cloaked, its next shot is a sneak attack.
             if m.cloaked && st.stillT >= m.cloakStill {
-                ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(m.sneakTimes))", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.75, 1, 0.95), align: .center)
+                ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(m.sneakTimes))", W * 0.5, y - 44, size: 15, color: float4(0.85, 0.97, 1, 0.95), align: .center)
             }
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) \(cockpitReload("RELOAD"))    "
                     + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")\(cloaks ? "    HOLD STILL TO CLOAK, CRAWL TO STAY HIDDEN" : "")\(climbOut)",
-                    W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
-            drawPhasmReticle(ui, m)
+                    W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
+            drawPhasmReticle(ui, m, look)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -777,7 +786,7 @@ extension HUD {
             // RAIJIN (`MechRaijin.swift`, `HUDRaijin.swift`): the combo, the heal, the core, the void.
             drawRaijinSlots(ui, m, x: x, y: y, slotW: slotW, swordKey: swordKey, climbOut: climbOut)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -793,24 +802,25 @@ extension HUD {
             slot(0, .cannon, inputName(.fire), claw, st.tearT > 0 ? st.tearT / Mech.tearTime : st.rock != 0 || lumps > 0 || heap ? 1 : 0, false)
             if st.rock == 0 && st.tearT <= 0 && lumps == 0 && !heap {
                 ui.text("NO DEBRIS IN REACH - PUNCH OR SHOVE A BUILDING FOR SOME", W * 0.5, y - 40, size: 13,
-                        color: float4(1, 0.75, 0.4, 0.85), align: .center)
+                        color: look.hull * float4(1, 1, 1, 0.85), align: .center)
             }
             let fist = st.rock != 0 ? "SWING  \(st.swings)" : "FIST"
             let hitting = st.punchT > 0 || st.swingT > 0
             slot(1, .sword, swordKey, fist, hitting ? 0 : 1 - st.punchCool / Mech.punchRest, false)
             let shove = st.shoveCool > 0 ? String(format: "SHOVE  %.0f", st.shoveCool.rounded(.up)) : "SHOVE"
-            ui.text("\(inputName(.scope))  \(shove)", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
+            ui.text("\(inputName(.scope))  \(shove)", x + 14 + 2 * slotW, y + 50, size: 13, color: look.label)
             ui.rect(x + 14 + 2 * slotW, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * (st.shoveT > 0 ? 0 : 1 - st.shoveCool / Mech.shoveCooldown), 6, float4(0.45, 0.8, 1, 0.8))
+            let shoved = st.shoveT > 0 ? 0 : 1 - st.shoveCool / Mech.shoveCooldown
+            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * shoved, 6, shoved >= 1 ? look.ready : look.filling)
             let held = st.held.count + st.heldMechs.count
             let grasp = st.graspT > 0 ? String(format: "HOLDING %d  %.0f", held, st.graspT.rounded(.up))
                 : st.graspCool > 0 ? String(format: "GRASP  -  %.0f", st.graspCool.rounded(.up)) : "GRASP"
             slot(3, .grasp, inputName(.grenade), grasp, st.graspT > 0 ? st.graspT / m.graspLasts : 1 - st.graspCool / m.graspRest, false)
             let inTrail = game.soldiers.contains { v in v.alive && v.mechID == nil && m.pilot.flatMap(game.soldier).map { game.isEnemy(v, $0) } == true && game.inTrail(m, v.pos) }
             ui.text("\(inputName(.sprint)) RUN    YOUR TRAIL POISONS ENEMIES ON FOOT\(inTrail ? " (SOMEONE'S IN IT)" : "")\(climbOut)", W * 0.5, y - 20, size: 13,
-                    color: float4(1, 1, 1, 0.5), align: .center)
+                    color: look.hint, align: .center)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: look.label, align: .center)
             }
             return
         }
@@ -828,9 +838,10 @@ extension HUD {
             let combo = moves > 1 ? (m.jabT > 0 ? "COMBO  \(m.jabStep + 1)/\(moves)" : "COMBO x\(moves)") : "JAB"
             slot(1, .sword, swordKey, combo, m.jabT > 0 ? Float(m.jabStep + 1) / Float(moves) : 1 - m.jabCool / Mech.jabRest, false)
             let shield = !m.shieldWhole ? "SHIELD  -  BUBBLE" : m.guardUp ? "SHIELD UP" : "SHIELD (HOLD)"
-            ui.text("\(inputName(.scope))  \(shield)", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, m.shieldWhole ? 0.8 : 0.35))
+            ui.text("\(inputName(.scope))  \(shield)", x + 14 + 2 * slotW, y + 50, size: 13, color: m.shieldWhole ? look.label : float4(1, 1, 1, 0.35))
             ui.rect(x + 14 + 2 * slotW, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * m.guardEase, 6, float4(0.45, 0.8, 1, 0.5 + 0.5 * m.guardEase))
+            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * m.guardEase, 6,
+                    float4(look.ready.x, look.ready.y, look.ready.z, 0.5 + 0.5 * m.guardEase))
             // Up: what it can still take of what's fired into it (the bar; red near breaking) and its seconds left.
             let hp = m.bubbleHP >= 1000 ? String(format: "%.1fK", (m.bubbleHP / 100).rounded(.up) / 10) : String(format: "%.0f", m.bubbleHP.rounded(.up))
             let bubble = m.bubbleT > 0 ? String(format: "BUBBLE %@  %.0f", hp, m.bubbleT.rounded(.up))
@@ -838,9 +849,9 @@ extension HUD {
             slot(3, .bubble, inputName(.grenade), bubble, m.bubbleT > 0 ? m.bubbleHP / m.bubbleHold : 1 - m.bubbleCool / m.bubbleRest,
                  m.bubbleT > 0 && m.bubbleHP < m.bubbleHold * 0.25)
             ui.text("\(inputName(.fire)) AGAIN TO CALL THE SPEAR BACK    \(inputName(.sprint)) RUN\(climbOut)", W * 0.5, y - 20, size: 13,
-                    color: float4(1, 1, 1, 0.5), align: .center)
+                    color: look.hint, align: .center)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -852,16 +863,16 @@ extension HUD {
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
             slot(3, .sword, swordKey, "SMASH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.smashRest, false)
             ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) \(cockpitReload("VENT"))\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
-                    color: float4(1, 1, 1, 0.5), align: .center)
-            drawAnvilGauges(ui, m)
+                    color: look.hint, align: .center)
+            drawAnvilGauges(ui, m, look)
         } else {
             slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
             slot(3, .sword, swordKey, "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-            ui.text("\(inputName(.sprint)) RUN\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            ui.text("\(inputName(.sprint)) RUN\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
         }
         if m.embarkT < 1 {
-            ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+            ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
         }
     }
 
@@ -873,7 +884,7 @@ extension HUD {
     /// on one as the gun's own does (`PresenterPhasm.swift`), and its chamber goes dark. Reloading, the chambers fill
     /// again one by one, the next one growing as it goes in, and the bright ones are there to be fired meanwhile; empty, it says how to reload. Down the sights it goes: the revolver's own sights are the aim
     /// there, and the panel's count says what is left.
-    func drawPhasmReticle(_ ui: UIBatch, _ m: Mech) {
+    func drawPhasmReticle(_ ui: UIBatch, _ m: Mech, _ look: MechHUDStyle = .phasm) {
         let st = m.phasm
         let show = 1 - smoothstep(0.25, 0.75, saturate(st.ads))
         guard show > 0.01 else { return }
@@ -883,19 +894,22 @@ extension HUD {
         let R = HUD.phasmRing(fovY: comms.camera?.fovY ?? 74 * .pi / 180, height: ui.size.y)
         let reloading = st.reloadT > 0
         let rounds = m.pistolRounds
+        // Drawn as its cab's screens draw: each chamber ringed in its blue on blue-black, the rounds in it brass.
         let brass = float4(1, 0.85, 0.5, 0.95)
+        let ink = look.ready
         let spin = Swift.min(st.kick, 1)
         for k in 0..<rounds {
             let ang = (Float(k) + spin) / Float(rounds) * 2 * .pi - .pi / 2
             let q = c + float2(cos(ang), sin(ang)) * R
-            ui.disc(q, r + 1.4, faded(float4(0, 0, 0, 0.5)), segments: 16)
+            ui.disc(q, r + 2.2, faded(float4(ink.x, ink.y, ink.z, 0.75)), segments: 18)
+            ui.disc(q, r + 1.0, faded(float4(look.panel.x, look.panel.y, look.panel.z, 0.85)), segments: 18)
             if k < st.ammo {
                 ui.disc(q, r, faded(brass), segments: 16)
                 ui.disc(q, r * 0.38, faded(float4(0.55, 0.4, 0.2, brass.w)), segments: 10)
             } else {
-                // A spent chamber: dark, an empty ring.
-                ui.disc(q, r, faded(float4(1, 1, 1, 0.35)), segments: 16)
-                ui.disc(q, r - 1.3, faded(float4(0.08, 0.08, 0.08, 0.7)), segments: 16)
+                // A spent chamber: dark, a dim ring of its blue.
+                ui.disc(q, r, faded(float4(ink.x, ink.y, ink.z, 0.3)), segments: 16)
+                ui.disc(q, r - 1.3, faded(float4(look.panel.x, look.panel.y, look.panel.z, 0.85)), segments: 16)
                 // The round going in.
                 if reloading && k == st.ammo {
                     ui.disc(q, (r - 1.3) * saturate(1 - st.reloadT / m.pistolRoundTime), faded(float4(1, 0.85, 0.5, 0.6)), segments: 16)
@@ -903,7 +917,7 @@ extension HUD {
             }
         }
         if reloading {
-            ui.text(st.ammo == 0 ? "RELOADING" : "\(st.ammo) READY", c.x, c.y + R + 12, size: 12, color: faded(float4(1, 0.85, 0.5, 0.8)), align: .center)
+            ui.text(st.ammo == 0 ? "RELOADING" : "\(st.ammo) READY", c.x, c.y + R + 12, size: 12, color: faded(look.label), align: .center)
         } else if st.ammo == 0 {
             ui.text("\(inputName(.reload))  \(cockpitReload("RELOAD"))", c.x, c.y + R + 12, size: 13,
                     color: faded(float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 8))), align: .center)
@@ -937,7 +951,7 @@ extension HUD {
         guard m.chargeT > 0 else {
             if m.rocketCool > 0 {
                 ui.rect(cx - 40, cy + 34, 80, 4, float4(1, 1, 1, 0.12))
-                ui.rect(cx - 40, cy + 34, 80 * saturate(1 - m.rocketCool / Mech.sniperReload), 4, float4(0.45, 0.8, 1, 0.7))
+                ui.rect(cx - 40, cy + 34, 80 * saturate(1 - m.rocketCool / Mech.sniperReload), 4, mechStyle(m).ready * float4(1, 1, 1, 0.7))
             }
             return
         }
@@ -1290,19 +1304,21 @@ extension HUD {
     }
 
     /// Beside the crosshair, in an ANVIL: the plasma cannons' heat on the left, filling from blue through orange to red,
-    /// and the shoulder rockets on the right, a pip a rocket, with the reload under them.
-    private func drawAnvilGauges(_ ui: UIBatch, _ m: Mech) {
+    /// and the shoulder rockets on the right, a pip a rocket, with the reload under them. In its panel's style (`look`):
+    /// cool plasma in its emitters' blue, the rockets in its amber.
+    private func drawAnvilGauges(_ ui: UIBatch, _ m: Mech, _ look: MechHUDStyle) {
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
         let barH: Float = 86, barW: Float = 7
         if m.has(.cannon) {
             let x = cx - 74, top = cy - barH * 0.5
             let heat = saturate(m.heat)
             let venting = m.venting > 0
-            let warm: float4 = heat < 0.55 ? float4(0.45, 0.75, 1, 0.9) : heat < 0.8 ? float4(1, 0.72, 0.3, 0.95) : float4(1, 0.32, 0.25, 1)
+            let warm: float4 = heat < 0.55 ? float4(look.ready.x, look.ready.y, look.ready.z, 0.9) : heat < 0.8 ? float4(look.hull.x, look.hull.y, look.hull.z, 0.95)
+                : float4(1, 0.32, 0.25, 1)
             ui.rect(x - 1, top - 1, barW + 2, barH + 2, float4(0, 0, 0, 0.45))
             ui.rect(x, top, barW, barH, float4(1, 1, 1, 0.12))
             ui.rect(x, top + barH * (1 - heat), barW, barH * heat, venting ? float4(1, 0.35, 0.25, 0.55 + 0.45 * sin(pulse * 10)) : warm)
-            ui.text("HEAT", x + barW * 0.5, top + barH + 6, size: 11, color: float4(1, 1, 1, 0.55), align: .center)
+            ui.text("HEAT", x + barW * 0.5, top + barH + 6, size: 11, color: float4(look.label.x, look.label.y, look.label.z, 0.6), align: .center)
             if venting {
                 ui.text(m.overheated ? "OVERHEATED  -  VENTING" : "VENTING", cx, cy + 58, size: 16,
                         color: float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 10)), align: .center)
@@ -1318,15 +1334,15 @@ extension HUD {
             for k in 0..<m.salvoSize {
                 let px = x + Float(k % 2) * (pip + gap), py = top + Float(k / 2) * (pip + gap)
                 ui.rect(px - 1, py - 1, pip + 2, pip + 2, float4(0, 0, 0, 0.45))
-                ui.rect(px, py, pip, pip, k < loaded ? float4(1, 0.78, 0.3, 0.95) : float4(1, 1, 1, 0.12))
+                ui.rect(px, py, pip, pip, k < loaded ? float4(look.name.x, look.name.y, look.name.z, 0.95) : float4(1, 1, 1, 0.12))
             }
             let below = top + Float(rows) * (pip + gap) + 2
             if m.rocketCool > 0 {
                 let w = pip * 2 + gap
                 ui.rect(x, below, w, 4, float4(1, 1, 1, 0.12))
-                ui.rect(x, below, w * saturate(1 - m.rocketCool / Mech.anvilRocketReload), 4, float4(0.45, 0.8, 1, 0.8))
+                ui.rect(x, below, w * saturate(1 - m.rocketCool / Mech.anvilRocketReload), 4, float4(look.ready.x, look.ready.y, look.ready.z, 0.8))
             }
-            ui.text("RKT", x + pip + gap * 0.5, below + 8, size: 11, color: float4(1, 1, 1, 0.55), align: .center)
+            ui.text("RKT", x + pip + gap * 0.5, below + 8, size: 11, color: float4(look.label.x, look.label.y, look.label.z, 0.6), align: .center)
         }
     }
 
@@ -1516,14 +1532,15 @@ extension HUD {
     /// PHASM's revolver slot: a switcher of its two loads, the shotgun's shell and the pistol's bullet
     /// (`Assets/icons/phasm_shell`, `phasm_bullet`), the one in it lit and the other dim, the swap key's name under them;
     /// beside them which it is and its rounds, the bar a piece for each, the one going in filling.
-    func drawPhasmRevolver(_ ui: UIBatch, _ m: Mech, x sx: Float, y: Float, w: Float, rounds: Int, fill: Float) {
+    func drawPhasmRevolver(_ ui: UIBatch, _ m: Mech, _ look: MechHUDStyle = .phasm, x sx: Float, y: Float, w: Float, rounds: Int, fill: Float) {
         let st = m.phasm
         let side: Float = 22, gap: Float = 3
-        let blue = float4(0.45, 0.8, 1, 1)
+        // In its panel's blue (`MechHUDStyle.phasm`).
+        let blue = look.ready
         for (i, load) in [(pistol: false, icon: "phasm_shell", short: "SG"), (pistol: true, icon: "phasm_bullet", short: "P")].enumerated() {
             let bx = sx + Float(i) * (side + gap), by = y + 46
             let on = st.pistol == load.pistol
-            ui.rect(bx, by, side, side, on ? float4(0.2, 0.5, 0.8, 0.55) : float4(0, 0, 0, 0.45))
+            ui.rect(bx, by, side, side, on ? float4(blue.x * 0.4, blue.y * 0.4, blue.z * 0.55, 0.6) : float4(look.panel.x, look.panel.y, look.panel.z, 0.6))
             if on {
                 // A frame round the one loaded.
                 for (fx, fy, fw, fh) in [(bx, by, side, 1), (bx, by + side - 1, side, 1), (bx, by, 1, side), (bx + side - 1, by, 1, side)] as [(Float, Float, Float, Float)] {
@@ -1541,15 +1558,15 @@ extension HUD {
             }
         }
         let both = 2 * side + gap
-        ui.text("\(inputName(.swap)) SWITCH", sx + both * 0.5, y + 70, size: 8, color: float4(1, 1, 1, 0.5), align: .center)
+        ui.text("\(inputName(.swap)) SWITCH", sx + both * 0.5, y + 70, size: 8, color: look.hint, align: .center)
         // Which load, and its rounds.
         let lx = sx + both + 6, lw = w - both - 6
         let label = "\(st.reloadT > 0 ? "LOADING" : st.pistol ? "PISTOL" : "SHOTGUN")  \(st.ammo)/\(rounds)"
         let ls = Swift.min(12, 12 * lw / Swift.max(ui.measure(label, size: 12), 1))
         let empty = st.ammo == 0
-        ui.text(label, lx, y + 50 + (12 - ls) * 0.5, size: ls, color: empty ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8))
+        ui.text(label, lx, y + 50 + (12 - ls) * 0.5, size: ls, color: empty ? float4(1, 0.4, 0.3, 1) : look.label)
         ui.rect(lx, y + 68, lw, 6, float4(1, 1, 1, 0.15))
-        ui.rect(lx, y + 68, lw * saturate(fill), 6, empty ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? blue : float4(0.45, 0.8, 1, 0.5))
+        ui.rect(lx, y + 68, lw * saturate(fill), 6, empty ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? blue : look.filling)
         for k in 1..<rounds {
             ui.rect(lx + lw * Float(k) / Float(rounds) - 1, y + 68, 2, 6, float4(0, 0, 0, 0.8))
         }

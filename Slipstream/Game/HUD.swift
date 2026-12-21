@@ -62,7 +62,13 @@ final class HUD {
     private var cueTime: Float = 0
     private var dropMessage: (text: String, time: Float) = ("", 0)
     let white = float4(1, 1, 1, 1)
-    let dim = float4(0.04, 0.05, 0.06, 0.55)
+    /// Panels' backing: fainter from a mech's seat or the anti-mech suit, where what is through the glass matters most.
+    var dim: float4 { float4(0.04, 0.05, 0.06, seeThrough ? 0.22 : 0.55) }
+    /// Whether the player looks out of a mech's cab or the suit's visor: the panels round the edges let the view through.
+    var seeThrough: Bool {
+        guard let p = game.player, p.alive else { return false }
+        return p.mechID != nil || p.kit.suit
+    }
     var pulse: Float = 0
     /// Seconds the player has been dead, counted here so that it is the same on a host and on a client.
     private var deadFor: Float = 0

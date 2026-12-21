@@ -58,6 +58,7 @@ extension Presenter {
             addPiece(look, m, "upper_arm_r", outward(p.armR), put)
             addPiece(look, m, "upper_arm_l", outward(p.armL), side: 1, put)
             addPiece(look, m, "forearm_r", p.fore[0], put)
+            addGabrielCab(look, m, p, eye: f.eye, put)
             addPiece(look, m, "forearm_l", p.fore[1], side: 1, put)
             addPiece(look, m, "tabard", p.tabard, put)
             addPiece(look, m, "cape", p.cape, put)

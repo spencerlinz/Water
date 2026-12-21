@@ -148,8 +148,8 @@ extension Game {
                 sylvara.yaw = yaw
                 mind.pos = cockpit(of: sylvara, pose(of: sylvara)) - float3(0, Body.standEye, 0)
                 mind.vel = .zero
-                // Up off her knee quicker than climbing in would take.
-                sylvara.embarkT = 0.4
+                // Up off her knee quicker than climbing in would take: straight back in the seat, her cab shutting.
+                sylvara.embarkT = sylvara.boardsByHand ? 1 - 0.55 / sylvara.spec.embarkTime : 0.4
             }
         }
     }

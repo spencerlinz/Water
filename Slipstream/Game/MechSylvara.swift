@@ -181,8 +181,8 @@ extension Mech {
             (p.armR.transformPoint(float3(0.06, -0.08, 0) * k), p.armR.transformPoint(float3(0.22, -0.42, -0.24) * k), 0.12 * k),
             (p.armR.transformPoint(float3(0.22, -0.42, -0.24) * k), p.armR.transformPoint(float3(-0.19, -0.25, -0.46) * k), 0.11 * k),
             (p.armR.transformPoint(float3(-0.2, -0.1, -0.3) * k), p.armR.transformPoint(Mech.sylvaraMuzzle), 0.1 * k),
-            (p.armL.transformPoint(float3(-0.06, -0.08, 0) * k), p.armL.transformPoint(float3(0.19, -0.29, -0.46) * k), 0.12 * k),
-            (p.armL.transformPoint(float3(0.19, -0.29, -0.46) * k), p.armL.transformPoint(float3(0.66, -0.27, -0.86) * k), 0.11 * k),
+            (p.armL.transformPoint(float3(-0.06, -0.08, 0) * k), p.armL.transformPoint(Mech.sylvaraElbow * k), 0.12 * k),
+            (p.armL.transformPoint(Mech.sylvaraElbow * k), p.armL.transformPoint(Mech.sylvaraWrist * k), 0.11 * k),
         ]
         for i in 0..<2 {
             let s: Float = i == 0 ? 1 : -1
@@ -204,9 +204,9 @@ extension Mech.Spec {
     static let sylvara = Mech.Spec(
         kind: .sylvara, name: "SYLVARA", price: 16000, maxHealth: 3000, baseHealth: 3000,
         radius: 0.85 * Mech.size, height: 3.6 * Mech.size, walkSpeed: 13, runSpeed: 21, dashSpeed: 0, dashTime: 0, dashCharges: 0,
-        dashRecharge: 1, accel: 30, reach: 0.85 * Mech.size + 3, embarkTime: 0.9,
+        dashRecharge: 1, accel: 30, reach: 0.85 * Mech.size + 3, embarkTime: 5.0,
         hipHeight: 1.98 * Mech.size, hipHalf: 0.28 * Mech.size, thigh: 0.84 * Mech.size, shin: 0.96 * Mech.size, ankle: 0.22 * Mech.size,
-        waist: 0.2 * Mech.size, shoulder: float3(0.46, 0.7, 0.02) * Mech.size, cockpit: float3(0, 1.06, -0.1) * Mech.size,
+        waist: 0.2 * Mech.size, shoulder: float3(0.46, 0.7, 0.02) * Mech.size, cockpit: float3(0, 0.76, -0.1) * Mech.size,
         thighR: 0.2 * Mech.size, shinR: 0.16 * Mech.size, footR: 0.2 * Mech.size,
         strideBase: 0.307, strideGain: 0.0331, bob: 0.08, lean: 0.07, liftBase: 0.2, liftGain: 0.016, footOut: 0.02,
         sway: 0.03, roll: 0.04, twist: 0.08, toeOut: 0, toeDip: 0, stompRadius: 1.5,

@@ -277,32 +277,12 @@ def armor_torso(k):
             q = [V(s * 0.56, 0.18, -0.38), V(s * 0.6, 0.18, 0.4), V(s * 0.96, 0.66, 0.66), V(s * 0.9, 0.66, -0.7)]
             n = bm.newell(q)
             plate(m, clipped(q, 0.1), 0.06, plates, n if n[0] * s > 0 else -n, lift=0.03)
-    # The hood over the visor.
+    # The cab's cheeks, either side of the visor (the hood over it swings up with it: `armor_canopy`).
     if k >= 2:
         reach = 0.96 if k == 2 else 1.06
-        w0, w1 = 0.86, 0.74
-        roof = [V(-w0, 1.89, -0.5), V(w0, 1.89, -0.5), V(w1, 1.76, -reach), V(-w1, 1.76, -reach)]
-        plate(m, roof, 0.06 if k == 2 else 0.1, plates, (0, 1, -0.2), bevel=0.02, back=True)
-        if k >= 3:
-            plate(m, quad_at(roof, [(0.14, 0.15), (0.86, 0.15), (0.72, 0.9), (0.28, 0.9)]), 0.05, "paint" if k == 3 else "wet", (0, 1, -0.2), lift=0.1)
-        if k == 4:
-            a, b = quad_at(roof, [(0.05, 0.93), (0.95, 0.93)])
-            seam(m, a, b, (0, 1, -0.2), 0.04, proud=0.1)
         for s in (-1, 1):
             cheek = [(s * 0.83, 1.9, -0.5), (s * 0.83, 1.8, -reach + 0.04), (s * 0.83, 1.62, -reach + 0.06), (s * 0.83, 1.24, -0.97), (s * 0.83, 1.22, -0.84)]
             plate(m, cheek, 0.08, plates, (s, 0, 0), bevel=0.025, back=True)
-    # The visor shuttered to slits.
-    if k >= 3:
-        up, out = unit((0, 0.64, 0.34)), unit((0, 0.34, -0.64))
-        base = V(0, 1.22, -0.9)
-        L = np.linalg.norm((0.64, 0.34))
-        for x0, x1 in ((-0.8, -0.05), (0.05, 0.8)):
-            for f0, f1 in ((0.04, 0.38), (0.52, 0.82)):
-                q = [base + up * L * f + V(x, 0, 0) for x, f in ((x0, f0), (x1, f0), (x1, f1), (x0, f1))]
-                plate(m, clipped(q, 0.05), 0.05, plates, out, lift=0.07, bevel=0.016)
-            if k == 4:
-                a, b = base + up * L * 0.45 + V(x0 + 0.06, 0, 0), base + up * L * 0.45 + V(x1 - 0.04, 0, 0)
-                seam(m, a, b, out, 0.075, proud=0.055)
     # The hull's back corners, plated.
     if k >= 2:
         for s in (-1, 1):
@@ -341,6 +321,38 @@ def armor_torso(k):
                     for q in (1, -1):
                         seam(m, (x, a[0] - 0.13, a[1]), (x, b[0] - 0.13, b[1]), (q, 0, 0), 0.032, proud=0.055)
     return m
+
+
+def armor_canopy(k):
+    """k the mark. On the visor, swinging up with it on its hinge: a hood over it, and its glass shuttered to slits."""
+    m = Mesh()
+    plates = {1: "paint", 2: "paint", 3: "paint2", 4: "wet"}[k]
+    # The hood over the visor.
+    if k >= 2:
+        reach = 0.96 if k == 2 else 1.06
+        # (Narrower at the back than the cheeks it swings up between.)
+        w0, w1 = 0.79, 0.74
+        roof = [V(-w0, 1.89, -0.5), V(w0, 1.89, -0.5), V(w1, 1.76, -reach), V(-w1, 1.76, -reach)]
+        plate(m, roof, 0.06 if k == 2 else 0.1, plates, (0, 1, -0.2), bevel=0.02, back=True)
+        if k >= 3:
+            plate(m, quad_at(roof, [(0.14, 0.15), (0.86, 0.15), (0.72, 0.9), (0.28, 0.9)]), 0.05, "paint" if k == 3 else "wet", (0, 1, -0.2), lift=0.1)
+        if k == 4:
+            a, b = quad_at(roof, [(0.05, 0.93), (0.95, 0.93)])
+            seam(m, a, b, (0, 1, -0.2), 0.04, proud=0.1)
+    # The visor shuttered to slits.
+    if k >= 3:
+        up, out = unit((0, 0.64, 0.34)), unit((0, 0.34, -0.64))
+        base = V(0, 1.22, -0.9)
+        L = np.linalg.norm((0.64, 0.34))
+        # (On the visor itself, clear of the sill it closes on.)
+        for x0, x1 in ((-0.72, -0.05), (0.05, 0.72)):
+            for f0, f1 in ((0.16, 0.42), (0.52, 0.82)):
+                q = [base + up * L * f + V(x, 0, 0) for x, f in ((x0, f0), (x1, f0), (x1, f1), (x0, f1))]
+                plate(m, clipped(q, 0.05), 0.05, plates, out, lift=0.07, bevel=0.016)
+            if k == 4:
+                a, b = base + up * L * 0.45 + V(x0 + 0.06, 0, 0), base + up * L * 0.45 + V(x1 - 0.04, 0, 0)
+                seam(m, a, b, out, 0.075, proud=0.055)
+    return bm.shift(m, bm.HINGE)
 
 
 def armor_pauldron(k, s):
@@ -903,6 +915,8 @@ def parts():
     for k in (1, 2, 3, 4):
         top = None if k == 4 else k
         add("torso_%d" % k, lambda k=k: armor_torso(k), 1024, 3.15, "torso", "armor", k, top)
+        if k >= 2:
+            add("canopy_%d" % k, lambda k=k: armor_canopy(k), 512, 4.95, "canopy", "armor", k, top)
         for side, s, on in (("r", 1, "arm_gun"), ("l", -1, "arm_rockets")):
             add("pauldron_%s_%d" % (side, k), lambda k=k, s=s: armor_pauldron(k, s), 512, 4.5, on, "armor", k, top)
         add("thigh_%d" % k, lambda k=k: armor_thigh(k), 512, 2.8, "thigh", "armor", k, top)

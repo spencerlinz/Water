@@ -538,9 +538,8 @@ enum FeatureTest {
             check("royale: a loop in the line still ends on a squad still in", [1, 4].contains(g.royaleWatchedSquad(from: 0, near: base) ?? -1))
             r.wipedBy[3] = nil
 
-            // One of them in a mech. Through their eyes is the view they have of it themselves, from behind and over its
-            // shoulder (not from their head inside the hull, with the rifle they had on foot); over their shoulder, the
-            // same line from further back.
+            // One of them in a mech. Through their eyes is the view they have themselves, from its cockpit (not with the
+            // rifle they had on foot); over their shoulder, from behind and above the mech, pulled back further.
             presenter.spectateMode = .firstPerson
             let pilot = squad(4)[0]
             for _ in 0..<4 where watched() !== pilot {
@@ -557,17 +556,17 @@ enum FeatureTest {
             g.boardMech(pilot, mech)
             mech.embarkT = 1
             show()
-            let view = Mech.view(of: mech, yaw: pilot.yaw, pitch: pilot.pitch)
+            let seat = g.pose(of: mech).torso.transformPoint(mech.spec.cockpit)
+            check("royale: watching a pilot through their eyes is their own view, from its cockpit, with no rifle drawn",
+                  gunOnFoot && watched() === pilot && length(frame.eye - seat) < 0.3 && frame.vmItems.isEmpty && frame.vmSkins.isEmpty,
+                  String(format: "%.2f m from its seat, %d gun parts drawn%@", length(frame.eye - seat), frame.vmItems.count, gunOnFoot ? "" : ", no gun on foot before"))
+            let view = Mech.chaseView(of: mech, yaw: pilot.yaw, pitch: pilot.pitch)
             let reach = g.mechEyeBack(pivot: view.pivot, forward: view.forward, back: mech.spec.viewBack)
-            let theirView = view.pivot - view.forward * reach
-            check("royale: watching a pilot through their eyes is their own view of the mech, from behind it, with no rifle drawn",
-                  gunOnFoot && watched() === pilot && length(frame.eye - theirView) < 0.05 && frame.vmItems.isEmpty && frame.vmSkins.isEmpty,
-                  String(format: "%.2f m from their view, %d gun parts drawn%@", length(frame.eye - theirView), frame.vmItems.count, gunOnFoot ? "" : ", no gun on foot before"))
             presenter.spectateMode = .thirdPerson
             show()
             let out = frame.eye - view.pivot
             let alongTheirs = length(out) > 0.1 && dot(normalize(out), -view.forward) > 0.999
-            check("royale: over a pilot's shoulder, behind their mech on the same line, at least as far back, no rifle drawn",
+            check("royale: over a pilot's shoulder, behind and above their mech, along their aim, no rifle drawn",
                   watched() === pilot && alongTheirs && length(out) >= reach - 0.01 && frame.vmItems.isEmpty,
                   String(format: "%.1f m back (theirs %.1f)", length(out), reach))
             // SYLVARA scoped in: through their eyes is through its scope, as they see it; over the shoulder it isn't.

@@ -138,6 +138,46 @@ extension MechTest {
         check("standing, it is as tall as it says", abs(top - m.pos.y - m.spec.height) < m.spec.height * 0.15,
               String(format: "%.1f m", top - m.pos.y))
 
+        // Climbing out: the way in played backward (`MechBoardingRaijin.swift`): it kneels and bows, the katana aside,
+        // the bowl tips up and the face drops, its hand lifts them out and sets them down, and they walk clear of it.
+        // Then in again, for what follows.
+        do {
+            step(0.2)
+            var out = UserCmd(yaw: me.yaw, pitch: 0)
+            out.use = true
+            step(0.1, cmd: out)
+            check("RAIJIN: Use in the seat begins climbing out, still its pilot while its hand lifts them out",
+                  m.leaving && m.pilot == me.id && me.mechID == m.id, "")
+            var lid: Float = 0, face: Float = 0, knelt: Float = 0, aside: Float = 0, lifted: Float = 0
+            for _ in 0..<Int(m.spec.embarkTime * Mech.leaveTimeScale * 0.9 * 60) {
+                step(1.0 / 60)
+                let leaves = Game.raijinLeaves(m)
+                lid = Swift.max(lid, leaves.lid)
+                face = Swift.max(face, leaves.face)
+                knelt = Swift.max(knelt, m.states.kneel)
+                aside = Swift.max(aside, m.raijinSwordAside)
+                if let feet = game.boardingState(m, game.pose(of: m, boarding: false)).boarding.feet {
+                    lifted = Swift.max(lifted, feet.y - m.pos.y)
+                }
+            }
+            step(m.spec.embarkTime * Mech.leaveTimeScale * 0.1 + 0.4)
+            let ground = map.world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)
+            let apart = length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z))
+            check("on the way out its bowl tips up and its face drops, it kneels with the katana aside, and its hand carries them down",
+                  lid > Mech.raijinLidOpen * 0.9 && face > Mech.raijinFaceOpen * 0.9 && knelt > 0.9 && aside > 0.9 && lifted > 4,
+                  String(format: "bowl %.0f°, face %.0f°, kneel %.2f, katana aside %.2f, carried %.1f m up", lid * 180 / .pi,
+                         face * 180 / .pi, knelt, aside, lifted))
+            check("then they stand on the ground clear of its hand, out, where its way out walks them",
+                  me.mechID == nil && m.pilot == nil && !m.leaving && me.alive && abs(me.pos.y - ground) < 0.3
+                  && apart > m.spec.radius + 2.5 && apart < m.spec.radius + 14,
+                  String(format: "%.1f m from it, %.2f m off the ground", apart, me.pos.y - ground))
+            put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
+            step(0.1, cmd: use)
+            step(0.1)
+            step(m.spec.embarkTime)
+            check("and Use beside it lifts them in again", me.mechID == m.id && m.pilot == me.id && m.embarkT >= 1 && !m.leaving, "")
+        }
+
         let foes = fighters.filter { $0.squad != me.squad }
         let rival = foes.count > 5 ? foes[5] : foes[0]
         revive(rival)

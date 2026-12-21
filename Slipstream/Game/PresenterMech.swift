@@ -37,14 +37,15 @@ struct MechLook {
         switch kind {
         case .standard: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
         case .anvil: return ["pelvis", "hull", "thigh", "shin", "foot", "upper_arm", "fist", "pod"]
-        case .sylvara: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_rifle", "arm_left", "wing_r", "wing_l"]
+        case .sylvara: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_rifle", "arm_left", "wing_r", "wing_l", "fore_left", "hand_left",
+                               "finger_left", "canopy", "canopy_glass", "deck", "ram_body", "ram_rod", "ram_body_s", "ram_rod_s", "cockpit", "dash"]
         case .cleric:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "spear", "tabard",
                     "cape"] + (0..<Mech.shards).map { String(format: "shard%02d", $0) }
         case .phasm: return ["pelvis", "torso", "head", "thigh", "shin", "foot", "upper_arm", "forearm", "forearm_gun", "pistol"]
         case .seeker:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "claw",
-                    "vines_front", "vines_back", "rock", "rock_b"]
+                    "vines_front", "vines_back", "rock", "rock_b", "hatch", "hatch_glass", "hatch_dash", "cab", "latch_bolt", "ram_body", "ram_rod"]
         case .raijin:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "katana", "tabard", "cape"]
         }
@@ -179,6 +180,7 @@ extension Presenter {
     /// One mech as posed: its parts, and the flashes and lights of what it is doing. Also how the buy center pictures
     /// one (`mechShowcaseItems`).
     func addMech(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, baked: float4, right: float3, up: float3) {
+        if skipMech == m.id { return }
         // Hit: a moment's glint of hot metal.
         let tint = float4(1 + m.hurtFlash * 0.6, 1 + m.hurtFlash * 0.25, 1, 1)
         func put(_ model: Model, _ matrix: float4x4) {
@@ -218,6 +220,7 @@ extension Presenter {
             }
             addPiece(look, m, "arm_gun", p.armR, put)
             addPiece(look, m, "arm_rockets", p.armL, put)
+            addCab(look, m, p, put)
             if look.parts["barrels"] != nil, let mount = gun.points["barrels"] {
                 addPiece(look, m, "barrels", p.armR * float4x4(translation: mount * Mech.size) * float4x4(rotationZ: m.barrels), put)
             }
@@ -358,6 +361,7 @@ extension Presenter {
         if let look = anvilLook {
             addPiece(look, m, "pelvis", p.pelvis, put)
             addPiece(look, m, "hull", p.torso, put)
+            addAnvilCab(look, m, p, put)
             for i in 0..<2 {
                 addPiece(look, m, "thigh", p.thigh[i], side: i, put)
                 addPiece(look, m, "shin", p.shin[i], side: i, put)
@@ -447,6 +451,7 @@ extension Presenter {
             }
             addPiece(look, m, "arm_rifle", p.armR, put)
             addPiece(look, m, "arm_left", p.armL, side: 1, put)
+            addSylvaraCab(look, m, p, put)
             addPiece(look, m, "wing_r", p.wing[0], put)
             addPiece(look, m, "wing_l", p.wing[1], side: 1, put)
             addMarksSylvara(f, m, p, look, put: put, right: right, up: up)

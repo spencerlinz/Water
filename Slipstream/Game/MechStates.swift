@@ -48,6 +48,8 @@ struct MechState {
     /// Seconds left in which its landing is braked by its jets (through a hop and a moment after, for a client that
     /// sees it touch down a little after the host says it is down).
     var braked: Float = 0
+    /// SYLVARA's rifle: 1 up at its shoulder on its aim, 0 carried low and out of its pilot's view (`SylvaraCarry.swift`).
+    var rifleUp: Float = 1
 }
 
 /// A hop on a mech's thrusters (`breakFree`): from where it stands to `to`, over the top of an arc `peak` high (in the
@@ -190,6 +192,7 @@ extension Game {
             return true
         }
         kneelOn(m, dt: dt)
+        if m.isSylvara { sylvaraCarryOn(m, dt: dt) }
         lowArmourSmoke(m, dt: dt)
         // Through a hop its jets brake its fall, so it lands firmly (`noteLanding`), not as if dropped from the top.
         if m.hopping { m.states.braked = 0.5 }
@@ -237,6 +240,14 @@ extension Game {
         } else if m.ultraT > 0 {
             // SYLVARA going down for the MK-Ultra Shot (`MindControl.swift`).
             m.states.kneel = Swift.min(1, m.states.kneel + dt / (Mech.ultraCharge * 0.6))
+        } else if m.pilot != nil && m.leaving {
+            // Down again as its pilot climbs out, as it rose when they climbed in.
+            let down = m.boardsByHand ? 1 - smoothstep(m.boardRiseAt, 1, m.embarkT) : 1 - m.embarkT
+            m.states.kneel = Swift.max(m.states.kneel, down)
+        } else if m.pilot != nil && m.boardsByHand && m.embarkT < 1 {
+            // Down while its hand lifts its pilot in; up as they sit.
+            m.states.kneel = m.embarkT < m.boardRiseAt ? Swift.min(1, m.states.kneel + dt / Mech.kneelTime)
+                : Swift.min(m.states.kneel, 1 - smoothstep(m.boardRiseAt, 1, m.embarkT))
         } else if m.pilot != nil {
             // Rising as its pilot climbs in (or up again from a shot that missed).
             m.states.kneel = Swift.max(Swift.min(m.states.kneel, 1 - m.embarkT), m.isSylvara ? m.states.kneel - dt / 0.5 : 0)
@@ -572,6 +583,7 @@ extension Game {
         let kneel = st.kneel > 0 ? smoothstep(0, 1, st.kneel) : 0
         let t = st.wreckT
         guard kneel > 0 || t >= 0 else { return }
+        let standing = p
         let sp = m.spec
         let h = sp.hipHeight
         let up = float3(0, 1, 0)
@@ -642,6 +654,7 @@ extension Game {
         guard t >= 0 else {
             let arms = hang(kneelArms, clear: margin) { Game.movedPose(p, m, shift: kneelShift, hips: kneelHips, hull: kneelHull, droop: $0) }
             p = Game.movedPose(p, m, shift: kneelShift, hips: kneelHips, hull: kneelHull, droop: arms)
+            Game.clericShieldDown(&p, m, from: standing, ground: ground)
             return
         }
 
@@ -679,6 +692,7 @@ extension Game {
         let over = most(tipK) { fits(build(low, $0, droop: (kneelArms, kneelArms))) }
         let arms = hang(kneelArms + droop, clear: margin * 0.5) { build(low, over, droop: $0) }
         p = build(low, over, droop: arms)
+        Game.clericShieldDown(&p, m, from: standing, ground: ground)
     }
 
     /// `p` with its hips moved (`shift`) and the pelvis turned about them (`hips`), the hull turned again about its
@@ -700,6 +714,12 @@ extension Game {
             out.pod[i] = u * p.pod[i]
             out.wing[i] = u * p.wing[i]
         }
+        // What GABRIEL, the SEEKER and RAIJIN carry: the spear in the right hand and the shield on the left forearm with
+        // the hull, the tabard with the hips, the cape with the hull.
+        out.spear = u * p.spear
+        out.shield = u * p.shield
+        out.tabard = a * p.tabard
+        out.cape = u * p.cape
         // PHASM's head, arms and pistol go with its hull (not let down: its arms are long enough to hang already).
         if var ph = p.phasm {
             ph.head = u * ph.head
@@ -719,8 +739,25 @@ extension Game {
             guard abs(d) > 1e-5 else { continue }
             let arm = i == 0 ? out.armR : out.armL
             let down = arm * float4x4(rotationX: -d)
-            out.fore[i] = down * arm.rigidInverse * out.fore[i]
+            let turn = down * arm.rigidInverse
+            out.fore[i] = turn * out.fore[i]
+            if i == 0 { out.spear = turn * out.spear } else { out.shield = turn * out.shield }
             if i == 0 { out.armR = down } else { out.armL = down }
+        }
+        // RAIJIN's katana goes with the fist that holds it, its skirts with its hips.
+        if m.isRaijin {
+            out.spear = out.fore[0] * p.fore[0].inverse * p.spear
+            out.tabard = a * p.tabard
+            out.cape = a * p.cape
+        }
+        // THE SEEKER's vines down its front and back go with its hull; its claws and the boulder they hold with its
+        // right forearm (`MechSeeker.swift`).
+        if m.isSeeker {
+            out.tabard = u * p.tabard
+            out.cape = u * p.cape
+            let hand = out.fore[0] * p.fore[0].inverse
+            out.spear = hand * p.spear
+            for c in 0..<3 { out.claws[c] = hand * p.claws[c] }
         }
         return Game.movedLegs(out, p, m, a)
     }
@@ -738,13 +775,24 @@ extension Game {
             let along = dot(p.knee[i] - p.hip[i], line) / Swift.max(dot(line, line), 1e-6)
             var bend = p.knee[i] - (p.hip[i] + line * along)
             let turn = m.legYaw + m.footTurn[i]
-            bend = length(bend) > 1e-3 ? normalize(bend) : float3(-sin(turn), 0, -cos(turn))
             var side = float3(p.thigh[i].columns.0.x, p.thigh[i].columns.0.y, p.thigh[i].columns.0.z)
             if length(side) < 1e-4 { side = float3(cos(turn), 0, -sin(turn)) }
+            side = normalize(side)
+            bend = length(bend) > 1e-3 ? normalize(bend) : float3(-sin(turn), 0, -cos(turn))
             if length(ankle - hip) > reach {
                 let to = hip + normalize(ankle - hip) * reach
                 out.foot[i] = float4x4(translation: to - ankle) * out.foot[i]
                 ankle = to
+            }
+            // The knee goes square to the line from the hip to the ankle, in the leg's own plane, on the side it bent to
+            // (up, where the line lies along the way it bent). Not by what is left of the bend off that line: falling
+            // forward, the hip goes out ahead of the ankle, nearly along the bend, and what was left was the little of
+            // it each Mac has its own (from where it keeps the feet), swinging the knee about by half a metre.
+            var square = cross(side, ankle - hip)
+            if length(square) > 1e-4 {
+                square = normalize(square)
+                if dot(square, bend + float3(0, 0.3, 0)) < 0 { square = -square }
+                bend = square
             }
             let knee = Mech.knee(hip: hip, ankle: ankle, forward: bend, thigh: sp.thigh, shin: sp.shin)
             out.hip[i] = hip

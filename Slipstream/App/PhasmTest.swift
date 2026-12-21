@@ -3,7 +3,8 @@ import simd
 
 /// `--phasm-test`: PHASM (`MechPhasm.swift`) on Big Austin, headless. Its state crosses the network; its parts file
 /// agrees with the game's numbers; a station sells it for $13,000, and its cloak ($2,000) and its cluster grenades
-/// ($5,000) once it has landed; it has 3,000 armour and is the fastest mech. Without the cloak bought it never cloaks,
+/// ($5,000) once it has landed; it has 3,000 armour and is the fastest mech. Use in the seat climbs out the way in
+/// played backward: the hatch drops, the claw sets them down in front, and they walk on out, their back to it. Without the cloak bought it never cloaks,
 /// without the cluster grenades Grenade throws nothing. Its cloak bought, standing still three seconds it cloaks, crawling
 /// on it stays cloaked (but crawling doesn't cloak it), and moving, firing, throwing, being hit or blinking brings it back (a hit
 /// keeps it from cloaking for two seconds more); cloaked, no rocket locks onto it and no bot sees it. Low on its limbs
@@ -85,6 +86,12 @@ enum PhasmTest {
                 && near(parts["pistol"]?.points["muzzle"], Mech.phasmMuzzle) && near(parts["pistol"]?.points["support"], Mech.phasmSupport)
                 && near(parts["pistol"]?.points["sight_rear"], Mech.phasmSightRear) && near(parts["head"]?.points["eye"], Mech.phasmEye)
             check("PHASM's parts are all made, and their joints and muzzle are where the game poses them", have && joints, "\(parts.count) parts")
+            // Its cab (`MechBoardingPhasm.swift`): the pilot's eye, the hatch's hinge, the claw's talons where the game turns them.
+            let talons = zip(["talonR", "talonL", "thumb"], Mech.phasmTalonRoots).allSatisfy { name, at in near(parts["forearm_bare"]?.points[name], at * k) }
+            check("its cab's parts are made, the pilot's eye, the hatch's hinge and the claw's talons where the game has them",
+                  ["hatch", "hatch_glass", "hatch_ram_body", "hatch_ram_rod", "hatch_dash", "cab", "talon", "talon_left", "talon_thumb"].allSatisfy { parts[$0] != nil }
+                    && near(parts["torso"]?.points["eye"], Mech.phasmCabEye * k) && s.cockpit == Mech.phasmCabEye * k
+                    && near(parts["torso"]?.points["hatchHinge"], Mech.phasmHatchHinge * k) && talons, "")
         } else {
             check("PHASM's parts file is there", false, "")
         }
@@ -227,6 +234,46 @@ enum PhasmTest {
         guard let (fieldAt, fieldYaw) = field else {
             check("there is open ground to try it on", false, "")
             return false
+        }
+
+        // MARK: climbing out
+
+        place(fieldAt, yaw: fieldYaw)
+        do {
+            step(0.1, cmd { $0.use = true })
+            check("Use in the seat begins climbing out: still its pilot while it takes them out", m.leaving && m.pilot == me.id && me.mechID == m.id)
+            let ahead = fwd(m.yaw), from = m.pos
+            let leave = m.spec.embarkTime * Mech.leaveTimeScale
+            var opened: Float = 0, knelt: Float = 0, held: Float = 0, faced: Float = 1, setDown: float3?, early = false
+            for i in 0..<Int(leave * 0.9 / dt) {
+                step(dt)
+                opened = Swift.max(opened, Game.canopyAngle(m))
+                knelt = Swift.max(knelt, m.states.kneel)
+                let b = game.boardingState(m, game.pose(of: m, boarding: false)).boarding
+                // The claw shut round them, high over the ground, and their back to it all the way out.
+                if let e = b.eye { held = Swift.max(held, e.y - m.pos.y) }
+                faced = Swift.min(faced, dot(float3(-sin(b.bodyYaw), 0, -cos(b.bodyYaw)), ahead))
+                if setDown == nil && m.embarkT < Mech.phasmBoardGrip.0, let f = b.feet { setDown = f }
+                if i == Int(leave * 0.5 / dt) { early = me.mechID == nil }
+            }
+            step(leave * 0.1 + 0.4)
+            let ground = world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)
+            let rel = me.pos - from
+            let out = dot(rel, ahead)
+            let walked = setDown.map { length(float2(me.pos.x - $0.x, me.pos.z - $0.z)) * (dot(me.pos - $0, ahead) > 0 ? 1 : -1) } ?? 0
+            check("on the way out its hatch drops open, it kneels and bows, the claw lifts them out over the sill, their back to it",
+                  !early && opened > Mech.phasmHatchOpen * 0.9 && knelt > 0.9 && held > 2 && faced > 0.6,
+                  String(format: "hatch %.0f°, kneel %.2f, held %.1f m up, facing %.2f", opened * 180 / .pi, knelt, held, faced))
+            check("set down in front of it, they walk on out and stand on the ground, out of it",
+                  me.mechID == nil && m.pilot == nil && !m.leaving && me.alive && abs(me.pos.y - ground) < 0.3
+                  && out > m.spec.radius && length(float2(rel.x, rel.z)) < m.spec.radius + 10 && walked > Mech.phasmStepOff * 0.8,
+                  String(format: "%.1f m in front, walked %.1f m on, %.2f m off the ground", out, walked, me.pos.y - ground))
+            step(0.2)
+            var use = UserCmd(yaw: me.yaw, pitch: 0)
+            use.use = true
+            step(0.1, use)
+            step(m.spec.embarkTime + 0.3)
+            check("and Use climbs back in", me.mechID == m.id && m.pilot == me.id && m.embarkT >= 1)
         }
 
         // MARK: speed
@@ -405,7 +452,7 @@ enum PhasmTest {
         do {
             let p = game.pose(of: m)
             if let ph = p.phasm {
-                let eye = ph.head.transformPoint(Mech.phasmEye)
+                let eye = p.torso.transformPoint(m.spec.cockpit)
                 let aim = viewForward(yaw: m.yaw, pitch: simd_clamp(m.pitch, -0.95, 0.75))
                 let rear = ph.gun.transformPoint(m.phasmOnGun(Mech.phasmSightRear))
                 let ahead = dot(rear - eye, aim)

@@ -202,9 +202,9 @@ extension Mech.Spec {
     static let phasm = Mech.Spec(
         kind: .phasm, name: "PHASM", price: 13000, maxHealth: 3000, baseHealth: 3000,
         radius: 0.53 * Mech.size, height: 3.0 * Mech.size, walkSpeed: 15, runSpeed: 26, dashSpeed: 0, dashTime: 0, dashCharges: 0,
-        dashRecharge: 1, accel: 40, reach: 0.53 * Mech.size + 3, embarkTime: 0.8,
+        dashRecharge: 1, accel: 40, reach: 0.53 * Mech.size + 3, embarkTime: 4.0,
         hipHeight: 1.6 * Mech.size, hipHalf: 0.15 * Mech.size, thigh: 0.8 * Mech.size, shin: 0.82 * Mech.size, ankle: 0.1 * Mech.size,
-        waist: 0.14 * Mech.size, shoulder: float3(0.24, 0.66, 0.04) * Mech.size, cockpit: float3(0, 1.0, -0.08) * Mech.size,
+        waist: 0.14 * Mech.size, shoulder: float3(0.24, 0.66, 0.04) * Mech.size, cockpit: Mech.phasmCabEye * Mech.size,
         thighR: 0.09 * Mech.size, shinR: 0.08 * Mech.size, footR: 0.1 * Mech.size,
         strideBase: 0.3, strideGain: 0.034, bob: 0.07, lean: 0.08, liftBase: 0.2, liftGain: 0.016, footOut: 0.02,
         sway: 0.03, roll: 0.03, twist: 0.06, toeOut: 0, toeDip: 0, stompRadius: 1.4,

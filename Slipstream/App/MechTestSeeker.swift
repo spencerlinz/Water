@@ -71,6 +71,13 @@ extension MechTest {
                 && nearRaw(parts["forearm_r"]?.points["wrist"], float3(0, -Mech.seekerWrist, 0))
             check("THE SEEKER's parts are all made, and their joints are where the game poses them", missing.isEmpty && joints,
                   missing.isEmpty ? "\(parts.count) parts" : "missing \(missing.joined(separator: ", "))")
+            // Its cab (`MechBoardingSeeker.swift`): the eyes on the hatch where the game draws their glow, the seat's eye
+            // behind the window, and the hatch, shut, closing on the head it was cut from.
+            let hatch = parts["hatch"]?.points
+            let eyes = nearRaw(hatch?["eyeR"], Mech.seekerEye(1) - Mech.seekerHinge) && nearRaw(hatch?["eyeL"], Mech.seekerEye(-1) - Mech.seekerHinge)
+            check("THE SEEKER's eyes are on its hatch, and its pilot's eye is behind the window, in the head",
+                  eyes && hatch?["lugR"] != nil && hatch?["boltR"] != nil && abs(Mech.seekerSeatEye.z - (-0.62)) < 0.05,
+                  "eyeR \(hatch?["eyeR"].map { "\($0)" } ?? "none")")
         } else {
             check("THE SEEKER's parts file is there", false, "")
         }
@@ -120,6 +127,42 @@ extension MechTest {
         let top = m.shapes(standing).map { Swift.max($0.a.y, $0.b.y) + $0.r }.max() ?? 0
         check("standing, it is as tall as it says", abs(top - m.pos.y - m.spec.height) < m.spec.height * 0.12,
               String(format: "%.1f m", top - m.pos.y))
+        // Climbing out: the way in played backward (`MechBoardingSeeker.swift`). The hatch drops open, the talons take
+        // them off the step and set them down on the ground in front of it, and the hatch shuts behind them; then in again.
+        do {
+            step(0.2)
+            var out = UserCmd(yaw: me.yaw, pitch: 0)
+            out.use = true
+            step(0.1, cmd: out)
+            check("THE SEEKER: Use in the seat begins climbing out, still its pilot while it lets them down",
+                  m.leaving && m.pilot == me.id && me.mechID == m.id, "")
+            var opened: Float = 0, carried: Float = 0, shutAgain = false
+            for _ in 0..<Int(m.spec.embarkTime * Mech.leaveTimeScale * 0.95 * 60) {
+                step(1.0 / 60)
+                let angle = Game.seekerHatchAngle(m)
+                opened = Swift.max(opened, angle)
+                if opened > 1 && angle < 0.05 { shutAgain = true }
+                if let feet = game.leavingFeet(m), m.embarkT > Mech.boardGrip.1, m.embarkT < Mech.boardStepIn.0 {
+                    let g = map.world.groundHeight(at: feet + float3(0, 3, 0), radius: 0.3)
+                    carried = Swift.max(carried, feet.y - g)
+                }
+            }
+            step(m.spec.embarkTime * Mech.leaveTimeScale * 0.05 + 0.4)
+            let ground = map.world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)
+            let apart = length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z))
+            check("on the way out its hatch drops open and its talons carry them down; then they stand on the ground in front of it, out, and the hatch is shut",
+                  opened > 1.4 && carried > 2 && shutAgain && Game.seekerHatchAngle(m) == 0
+                  && me.mechID == nil && m.pilot == nil && !m.leaving && me.alive && abs(me.pos.y - ground) < 0.3 && apart > 2 && apart < m.spec.radius + 8,
+                  String(format: "hatch %.2f, carried %.1f m up, %.1f m from it, %.2f m off the ground", opened, carried, apart, me.pos.y - ground))
+            // (It sets them down at arm's length, further out than Use reaches: they walk back to it.)
+            step(0.2)
+            put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
+            use = UserCmd(yaw: me.yaw, pitch: 0)
+            use.use = true
+            step(0.1, cmd: use)
+            step(m.spec.embarkTime + 0.2)
+            check("and Use beside it climbs back into THE SEEKER", me.mechID == m.id && m.pilot == me.id && m.embarkT >= 1, "")
+        }
 
         let foes = fighters.filter { $0.squad != me.squad }
         let rival = foes.count > 4 ? foes[4] : foes[0]

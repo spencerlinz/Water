@@ -136,11 +136,16 @@ def bolts(m, pts, z, r=0.035):
 
 # MARK: its helm, neck and chest
 
+# How high the gorgets' rims come in front: under the visor's hinge (`bc.HINGE`), so it opens over them.
+GORGET_FRONT = 1.95
+
 def gorget(m, r, low, front, rise, thick, mat):
-    """A high collar of plate all round the neck, its rim lowest in front (below the eyes), highest behind."""
-    th = np.linspace(0, 2 * math.pi, 25)
+    """A high collar of plate all round the neck, its rim lowest in front, highest behind. In front it is cut down
+    under the helm's chin, wide enough for the visor to swing down over it and lie open (`bc.visor`)."""
+    th = np.linspace(0, 2 * math.pi, 49)
     c, s = np.cos(th), np.sin(th)
-    ahead = np.clip(s, 0, 1) ** 2
+    ahead = np.clip((s - 0.55) / 0.3, 0, 1)
+    ahead = ahead * ahead * (3 - 2 * ahead)
     top = front + rise * (1 - ahead)
     def ring(y, grow):
         return np.stack([(0.56 + grow) * c, np.broadcast_to(y, th.shape), -0.02 - s * np.where(s >= 0, 0.6 + grow, 0.46 + grow)], 1)
@@ -184,18 +189,19 @@ def torso_armor(k):
         for j, (y0, y1, w) in enumerate(((0.1, 0.33, 0.34), (0.36, 0.6, 0.4))):
             gsheet(m, g, [(-w, y1), (w, y1), (w * 0.86, y0 + 0.06), (0, y0), (-w * 0.86, y0 + 0.06)], 0.1 + 0.03 * j + 0.02 * (k - 2), 0.09, mat2 if j else mat, trim=0.03, nu=6, nv=4)
     # The neck.
+    # (Their fronts no higher than GORGET_FRONT: under the visor's hinge, which it lies open over.)
     if k == 1:
-        gorget(m, 0.12, 1.9, 2.08, 0.06, 0.06, mat)
+        gorget(m, 0.12, 1.88, GORGET_FRONT, 0.12, 0.06, mat)
     elif k == 2:
-        gorget(m, 0.2, 1.86, 2.12, 0.14, 0.09, mat)
+        gorget(m, 0.2, 1.84, GORGET_FRONT, 0.3, 0.09, mat)
     else:
-        gorget(m, 0.3, 1.82, 2.14, 0.34, 0.13, mat)
-        gorget(m, 0.42, 1.8, 1.98, 0.2, 0.1, mat2)
+        gorget(m, 0.3, 1.8, GORGET_FRONT, 0.52, 0.13, mat)
+        gorget(m, 0.42, 1.78, GORGET_FRONT - 0.03, 0.24, 0.1, mat2)
         # The helm: a brow of plate, cheeks, a bigger crest.
         hat, hn = bc.surface(bc.HEAD, bc.HEAD_E1, bc.HEAD_E2)
         hf = bc.on_surface(hat, hn)
-        gsheet(m, hf, [(-0.31, 2.36), (0.31, 2.36), (0.28, 2.52), (0, 2.6), (-0.28, 2.52)], 0.085, 0.08, mat, trim=0.025, nu=6, nv=4)
-        gem(m, hf(0, 2.46)[0] + hf(0, 2.46)[1] * 0.08, hf(0, 2.46)[1], 0.06, "tide" if k == 4 else "gem")
+        gsheet(m, hf, [(-0.31, 2.36), (0.31, 2.36), (0.28, 2.52), (0, 2.6), (-0.28, 2.52)], 0.03, 0.06, mat, trim=0.025, nu=6, nv=4)
+        gem(m, hf(0, 2.46)[0] + hf(0, 2.46)[1] * 0.03, hf(0, 2.46)[1], 0.06, "tide" if k == 4 else "gem")
         M = frame((0, 0, 0), (0, 0, -1), (0, 1, 0))
         fin(m, [(0.5, 2.5), (0.42, 2.74), (0.14, 2.94), (-0.16, 2.96), (-0.4, 2.76), (-0.38, 2.5)], M, 0.11, "gold", bevel=0.025)
     return m
@@ -294,10 +300,25 @@ def forearm_armor(k, s):
     gfin(m, [(-0.2, 0.2), (0.2, 0.2), (0.22, -0.2), (-0.22, -0.2)], M, 0.1, mat2 if k == 4 else "paint", trim=0.035, bevel=0.025, out=(s, 0, 0))
     for z in (-0.12, 0.12):
         light(m, (x + s * 0.104, -0.5, z), (x + s * 0.104, -0.82, z), 0.04, (s, 0, 0), glow)
-    M = frame((s * 0.23, -1.26, 0), (0, 0, -1), (0, 1, 0))
-    gfin(m, [(-0.22, 0.18), (0.22, 0.18), (0.23, -0.1), (0, -0.2), (-0.23, -0.1)], M, 0.1, mat, trim=0.03, bevel=0.025, out=(s, 0, 0))
+    if s < 0:
+        back_of_hand(m, s, mat)
     c = v3(0, -0.02, 0.08)
     dome(m, c, ((0, 0.1, 1), (0, 1, 0), (1, 0, 0)), (0.2 + g, 0.25 + g * 0.6, 0.25 + g * 0.6), 0.0, 1.2, math.pi, 0.08, mat2)
+    return m
+
+
+def back_of_hand(m, s, mat):
+    M = frame((s * 0.23, -1.26, 0), (0, 0, -1), (0, 1, 0))
+    gfin(m, [(-0.22, 0.18), (0.22, 0.18), (0.23, -0.1), (0, -0.2), (-0.23, -0.1)], M, 0.1, mat, trim=0.03, bevel=0.025, out=(s, 0, 0))
+
+
+def fingers_armor(k):
+    """The right fist's back-of-the-hand plate: on its fingers (they open to let go of the spear and lift the pilot,
+    `MechBoardingCleric.swift`), turning with them about the knuckles."""
+    m = Mesh()
+    mat, _, _ = steel(k)
+    back_of_hand(m, 1, mat)
+    bc.shift(m, -bc.KNUCKLE)
     return m
 
 
@@ -643,6 +664,7 @@ PARTS = [
     ("pauldron_r_%d", lambda k: pauldron_armor(k, 1), (1, 2, 3, 4), 512, 5.89, 309, {"on": "upper_arm_r", "feature": "armor"}),
     ("pauldron_l_%d", lambda k: pauldron_armor(k, -1), (1, 2, 3, 4), 512, 5.89, 313, {"on": "upper_arm_l", "feature": "armor"}),
     ("forearm_r_%d", lambda k: forearm_armor(k, 1), (2, 3, 4), 512, 4.54, 317, {"on": "forearm_r", "feature": "armor"}),
+    ("fingers_r_%d", fingers_armor, (2, 3, 4), 256, 4.54, 350, {"on": "fingers_r", "feature": "armor"}),
     ("forearm_l_%d", lambda k: forearm_armor(k, -1), (2, 3, 4), 512, 4.54, 321, {"on": "forearm_l", "feature": "armor"}),
     ("thigh_armor_%d", thigh_armor, (2, 3, 4), 512, 3.62, 325, {"on": "thigh", "feature": "armor"}),
     ("shin_armor_%d", shin_armor, (1, 2, 3, 4), 512, 2.0, 329, {"on": "shin", "feature": "armor"}),

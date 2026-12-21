@@ -8135,7 +8135,9 @@ extension GameView {
                 ability("the mech", "sword", .melee, acts(.melee, pad: pad) { m.swingT > 0 }, String(format: "wait %.1f", m.swingCool))
                 ability("the mech", "dash", .jump, acts(.jump, pad: pad) { m.dashT > 0 }, String(format: "%.1f dashes", m.dashes))
                 seconds(0.6)
-                ability("the mech", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+                // Held, it begins climbing out (the way in played backward), and they are soon out.
+                ability("the mech", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil || m.leaving })
+                seconds(m.spec.embarkTime * Mech.leaveTimeScale + 0.3)
             } else {
                 check("\(on): a mech bought at a station", false)
             }
@@ -8151,7 +8153,9 @@ extension GameView {
                 seconds(Mech.ventTime + 0.3)
                 ability("ANVIL", "dash", .jump, acts(.jump, pad: pad) { m.dashT > 0 }, String(format: "%.1f dashes", m.dashes))
                 seconds(0.6)
-                ability("ANVIL", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+                // Held, it begins climbing out (the way in played backward), and they are soon out.
+                ability("ANVIL", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil || m.leaving })
+                seconds(m.spec.embarkTime * Mech.leaveTimeScale + 0.3)
             } else {
                 check("\(on): ANVIL bought at a station", false)
             }
@@ -8187,7 +8191,9 @@ extension GameView {
                 ability("GABRIEL", "bubble", .grenade, acts(.grenade, pad: pad) { m.bubbleT > 0 })
                 for _ in 0..<600 where m.spear.phase != .hand { frame() }
                 seconds(0.5)
-                ability("GABRIEL", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+                // Held, it begins climbing out (the way in played backward), and they are soon out.
+                ability("GABRIEL", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil || m.leaving })
+                seconds(m.spec.embarkTime * Mech.leaveTimeScale + 0.3)
             } else {
                 check("\(on): GABRIEL bought at a station", false, "alive \(me.alive), downed \(me.kit.downed), station \(game.buyStation(near: me) != nil), match \(r.phase)")
             }
@@ -8206,7 +8212,9 @@ extension GameView {
                 seconds(Mech.clusterWindup + 0.5)
                 ability("PHASM", "blink", .jump, acts(.jump, pad: pad) { m.phasm.blinkT > 0 || m.phasm.blinkCool > 0 })
                 seconds(1)
-                ability("PHASM", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+                // Held, it begins climbing out (the way in played backward), and they are soon out.
+                ability("PHASM", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil || m.leaving })
+                seconds(m.spec.embarkTime * Mech.leaveTimeScale + 0.3)
             } else {
                 check("\(on): PHASM bought at a station", false, "alive \(me.alive), downed \(me.kit.downed), station \(game.buyStation(near: me) != nil), match \(r.phase)")
             }

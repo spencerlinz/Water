@@ -73,11 +73,17 @@ enum Suit {
     /// Where the rope is tied on them, above the feet (the right forearm, about).
     static let ropeHeight: Float = 1.2
 
-    // The view: over the right shoulder.
-    static let pivotHeight: Float = 1.9
-    static let pivotCrouch: Float = 1.4
-    static let pivotSide: Float = 0.8
+    // The view: through its wearer's own eyes (`Presenter.suitCamera`); what it aims from.
+    static let pivotHeight: Float = Body.standEye
+    static let pivotCrouch: Float = Body.crouchEye
+    static let pivotSide: Float = 0
+    /// From the drawn head's joint to its eyes: ahead, and up.
+    static let eyesAhead: Float = 0.11
+    static let eyesUp: Float = 0.08
+    /// Watching someone in the suit over their shoulder: how far behind, and how far up and out to the right of their eyes.
     static let cameraBack: Float = 3.0
+    static let watchLift: Float = 0.25
+    static let watchSide: Float = 0.8
 
     // The uzi, in the left hand: the SMG's royale damage at a faster rate, its own 32 rounds.
     static let uzi = WeaponDef(

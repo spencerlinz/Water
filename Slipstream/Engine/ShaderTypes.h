@@ -238,3 +238,30 @@ typedef struct {
     vector_float4 sightB;
     vector_float4 sight;
 } PostUniforms;
+
+// ---------------------------------------------------------------- effects (Shaders/Gfx/Effects.msl, EffectsRenderer.swift)
+
+// One card of an effect: a puff of smoke, a fireball, a flame, a spark, a flash.
+typedef struct {
+    vector_float4 pos;     // xyz where (a spark's head, a flame's foot); w half its size, metres
+    vector_float4 axis;    // a card: x how far it is turned, y its height over its width, z 1 if it keeps upright;
+                           // a spark or a jet: xyz from its tail to its head; a ring: xyz the way it faces
+    vector_float4 color;   // smoke: rgb what it scatters, a how thick; light: rgb
+    vector_float4 look;    // x what it is (FX_...), y how far through its life 0..1, z how hot its fire is, w its seed 0..1
+} EffectSprite;
+
+// A solid bit of something: rubble, a splinter, a shard, a spent case.
+typedef struct {
+    vector_float4 pos;     // xyz
+    vector_float4 size;    // xyz half its size each way; w how it shines
+    vector_float4 turn;    // a quaternion
+    vector_float4 color;   // rgb; a how hot it still is
+} EffectChip;
+
+// A mark on a surface.
+typedef struct {
+    vector_float4 center;  // xyz; w what it is (MARK_...)
+    vector_float4 right;   // xyz to its right edge; w its seed
+    vector_float4 up;      // xyz to its top edge; w how hot it still is
+    vector_float4 color;   // rgb the inside of what it is in; a how dark
+} EffectMark;

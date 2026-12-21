@@ -131,6 +131,11 @@ final class RenderFrame {
     var sightOn: Float = 0
     /// Smoke grenades' clouds in the world (`Shaders/Smoke.msl`, `Presenter.addSmokes`).
     var smokes: [SmokeGPU] = []
+    /// What burns, bangs and drifts (`EffectsRenderer`): the game's own (`Effects.build`), what the presenter adds to them
+    /// (flashes, jets), and the flash of the gun in hand.
+    var fx = EffectFrame()
+    var fxLive = EffectFrame()
+    var fxHand: [EffectSprite] = []
     /// Pieces of buildings falling (`Game.collapseDebrisVertices`), drawn as the city is.
     var debris: [CityVertex] = []
     /// Looking through a digital scope (`Sight.digitalScope`): the whole view is its screen (the HUD masks it to the
@@ -157,6 +162,9 @@ final class RenderFrame {
         sightScreen.removeAll(keepingCapacity: true)
         sightOn = 0
         smokes.removeAll(keepingCapacity: true)
+        fx.removeAll()
+        fxLive.removeAll()
+        fxHand.removeAll(keepingCapacity: true)
         debris.removeAll(keepingCapacity: true)
         sightFullView = false
         lightning = .zero
@@ -211,6 +219,7 @@ final class Renderer {
     private var pSmoke: MTLRenderPipelineState?
     private var pSmokeNoise: MTLComputePipelineState?
     private var smokeNoise: MTLTexture?
+    private var effects: EffectsRenderer?
     private let dsWrite, dsSky, dsRead, dsShadow, dsAlways: MTLDepthStencilState
 
     private var hdr: MTLTexture!
@@ -449,6 +458,7 @@ final class Renderer {
             pSmokeApply = make("fullscreen_vs", "smoke_apply_fs", color: .rgba16Float, depth: true, blend: true)
             if pSmoke == nil || pSmokeNoise == nil || pSmokeApply == nil { print("Smoke pipelines failed: smoke is not drawn") }
         }
+        effects = EffectsRenderer(device: device, library: lib)
         return pUIImage != nil && pUIIcon != nil && pSightMark != nil && pSightMarkDQ != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
             && pSSAO != nil && pSSAOBlur != nil && pBloomDown != nil && pBloomUp != nil && pComposite != nil && pFXAA != nil && pUI != nil
     }
@@ -824,6 +834,12 @@ final class Renderer {
         return (b, o)
     }
 
+    private func uploadBytes(_ bytes: UnsafeRawBufferPointer) -> (MTLBuffer, Int) {
+        let (b, o) = alloc(bytes.count)
+        if let base = bytes.baseAddress { (b.contents() + o).copyMemory(from: base, byteCount: bytes.count) }
+        return (b, o)
+    }
+
     // MARK: frame
 
     private func cascadeMatrix(center: float3, radius: Float) -> float4x4 {
@@ -1158,7 +1174,7 @@ final class Renderer {
         }
 
         // The cube of noise smoke billows by, made the first time there is any (before the scene's pass begins).
-        if !f.smokes.isEmpty { makeSmokeNoise(cb) }
+        if !f.smokes.isEmpty || smokeNoise == nil { makeSmokeNoise(cb) }
 
         // Scene ----------------------------------------------------------------------
         let rp = MTLRenderPassDescriptor()
@@ -1405,6 +1421,39 @@ final class Renderer {
             enc.setFragmentTexture(s.texture, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: s.vertices.count)
         }
+        // Smoke, fire, rubble and marks (`EffectsRenderer`), under the lights and beams that follow.
+        var softDrawn = false
+        if let fx = effects {
+            let up = { (p: UnsafeRawBufferPointer) in self.uploadBytes(p) }
+            fx.encodeSolid(enc, [f.fx, f.fxLive], noise: smokeNoise, sky: skyTexture, shadow: shadowTexture, read: dsRead, write: dsWrite, upload: up)
+            let soft = fx.sorted([f.fx, f.fxLive], eye: f.eye) { sphereVisible($0, radius: $1, view: view, cosCone: cosCone) }
+            if !soft.isEmpty, let noise = smokeNoise {
+                enc.endEncoding()
+                fx.encodeSoft(cb, soft, uniforms: &uniforms, color: smokeHalf, cover: smokeCover, depth: depth, noise: noise, sky: skyTexture,
+                              shadow: shadowTexture, upload: up)
+                softDrawn = true
+                let again = MTLRenderPassDescriptor()
+                again.colorAttachments[0].texture = hdr
+                again.colorAttachments[0].loadAction = .load
+                again.colorAttachments[0].storeAction = .store
+                again.depthAttachment.texture = depth
+                again.depthAttachment.loadAction = .load
+                again.depthAttachment.storeAction = .store
+                guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
+                enc = next
+                enc.label = "over effects"
+                enc.setFrontFacing(.counterClockwise)
+                enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+                enc.setFragmentTexture(skyTexture, index: 3)
+                enc.setFragmentTexture(shadowTexture, index: 4)
+                enc.setFragmentTexture(vmShadowTexture, index: 5)
+                fx.apply(enc, smokeHalf, always: dsAlways)
+            }
+            enc.setRenderPipelineState(pParticle)
+            enc.setDepthStencilState(dsRead)
+            enc.setCullMode(.none)
+        }
         if !f.particles.isEmpty {
             let (b, o) = upload(f.particles)
             enc.setVertexBuffer(b, offset: o, index: 0)
@@ -1417,6 +1466,10 @@ final class Renderer {
             enc.setFragmentTexture(textures.white, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: waterSpray.count)
         }
+
+        // The sparks, tracers, flashes and jets.
+        let pixel = 2 * tan(f.fovY * 0.5) / Float(hdr.height)
+        effects?.encodeSharp(enc, [f.fx.sharp, f.fxLive.sharp], pixel: pixel, noise: smokeNoise, read: dsRead) { uploadBytes($0) }
 
         // Smoke grenades' clouds (`Shaders/Smoke.msl`), over all of that and under the gun in hand: a pass of their own
         // that reads the scene's depth to stop at, rather than testing against it. Farthest first.
@@ -1433,7 +1486,7 @@ final class Renderer {
                 sp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
                 sp.colorAttachments[0].storeAction = .store
                 sp.colorAttachments[1].texture = smokeCover
-                sp.colorAttachments[1].loadAction = .clear
+                sp.colorAttachments[1].loadAction = softDrawn ? .load : .clear
                 sp.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
                 sp.colorAttachments[1].storeAction = .store
                 guard let se = cb.makeRenderCommandEncoder(descriptor: sp) else { return cb }
@@ -1497,6 +1550,7 @@ final class Renderer {
             enc.setFragmentTexture(textures.white, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: f.vmParticles.count)
         }
+        effects?.encodeSharp(enc, [f.fxHand], pixel: 2 * tan(f.vmFovY * 0.5) / Float(hdr.height), noise: smokeNoise, read: dsRead) { uploadBytes($0) }
         enc.endEncoding()
 
         // A digital sight's screen: who is in it ---------------------------------------
@@ -1564,7 +1618,7 @@ final class Renderer {
             $0.setFragmentTexture(bloom[0], index: 2)
             $0.setFragmentTexture(sightMask, index: 3)
             $0.setFragmentTexture(depth, index: 4)
-            $0.setFragmentTexture(smokeDrawn ? smokeCover : noSmoke, index: 5)
+            $0.setFragmentTexture(smokeDrawn || softDrawn ? smokeCover : noSmoke, index: 5)
         }
         fullscreen(final, pFXAA, texel: float2(1 / Float(ldr.width), 1 / Float(ldr.height))) {
             $0.setFragmentTexture(ldr, index: 0)

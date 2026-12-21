@@ -353,7 +353,9 @@ extension Presenter {
                 }
                 if flash > 0 {
                     let tip = at.transformPoint(gun.muzzle)
-                    addFlash(to: &f.particles, at: tip, size: size, right: right, up: up)
+                    let shot: Float = ((f.time + flash) * 60).rounded()
+                    f.fxLive.sharp.append(.star(tip, size * 1.7, float4(7, 4.5, 2.0, 0), seed: fract(shot * 0.618 + size)))
+                    f.fxLive.sharp.append(.glow(tip, size * 1.9, float4(1.0, 0.6, 0.25, 0)))
                     f.lights.append(DynamicLight(position: tip, radius: size > 0.15 ? 9 : 6, color: float3(9, 6, 3)))
                 }
             }

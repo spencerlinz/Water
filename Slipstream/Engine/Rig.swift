@@ -390,13 +390,17 @@ final class HumanRig {
         return Clip(name: clip.name + "_steadied", fps: clip.fps, looped: clip.looped, frameCount: clip.frameCount, data: data)
     }
 
+    /// How far off the lighter versions take over, of the distances they were made for: sooner on the lower graphics
+    /// steps, which a near person must cost no more than before.
+    static var detail: Float = 1
+
     /// An outfit by its character's id. A detailed outfit comes with lighter versions of itself for far away: given a
     /// `distance` from the camera in metres, the lightest one that has taken over by then.
     func outfit(id: String, distance: Float? = nil) -> Outfit? {
         if outfitsByID[id] == nil, CharacterLook.isLook(id) { buildLook(id) }
         guard let full = outfitsByID[id] else { return nil }
         guard let d = distance, let versions = lighter[id] else { return full }
-        return versions.last { d >= $0.from }?.outfit ?? full
+        return versions.last { d >= $0.from * HumanRig.detail }?.outfit ?? full
     }
 
     /// A character's first-person arms, if they were built.

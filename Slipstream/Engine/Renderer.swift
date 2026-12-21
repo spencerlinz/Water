@@ -188,6 +188,7 @@ final class Renderer {
                 shadowSize = quality.shadowSize
                 shadowTexture = Renderer.makeShadowTexture(device: device, size: shadowSize)
             }
+            HumanRig.detail = quality.step >= 3 ? 1 : 0.4
             // The scene's pictures are made again at the new size on the next frame.
             targetSize = (0, 0)
         }

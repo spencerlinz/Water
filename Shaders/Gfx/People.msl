@@ -278,7 +278,8 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         float top = max(albedo.r, max(albedo.g, albedo.b)), low = min(albedo.r, min(albedo.g, albedo.b));
         float warm = (top - low) / max(top, 1e-3) * step(albedo.b, albedo.r);
         float steel = smoothstep(0.30, 0.62, armMap.b);
-        float wood = smoothstep(0.34, 0.52, warm) * (1.0 - steel) * smoothstep(0.02, 0.05, top);
+        // (Stained wood is far redder than it is green; a tan or an olive paint is not.)
+        float wood = smoothstep(1.75, 2.35, albedo.r / max(albedo.g, 1e-3)) * smoothstep(0.34, 0.52, warm) * (1.0 - steel) * smoothstep(0.02, 0.05, top);
         float plastic = (1.0 - steel) * (1.0 - wood);
         float n = 0.5, fineN = 0.5;
         if (look.fine) {
@@ -301,7 +302,7 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         // maps give it soot's colour, which reflects nothing.
         if (steel > 0.01) {
             // (Lifted, not levelled: the scuffs, pins and dirt painted into them stay as far apart as they were.)
-            float3 own = mix(float3(lum), albedo, 0.7);
+            float3 own = mix(float3(lum), albedo, 0.7 + 0.3 * smoothstep(0.30, 0.60, warm));     // (brass stays brass)
             float3 coated = own * 1.5 + float3(0.078, 0.080, 0.085) * mix(0.62, 1.30, n) * exp(-lum * 5.0);
             albedo = mix(albedo, coated, steel);
             metal = max(metal, steel * 0.94);
@@ -322,7 +323,7 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         }
         // Glass-filled nylon: never black, pebbled, polished where a hand has been.
         if (plastic > 0.01) {
-            albedo = mix(albedo, albedo + 0.022 * exp(-lum * 26.0), plastic);
+            albedo = mix(albedo, albedo + 0.028 * exp(-lum * 22.0), plastic);
             rough = mix(rough, clamp(rough, 0.46, 0.78) + (n - 0.5) * 0.18, plastic);
             float show = look.near * (1.0 - smoothstep(0.0003, 0.0009, pixel));
             height += (fineN - 0.5) * 0.00010 * plastic * show;

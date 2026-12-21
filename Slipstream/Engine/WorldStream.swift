@@ -1288,6 +1288,7 @@ final class WorldStream {
             enc.setVertexBuffer(uniforms, offset: 0, index: 3)
             enc.setVertexTexture(heightTex, index: 0)
             enc.setFragmentTexture(coverTex, index: 6)
+            vegetation?.grass?.bindField(enc)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: gridIndexCount, indexType: .uint16, indexBuffer: gridIB, indexBufferOffset: 0, instanceCount: nodes.count)
             stats.drawCalls += 1
             stats.triangles += gridIndexCount / 3 * nodes.count

@@ -1,0 +1,280 @@
+// Grass, blade by blade (Engine/Grass.swift). Taken in at the end of Vegetation.msl.
+//
+// The ground round the eye is cut into 4 m tiles, and a tile's grass into blocks of 64 blades; the CPU sends the blocks
+// that are in view. Each blade is placed here from its tile and its number alone, so it stands in the same spot on every
+// Mac and every step of the graphics slider. A tile's blades are numbered so that any first few of them are spread
+// evenly: further off fewer are drawn, each wider, so the grass covers as much ground (and hides as much) either way. The
+// last ones shrink away as they go, so none pops. All of a blade's lighting but the sun's angle is worked out at its
+// corners: the pixels it covers are cheap.
+
+struct BladeFrame {
+    float4 density;       // x blades a square metre close up, y how far that lasts (m), z width scale, w metres a pixel covers a metre away
+    float4 reach;         // x, y where the grass sinks into the ground (m), z zoom, w vertices a blade
+    float4 wind;          // xy downwind, z strength, w seconds
+};
+
+struct BladeOut {
+    float4 position [[position]];
+    float3 n;
+    half4 albedo;         // rgb, w light through the blade
+    half4 light;          // rgb the light round it, w the sun that reaches it
+    half4 view;           // xyz toward the eye, w haze
+};
+
+static uint grassMix(uint x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return x;
+}
+
+static float4 grassRand(uint seed) {
+    uint a = grassMix(seed), b = grassMix(a + 0x9E3779B9u);
+    return float4(float(a & 0xFFFFu), float(a >> 16), float(b & 0xFFFFu), float(b >> 16)) / 65536.0;
+}
+
+// The sun at a point, looked up at a corner of a blade: a few taps are plenty for something this thin.
+static float grassSun(float3 world, float camDist, constant FrameUniforms &frame, depth2d_array<float> map) {
+    int cascade = camDist < frame.shadowParams.x ? 0 : 1;
+    float4 lp = frame.shadow[cascade] * float4(world + float3(0.0, 0.06, 0.0), 1.0);
+    float3 s = lp.xyz / lp.w;
+    float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float z = s.z - frame.shadowDepthBias[cascade];
+    if (frame.gfx.x < 3.0) return map.sample_compare(shadowSampler, uv, cascade, z);
+    float t = 1.0 / float(map.get_width());
+    return 0.25 * (map.sample_compare(shadowSampler, uv + float2(-0.9, -0.4) * t, cascade, z)
+                 + map.sample_compare(shadowSampler, uv + float2(0.4, -0.9) * t, cascade, z)
+                 + map.sample_compare(shadowSampler, uv + float2(0.9, 0.4) * t, cascade, z)
+                 + map.sample_compare(shadowSampler, uv + float2(-0.4, 0.9) * t, cascade, z));
+}
+
+// Street lamps and gun lights on grass, from its corners: soft, no shine.
+static float3 grassLamps(float3 world, float3 n, constant FrameUniforms &frame) {
+    float3 sum = 0.0;
+    for (int k = 0; k < int(frame.lampInfo.x); ++k) {
+        float3 d = frame.lampPos[k].xyz - world;
+        float d2 = dot(d, d), r = frame.lampPos[k].w;
+        if (d2 >= r * r) continue;
+        float fall = 1.0 - d2 / (r * r);
+        sum += frame.lampColor[k].rgb * (fall * fall / (d2 + 1.0) * saturate(dot(d * rsqrt(max(d2, 1e-4)), n) * 0.8 + 0.2));
+    }
+    for (int k = 0; k < int(frame.torchInfo.x); ++k) {
+        float3 d = frame.torchPos[k].xyz - world;
+        float d2 = dot(d, d), r = frame.torchPos[k].w;
+        if (d2 >= r * r) continue;
+        float3 L = d * rsqrt(max(d2, 1e-4));
+        float cone = smoothstep(frame.torchDir[k].w, frame.torchColor[k].w, dot(-L, frame.torchDir[k].xyz));
+        float fall = 1.0 - d2 / (r * r);
+        sum += frame.torchColor[k].rgb * (cone * fall * fall / (d2 + 4.0) * saturate(dot(L, n) * 0.7 + 0.3));
+    }
+    return sum / M_PI_F;
+}
+
+// The wind over a field: gusts rolling downwind, and each blade's own shiver. How far the tip goes, of the blade's height.
+static float grassWind(float2 xz, float phase, constant BladeFrame &bf) {
+    float t = bf.wind.w;
+    float gust = weatherNoise((xz - bf.wind.xy * t * 3.2) * 0.13);
+    float roll = sin(dot(xz, bf.wind.xy) * 0.55 - t * 1.9 + phase * 1.5 + gust * 5.0);
+    float shiver = sin(t * (5.0 + phase * 3.0) + phase * 40.0) * 0.12;
+    return bf.wind.z * (0.10 + 0.38 * gust * gust + 0.13 * roll * gust + shiver * gust);
+}
+
+// How tall the grass stands at a point, 0 to 1: two bits for each quarter of a square metre (`GrassField.bit`).
+static float grassStands(float2 xz, constant CityUniforms &city, texture2d<float> mask) {
+    float2 c = (xz - city.coverOrigin) / city.coverCell;
+    float2 fl = floor(c);
+    uint m = uint(mask.read(uint2(fl)).r * 255.0 + 0.5);
+    uint2 q = uint2((c - fl) * 2.0);
+    uint v = (m >> ((q.y * 2u + q.x) * 2u)) & 3u;
+    return v == 0u ? 0.0 : (v == 1u ? 0.52 : (v == 2u ? 0.8 : 1.0));
+}
+
+vertex BladeOut blade_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                         constant FrameUniforms &frame [[buffer(1)]],
+                         constant CityUniforms &city [[buffer(3)]],
+                         constant uint2 *blocks [[buffer(4)]],
+                         constant BladeFrame &bf [[buffer(5)]],
+                         texture2d<float> heights [[texture(0)]],
+                         texture2d<float> sky [[texture(3)]],
+                         depth2d_array<float> shadowMap [[texture(4)]],
+                         texture2d<float> cover [[texture(6)]],
+                         texture2d<float> mask [[texture(8)]],
+                         texture2d<float> field [[texture(14)]]) {
+    BladeOut o;
+    o.position = float4(0.0, 0.0, -2.0, 1.0);
+    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h;
+    uint verts = uint(bf.reach.w);
+    uint blade = vid / verts, k = vid % verts;
+    uint2 tile = uint2(blocks[iid].x & 0xFFFFu, blocks[iid].x >> 16);
+    uint rank = blocks[iid].y * 64u + blade;
+    uint seed = grassMix(tile.x * 73856093u ^ tile.y * 19349663u) + rank * 2654435761u;
+    float4 h = grassRand(seed);
+    float4 q = grassRand(seed ^ 0x5bd1e995u);
+    // Spread evenly, however few are drawn (the plastic-number sequence), and shaken a little.
+    float2 start = grassRand(tile.x * 7919u + tile.y * 104729u).xy;
+    float2 p01 = fract(start + float(rank + 1u) * float2(0.7548776662, 0.5698402910) + (h.xy - 0.5) * 0.035);
+    float2 xz = city.coverOrigin + (float2(tile) + p01) * 4.0;
+    int size = int(mask.get_width());
+    int2 ci = int2(floor((xz - city.coverOrigin) / city.coverCell));
+    if (ci.x < 0 || ci.y < 0 || ci.x >= size || ci.y >= size) return o;
+    float2 cv = cover.read(uint2(ci)).rg;
+    uint type = uint(cv.r * 255.0 + 0.5);
+    float3 eye = frame.cameraPos;
+
+    // Dry grass grows in bunches, with a little between them: most blades belong to the nearest one.
+    float bunch = 0.0;
+    float2 lean = float2(cos(h.z * 6.2832), sin(h.z * 6.2832));
+    float bunchSize = 1.0;
+    if (type == 1u && q.x < 0.8) {
+        const float g = 0.58;
+        float2 cell = floor(xz / g);
+        float4 b = grassRand(uint(int(cell.x) * 15731 + int(cell.y) * 789221) + 1376312589u);
+        if (b.w < 0.86) {
+            bunch = 1.0;
+            bunchSize = 0.62 + 0.55 * b.z;
+            float r = sqrt(h.w) * 0.10 * bunchSize;
+            xz = (cell + 0.5 + (b.xy - 0.5) * 0.62) * g + lean * r;
+            ci = int2(floor((xz - city.coverOrigin) / city.coverCell));
+            if (ci.x < 0 || ci.y < 0 || ci.x >= size || ci.y >= size) return o;
+        }
+    }
+    float m = grassStands(xz, city, mask);
+    if (m < 0.02) return o;
+    float y = groundHeight(xz, city, heights);
+    float3 root = float3(xz.x, y, xz.y);
+    float dist = length(root - eye);
+    float seen = dist * bf.reach.z;
+    if (dist > bf.reach.y || dist < 0.12) return o;
+    // How many of the tile's blades are drawn at this distance; the last quarter of them are on their way out.
+    float thin = min(1.0, pow(bf.density.y / max(seen, 0.01), 1.5));
+    float n = bf.density.x * 16.0 * thin;
+    float keep = saturate((n - float(rank)) / (0.25 * n));
+    if (keep <= 0.0) return o;
+    if (hexRuin(root, frame) > 0.5) return o;
+
+    float4 f = field.sample(linearClamp, (xz - city.coverOrigin) / (city.coverCell * 2.0 * float(field.get_width())), level(0.0));
+    float wild = f.g, litter = f.a;
+    // Thinner in deep shade and under the trees' litter.
+    if (q.y > 0.55 + cv.g * 0.7 - litter * 0.35) return o;
+    GrassTone tone = grassTone(xz, type, litter * 0.6);
+
+    // What grows here: how tall, how wide, how far over it leans, how it narrows.
+    float H, W, L, taper;
+    bool stalk = false;
+    // Clumps in a lawn: neighbours alike in height, colour and the way they lie.
+    float4 cl = grassRand(uint(int(floor(xz.x / 0.31 + q.z * 0.6)) * 92837 + int(floor(xz.y / 0.31 + q.w * 0.6)) * 689287));
+    if (type == 1u) {
+        if (bunch > 0.5) {
+            H = mix(0.46, 0.80, h.x) * bunchSize;
+            W = 0.0050;
+            L = 0.18 + 0.75 * h.w * h.w + 0.15 * q.z;
+            taper = 1.0;
+            stalk = q.w > 0.84;
+            if (stalk) { H *= 1.22; L *= 0.5; }
+        } else {
+            H = mix(0.10, 0.24, h.x);
+            W = 0.0036;
+            L = 0.75;
+            taper = 1.0;
+        }
+        tone.color *= bunch > 0.5 ? mix(0.8, 1.22, cl.w) : 0.92;
+    } else if (type == 12u) {
+        H = mix(0.115, 0.15, h.x);
+        W = 0.0050;
+        L = 0.30 + 0.25 * h.w;
+        taper = 0.8;
+    } else {
+        // St Augustine, a few weeks since anyone mowed it; longer and finer away from the houses, gone to seed in places.
+        H = mix(mix(0.15, 0.27, h.x), mix(0.22, 0.42, h.x), wild) * mix(0.78, 1.18, cl.x);
+        W = mix(0.0078, 0.0058, wild);
+        L = mix(0.45, 0.35, wild) + 0.45 * h.w;
+        taper = mix(0.55, 0.95, wild);
+        stalk = q.w < 0.022 * wild * wild;
+        if (stalk) { H = mix(0.42, 0.62, h.x); L = 0.25; }
+        float turn = (cl.y + (h.z - 0.5) * 0.65) * 6.2832;
+        lean = float2(cos(turn), sin(turn));
+        tone.color *= mix(0.84, 1.16, cl.z);
+    }
+    H *= m * smoothstep(0.0, 1.0, keep) * smoothstep(bf.reach.y, bf.reach.x, dist);
+    if (H < 0.012) return o;
+    // Fewer and wider with distance, and never thinner than the picture can hold.
+    float grow = max(1.0, seen / bf.density.y);
+    W = max(W * bf.density.z * grow * mix(0.75, 1.25, q.z), bf.density.w * seen * 1.7);
+    W = min(W, H * 0.9);
+    float afar = smoothstep(6.0, 26.0, seen);
+    taper *= 1.0 - 0.6 * afar;
+
+    // The blade: a curve from its root, up and over the way it leans, and the wind on it.
+    uint top = verts - 1u;
+    float t = k == top ? 1.0 : float(k / 2u) / float(top / 2u);
+    float side = k == top ? 0.0 : ((k & 1u) != 0u ? 1.0 : -1.0);
+    float phase = h.y;
+    float bend = grassWind(xz, phase, bf) * (type == 12u ? 0.5 : 1.0);
+    float2 tipXZ = lean * (L * H) + bf.wind.xy * (bend * H);
+    float over = min(length(tipXZ) / H, 0.96);
+    float3 P1 = float3(tipXZ.x * 0.22, H * mix(0.62, 0.86, over), tipXZ.y * 0.22);
+    float3 P2 = float3(tipXZ.x, H * sqrt(1.0 - over * over * 0.86), tipXZ.y);
+    float3 pos = 2.0 * t * (1.0 - t) * P1 + t * t * P2;
+    float3 tangent = normalize(2.0 * (1.0 - t) * P1 + 2.0 * t * (P2 - P1) + float3(0.0, 1e-4, 0.0));
+    float3 V = normalize(eye - root);
+    // Its flat faces the way it leans; seen edge on it turns a little to the eye, so it never vanishes to nothing.
+    float3 flat3 = float3(-lean.y, 0.0, lean.x);
+    float3 facing = normalize(cross(tangent, V) + float3(1e-4, 0.0, 0.0));
+    float along = dot(flat3, facing);
+    float3 across = normalize(flat3 + facing * (along < 0.0 ? -1.0 : 1.0) * mix(0.55, 2.5, smoothstep(6.0, 24.0, seen)));
+    float w;
+    if (stalk) {
+        // A seed head on a thin stem.
+        float head = smoothstep(0.60, 0.74, t) * (1.0 - smoothstep(0.80, 1.0, t));
+        w = max(mix(0.0014, 0.0062, head), bf.density.w * seen * mix(0.55, 1.1, head)) * (1.0 - 0.8 * smoothstep(0.85, 1.0, t));
+        tone.color = mix(tone.color, float3(0.33, 0.25, 0.135), 0.35 + 0.65 * smoothstep(0.55, 0.7, t));
+    } else {
+        w = W * mix(1.0 - pow(t, 3.0), 1.0 - t, taper) * mix(0.72, 1.0, smoothstep(0.0, 0.25, t));
+    }
+    float3 world = root + float3(0.0, -0.015, 0.0) + pos + across * (side * w * 0.5);
+    o.position = frame.viewProj * float4(world, 1.0);
+
+    // Its face, rounded across from the midrib; further off more and more the lie of the lawn as a whole.
+    float3 face = normalize(cross(across, tangent));
+    if (dot(face, V) < 0.0) face = -face;
+    float far = smoothstep(5.0, 34.0, seen);
+    float3 N = normalize(face + across * (side * 0.55) + float3(0.0, 0.35, 0.0));
+    N = normalize(mix(N, float3(0.0, 1.0, 0.0), 0.30 + 0.62 * far));
+    o.n = N;
+
+    // Paler and yellower at the root's sheath, richest in the middle, tips burnt here and there.
+    float3 col = tone.color * mix(mix(0.74, 1.26, h.y), 1.0, afar * 0.7);
+    float tip = smoothstep(0.72, 1.0, t) * step(0.55, q.z) * (0.35 + 0.65 * tone.dry);
+    col = mix(col, float3(0.30, 0.235, 0.115), tip * 0.55 * (1.0 - far));
+    col = mix(col, col * float3(1.22, 1.10, 0.95), smoothstep(0.35, 0.0, t) * 0.5);
+    // A blade here and there dead among the green.
+    if (type != 1u && q.x > 0.955) col = mix(col, float3(0.27, 0.215, 0.105), 0.7 * (1.0 - afar));
+    if (frame.weather.x > 0.0) col *= mix(1.0, 0.62, frame.weather.x * smoothstep(0.3, 0.7, cv.g));
+    // Down among the others it is dark; where fewer stand, less so.
+    float deep = mix(0.22, 1.08, smoothstep(0.0, 0.9, t));
+    float ao = mix(deep, 1.0, far * 0.8);
+    float sun = grassSun(world, dist, frame, shadowMap) * mix(ao, 1.0, 0.25);
+    float vis = mix(0.55, 1.0, cv.g) * ao;
+    float3 light = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient * vis;
+    if (frame.lampInfo.x > 0.0 || frame.torchInfo.x > 0.0) light += grassLamps(world, N, frame) * M_PI_F * ao;
+    o.albedo = half4(half3(col), half((1.0 - 0.6 * far) * mix(0.35, 1.0, t)));
+    o.light = half4(half3(light), half(sun));
+    o.view = half4(half3(normalize(eye - world)), half(fogAmount(world, dist, frame)));
+    return o;
+}
+
+fragment float4 blade_fs(BladeOut in [[stage_in]], constant FrameUniforms &frame [[buffer(1)]]) {
+    float3 N = normalize(in.n), V = normalize(float3(in.view.xyz)), L = frame.sunDir;
+    float3 albedo = float3(in.albedo.rgb);
+    float through = in.albedo.w, sun = in.light.w;
+    float NoL = dot(N, L);
+    float3 color = albedo / M_PI_F * frame.sunColor * (sun * saturate((NoL + 0.15) / 1.15));
+    // The sun through the blade: yellower than off it, strongest with the sun behind.
+    float back = pow(saturate(dot(-V, L)), 3.0) * 1.1 + saturate(0.35 - NoL) * 0.35;
+    color += albedo * float3(1.25, 1.12, 0.45) * frame.sunColor * (sun * back * through * 0.42);
+    // A waxy sheen, soft: never a glint.
+    float3 Hv = normalize(V + L);
+    float sheen = pow(saturate(dot(N, Hv)), 18.0) * (0.035 + 0.10 * frame.weather.x);
+    color += frame.sunColor * (sheen * sun * through * saturate(NoL * 3.0)) * 0.35;
+    color += albedo * float3(in.light.rgb);
+    return float4(mix(color, frame.fogColor, float(in.view.w)), 1.0);
+}

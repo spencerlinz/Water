@@ -1,0 +1,52 @@
+// Hedges, bushes and potted plants are boxes and domes of leaves. From afar this is what they are painted with; close up
+// real leaves stand on them (Gfx/Leaves.msl), in the same colours. Taken in by Shaders.msl ahead of `cityShade`.
+
+// The leaves' colour by the plant's tint (`CityTint`): dark clipped box and yaupon, fresh lawn-green shoots, grey-green
+// rosemary and cedar, straw.
+static float3 leafTone(uint tint) {
+    if (tint == 9u) return float3(0.082, 0.104, 0.060);
+    if (tint == 2u || tint == 14u) return float3(0.088, 0.128, 0.030);
+    if (tint == 3u || tint == 15u) return float3(0.260, 0.215, 0.110);
+    return float3(0.052, 0.086, 0.024);
+}
+
+static void leafSkin(thread float3 &albedo, thread float3 &N, thread float &rough, thread float &occl, thread float &specular,
+                     float3 world, float3 Ng, uint tint, constant FrameUniforms &frame) {
+    float3 a = abs(Ng);
+    float2 p = a.y > max(a.x, a.z) ? world.xz : (a.x > a.z ? world.zy : world.xy);
+    float dist = length(frame.cameraPos - world);
+    // Boughs: a hand's breadth or two, some in the light and some behind.
+    float bough = weatherNoise(p * 3.1 + 7.0) * 0.6 + weatherNoise(p * 9.0 + 3.0) * 0.4;
+    float3 col = leafTone(tint) * mix(0.55, 1.35, bough);
+    col = mix(col, col * float3(1.45, 1.18, 0.7), smoothstep(0.55, 0.85, weatherNoise(p * 0.9 + 19.0)) * 0.5);
+    // The leaves themselves, while they are bigger than a pixel.
+    float sharp = 1.0 - smoothstep(7.0, 26.0, dist);
+    if (sharp > 0.0) {
+        float2 g = p / 0.042;
+        float2 c = floor(g);
+        float best = 9.0;
+        float2 id = c;
+        float2 off = 0.0;
+        for (int j = -1; j <= 1; ++j) {
+            for (int i = -1; i <= 1; ++i) {
+                float2 q = c + float2(i, j);
+                float2 at = q + float2(weatherHash(q), weatherHash(q + 17.3)) - g;
+                float d = dot(at, at);
+                if (d < best) { best = d; id = q; off = at; }
+            }
+        }
+        float h = weatherHash(id + 5.1);
+        float gap = smoothstep(0.75, 0.25, sqrt(best));
+        col *= mix(1.0, mix(0.12, 1.0, gap) * mix(0.6, 1.5, h), sharp);
+        float3 u = a.y > 0.7 ? float3(1, 0, 0) : float3(0, 1, 0);
+        float3 t1 = normalize(cross(u, Ng)), t2 = cross(Ng, t1);
+        float2 lean = float2(weatherHash(id + 2.2), weatherHash(id + 9.7)) - 0.5;
+        N = normalize(Ng + (t1 * lean.x + t2 * lean.y) * 1.3 * sharp + (t1 * off.x + t2 * off.y) * 0.4 * sharp);
+    } else {
+        N = Ng;
+    }
+    albedo = col;
+    rough = 0.85;
+    specular = 0.4;
+    occl = mix(0.45, 1.0, bough);
+}

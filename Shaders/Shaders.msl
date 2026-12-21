@@ -1570,6 +1570,7 @@ fragment float4 city_holes_fs(CityOut in [[stage_in]],
     return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, soot);
 }
 
+#include "Gfx/LeafSkin.msl"
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
@@ -1610,6 +1611,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     } else if (style != 0u && side) {
         facadeSurface(in.world, Ng, in.uv, in.facade, fac, mat, frame, city, sky, albedo, N, rough, metal, specular, occl, emit);
     }
+    if (style == 0u && mat == 2u) leafSkin(albedo, N, rough, occl, specular, in.world, Ng, tint, frame);   // hedges, bushes
     if (style == 0u) wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     if (soot > 0.0) {
         scorch(albedo, rough, specular, soot);
@@ -1725,6 +1727,7 @@ struct GroundSample {
     float3 ts;
 };
 
+#include "Gfx/GrassGround.msl"
 static GroundSample groundSample(uint type, float2 xz, bool steep, float rockMix, constant CityUniforms &city,
                                  texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr) {
     float4 gt = city.ground[min(type, 15u)];
@@ -1735,6 +1738,7 @@ static GroundSample groundSample(uint type, float2 xz, bool steep, float rockMix
     s.albedo = albedoArr.sample(linearRepeat, uv, mat).rgb * city.tint[tint].rgb;
     s.arm = armArr.sample(linearRepeat, uv, mat).rgb;
     s.ts = normalArr.sample(linearRepeat, uv, mat).xyz * 2.0 - 1.0;
+    if (isGrass(type)) grassGround(type, xz, uv, mat, albedoArr, s.albedo, s.arm, s.ts);
     if (gt.z > 0.5 && rockMix > 0.0) {
         uint rm = uint(city.rockMaterial);
         float2 ruv = xz * city.mat[rm].x;
@@ -1755,7 +1759,8 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            texture2d<float> sky [[texture(3)]],
                            depth2d_array<float> shadowMap [[texture(4)]],
                            texture2d<float> cover [[texture(6)]],
-                           texture2d<float> waterLevels [[texture(8)]]) {
+                           texture2d<float> waterLevels [[texture(8)]],
+                           texture2d<float> grassField [[texture(14)]]) {
     float3 Ng = normalize(in.normal);
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
@@ -1796,6 +1801,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         }
         s.albedo /= total; s.arm /= total; s.ts /= total;
     }
+    grassUnder(s, in.world, frame, city, grassField);
     float2 tuv = in.world.xz / 4.0;
     float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
     float rough = clamp(s.arm.g, 0.3, 1.0);

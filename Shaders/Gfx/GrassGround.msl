@@ -1,0 +1,77 @@
+// The colour of grass, for the ground and for the blades that stand on it (Gfx/Grass.msl): both take it from the same
+// place, so where the blades thin out with distance the ground goes on in the same colour, and there is no edge to see.
+// Taken in by Shaders.msl ahead of `groundSample`.
+
+// How grass looks at a place: its colour (linear), and how dry it is there (0 watered, 1 straw).
+struct GrassTone {
+    float3 color;
+    float dry;
+};
+
+static bool isGrass(uint type) { return type == 0u || type == 1u || type == 12u; }
+
+static GrassTone grassTone(float2 xz, uint type, float shade) {
+    // Patches some twenty metres across, a few metres and an arm's length: no two lawns alike, nothing that repeats.
+    float a = weatherNoise(xz * 0.041 + 3.7);
+    float b = weatherNoise(float2(xz.x * 0.8 + xz.y * 0.6, xz.y * 0.8 - xz.x * 0.6) * 0.19 + 11.3);
+    float c = weatherNoise(xz * 0.93 + 41.0);
+    float t = a * 0.46 + b * 0.36 + c * 0.18;
+    GrassTone g;
+    if (type == 1u) {
+        // Hill Country bunch grass: straw, with green left in the hollows and the shade.
+        float green = smoothstep(0.60, 0.30, t) * 0.72 + shade * 0.25;
+        g.color = mix(float3(0.335, 0.262, 0.135), float3(0.128, 0.142, 0.050), saturate(green));
+        g.color *= 0.86 + 0.28 * c;
+        g.dry = 1.0 - saturate(green);
+    } else if (type == 12u) {
+        // A mown field, in the mower's stripes.
+        float stripe = smoothstep(0.44, 0.56, abs(fract(xz.x / 9.0) * 2.0 - 1.0));
+        g.color = mix(float3(0.078, 0.122, 0.028), float3(0.100, 0.146, 0.038), stripe);
+        g.color *= 0.9 + 0.2 * t;
+        g.dry = 0.15;
+    } else {
+        // Lawn and meadow: watered here, going over there, thin and yellow in a few places.
+        g.color = mix(float3(0.060, 0.104, 0.022), float3(0.104, 0.142, 0.035), smoothstep(0.30, 0.66, t));
+        g.dry = smoothstep(0.60, 0.84, t) * 0.7 * (1.0 - shade);
+        g.color = mix(g.color, float3(0.205, 0.182, 0.080), g.dry * 0.6);
+        g.color *= 0.9 + 0.2 * c;
+    }
+    return g;
+}
+
+// The ground's own colour where it is grass: the grass's, with the scan's detail laid on it at two sizes.
+static void grassGround(uint type, float2 xz, float2 uv, uint mat, texture2d_array<float> albedoArr,
+                        thread float3 &albedo, thread float3 &arm, thread float3 &ts) {
+    float mean = type == 1u ? 0.335 : 0.137;
+    float l = dot(albedo, float3(0.3, 0.6, 0.1)) / mean;
+    float l2 = dot(albedoArr.sample(linearRepeat, uv.yx * 0.23 + 0.37, mat).rgb, float3(0.3, 0.6, 0.1)) / mean;
+    float detail = clamp(mix(1.0, l, 0.75) * mix(1.0, l2, 0.45), 0.35, 1.8);
+    albedo = grassTone(xz, type, 0.0).color * detail;
+    // Blades scatter light every way: nothing on a lawn shines like a floor.
+    arm.g = 1.0;
+    ts = normalize(ts * float3(0.8, 0.8, 1.0));
+}
+
+// Under the grass that is drawn blade by blade (and only there): the thatch and soil between the blades, in their shade.
+// `field`: r how much stands there, g how wild it is, b its wildflowers, a the litter of the trees over it, a texel two metres.
+static void grassUnder(thread GroundSample &s, float3 world, constant FrameUniforms &frame, constant CityUniforms &city,
+                       texture2d<float> field) {
+    float2 uv = (world.xz - city.coverOrigin) / (city.coverCell * 2.0 * float(field.get_width()));
+    if (field.get_width() < 8 || any(uv < 0.0) || any(uv > 1.0)) return;
+    float4 f = field.sample(linearClamp, uv);
+    float dist = length(frame.cameraPos - world);
+    float near = 1.0 - smoothstep(12.0, 46.0, dist);
+    // Leaves come down under the trees: brown, in drifts.
+    float drift = smoothstep(0.75, 0.25, weatherNoise(world.xz * 0.7) * 0.6 + weatherNoise(world.xz * 2.9) * 0.4) * 0.6 + 0.4;
+    float litter = saturate(f.a * 1.1) * drift;
+    float l = dot(s.albedo, float3(0.3, 0.6, 0.1));
+    s.albedo = mix(s.albedo, float3(0.105, 0.072, 0.042) * clamp(0.45 + l * 5.0, 0.6, 1.5), litter * 0.72 * f.r);
+    float3 soil = float3(0.075, 0.060, 0.036) * clamp(0.4 + l * 5.0, 0.5, 1.6);
+    s.albedo = mix(s.albedo, mix(s.albedo * 0.55, soil, 0.45), near * f.r);
+    s.arm.r = mix(s.arm.r, s.arm.r * 0.62, near * f.r);
+    // Wildflowers in drifts: bluebonnets one way, warm ones the other. Seen as a haze of colour where they are not drawn.
+    float bloom = (f.b - 0.502) * 2.0;
+    float speck = smoothstep(0.35, 0.75, weatherNoise(world.xz * 1.7 + 3.0) * 0.6 + weatherNoise(world.xz * 0.45) * 0.4);
+    float haze = saturate(abs(bloom)) * f.r * speck * mix(0.16, 0.62, smoothstep(20.0, 60.0, dist));
+    s.albedo = mix(s.albedo, bloom > 0.0 ? float3(0.075, 0.085, 0.31) : float3(0.40, 0.17, 0.055), haze);
+}

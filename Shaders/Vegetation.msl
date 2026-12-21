@@ -405,22 +405,6 @@ fragment float4 imp_fs(ImpOut in [[stage_in]],
 
 // ----------------------------------------------------------------------------------------- grass
 
-struct GrassOut {
-    float4 position [[position]];
-    float3 world;
-    float2 uv;
-    float3 tint [[flat]];
-    float layer [[flat]];
-    float sky [[flat]];
-    float3 cardN [[flat]];
-};
-
-static float grassHash(float2 p, float salt) {
-    float3 p3 = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973) + salt * 0.137);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
 // The ground's height as its triangles have it (each 2 m square cut corner to corner, as the collision cuts it).
 static float groundHeight(float2 xz, constant CityUniforms &city, texture2d<float> heights) {
     float2 t = (xz - city.heightOrigin) / city.heightCell;
@@ -432,98 +416,5 @@ static float groundHeight(float2 xz, constant CityUniforms &city, texture2d<floa
     return f.x > f.y ? a + (b - a) * f.x + (dd - b) * f.y : a + (c - a) * f.y + (dd - c) * f.x;
 }
 
-vertex GrassOut grass_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
-                         constant FrameUniforms &frame [[buffer(1)]],
-                         constant CityUniforms &city [[buffer(3)]],
-                         constant VegFrame &vf [[buffer(5)]],
-                         texture2d<float> heights [[texture(0)]],
-                         texture2d<float> cover [[texture(6)]],
-                         texture2d<float> mask [[texture(8)]]) {
-    GrassOut o;
-    o.position = float4(0.0, 0.0, -2.0, 1.0);
-    float n = vf.grass.y;
-    float cellSize = vf.grass.x;
-    float2 cellIndex = vf.grassOrigin.xy + float2(float(iid % uint(n)), float(iid / uint(n)));
-    float h1 = grassHash(cellIndex, 1.0), h2 = grassHash(cellIndex, 2.0), h3 = grassHash(cellIndex, 3.0), h4 = grassHash(cellIndex, 4.0);
-    float2 xz = (cellIndex + float2(h1, h2)) * cellSize;
-    float3 eye = vf.eyeTime.xyz;
-    float dist = length(xz - eye.xz);
-    if (dist > vf.grass.w) return o;
-    // Fewer tufts further off, each fading by shrinking into the ground.
-    float keep = mix(1.0, 0.3, smoothstep(vf.grass.z * 0.5, vf.grass.w, dist));
-    if (h3 > keep) return o;
-    float2 c = (xz - city.coverOrigin) / city.coverCell;
-    int size = int(mask.get_width());
-    int2 ci = int2(floor(c));
-    if (ci.x < 0 || ci.y < 0 || ci.x >= size || ci.y >= size) return o;
-    float m = mask.read(uint2(ci)).r;
-    if (m < 0.02) return o;
-    float2 cv = cover.read(uint2(ci)).rg;
-    uint type = uint(cv.r * 255.0 + 0.5);
-    float skyVis = cv.g;
-    // Thinner in deep shade.
-    if (h4 > 0.55 + skyVis * 0.7) return o;
-    float y = groundHeight(xz, city, heights);
-    if (abs(y - eye.y) > vf.grass.w) return o;
-    float fade = smoothstep(vf.grass.w, vf.grass.z, dist);
-    float layer, height, width;
-    float3 tint;
-    float h5 = grassHash(cellIndex, 5.0);
-    if (type == 1u) {           // dry grass: Texas in summer, gone to seed
-        layer = h5 < 0.75 ? 1.0 : 2.0;
-        height = 0.55 + h4 * 0.35;
-        tint = float3(1.0);
-    } else if (type == 12u) {   // turf: a mown field
-        layer = 0.0;
-        height = 0.16 + h4 * 0.06;
-        tint = float3(0.95, 1.0, 0.92);
-    } else {                    // lawn, with weeds and dandelions here and there
-        layer = h5 < 0.86 ? 0.0 : (h5 < 0.94 ? 2.0 : 3.0);
-        height = 0.24 + h4 * 0.14;
-        tint = float3(0.92, 0.95, 0.9);
-    }
-    height *= vf.grassOrigin.z * fade * m;
-    width = height * (1.7 + h1 * 0.6);
-    // Two cards crossed.
-    uint quad = vid / 6u;
-    uint corner = vid % 6u;
-    float2 cc[6] = {float2(-0.5, 0), float2(0.5, 0), float2(0.5, 1), float2(-0.5, 0), float2(0.5, 1), float2(-0.5, 1)};
-    float2 k = cc[corner];
-    float ang = h2 * 3.1416 + float(quad) * 1.5708;
-    float2 axis = float2(cos(ang), sin(ang));
-    float3 base = float3(xz.x, y - 0.04, xz.y);
-    float3 world = base + float3(axis.x, 0.0, axis.y) * k.x * width + float3(0.0, k.y * height, 0.0);
-    // Wind: the tips bend downwind and bob.
-    float t = vf.eyeTime.w;
-    float wave = sin(t * 1.6 + dot(xz, vf.wind.xy) * 0.35 + h1 * 2.0) * 0.6 + sin(t * 3.1 + xz.x * 0.8) * 0.25 + 0.4;
-    float bend = k.y * k.y * height * 0.35 * wave * vf.wind.z;
-    world += float3(vf.wind.x, 0.0, vf.wind.y) * bend;
-    world.y -= abs(bend) * 0.3 * k.y;
-    o.position = frame.viewProj * float4(world, 1.0);
-    o.world = world;
-    o.uv = float2((k.x + 0.5) * 0.98 + 0.01, 1.0 - k.y * 0.98);
-    o.tint = tint;
-    o.layer = layer;
-    o.sky = skyVis;
-    o.cardN = normalize(float3(-axis.y, 0.0, axis.x));
-    return o;
-}
-
-fragment float4 grass_fs(GrassOut in [[stage_in]],
-                         constant FrameUniforms &frame [[buffer(1)]],
-                         texture2d_array<float> cards [[texture(9)]],
-                         texture2d<float> sky [[texture(3)]],
-                         depth2d_array<float> shadowMap [[texture(4)]]) {
-    // Mech Royale: no grass left where it was bombed.
-    if (hexRuin(in.world, frame) > 0.5) discard_fragment();
-    float4 base = cards.sample(linearClamp, in.uv, uint(in.layer));
-    float lod = cards.calculate_unclamped_lod(linearClamp, in.uv);
-    if (base.a * (1.0 + max(lod, 0.0) * 0.3) < 0.5) discard_fragment();
-    float3 V = normalize(frame.cameraPos - in.world);
-    float3 cn = dot(in.cardN, V) < 0.0 ? -in.cardN : in.cardN;
-    // Mostly up: a lawn is lit as ground, not as a thousand little walls.
-    float3 N = normalize(float3(0.0, 1.0, 0.0) * 0.75 + cn * 0.25);
-    float height = 1.0 - in.uv.y;
-    float ao = mix(0.7, 1.0, height) * mix(0.6, 1.0, in.sky);
-    return float4(shadeFoliage(base.rgb * in.tint, N, in.world, ao, 0.6, 0.6, frame, sky, shadowMap, in.world + float3(0.0, 0.1, 0.0)), 1.0);
-}
+#include "Gfx/Grass.msl"
+#include "Gfx/Leaves.msl"

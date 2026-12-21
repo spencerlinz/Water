@@ -19,6 +19,9 @@ enum FacadeModule: UInt8, CaseIterable {
     case fePlatform, fePlatformLow, feRailing, feRailingLow, feHatchRail, feStairs, feLadder
     case rsWindowBox, rsWindowCurtain, rsDoorBox, rsDoorCurtain
     case pipe, pipeBend, pipeShoe, pipeClamp, gutterEnd
+    // The window units (`WindowKit`, `Windows.swift`), named as their file has them.
+    case house66, house31, houseSlide, apt22, apt66, apt11, shopPair, shopTriple, shopPair22, officeSlide, officeHopper, officeSteel
+    case whSteel, whSteel5, tall69, tall22, tallCasement, ribbon, curtain, condo, shopTimber, shopTimber3, shopSlim
 
     var node: String {
         switch self {
@@ -51,6 +54,7 @@ enum FacadeModule: UInt8, CaseIterable {
         case .pipeShoe: return "pipe_shoe"
         case .pipeClamp: return "pipe_clamp"
         case .gutterEnd: return "gutter_end"
+        default: return "\(self)"
         }
     }
 
@@ -66,6 +70,7 @@ enum FacadeModule: UInt8, CaseIterable {
         case .winSteelWide: return float2(2.22, 1.72)
         case .doorClassic: return float2(1.6, 2.52)
         case .doorSteel: return float2(1.6, 2.2)
+        case _ where windowUnit != nil: return WindowKit.unit(self)?.size ?? float2(1, 1)
         default: return float2(1, 1)
         }
     }
@@ -115,6 +120,10 @@ struct FacadePiece {
     var clipTop: Float = .greatestFiniteMagnitude
     /// The part of the wall it is fixed to (`CityStructure.assignFacades`), which it goes with, or 0.
     var part: UInt32 = 0
+    /// For a window unit: which of its groups are drawn (`WindowOption`), its signboard's lettering and its storey.
+    var options: UInt16 = 0
+    var sign: UInt8 = 0
+    var storey: UInt8 = 0
 
     static let mitreStart: UInt8 = 1
     static let mitreEnd: UInt8 = 2
@@ -140,6 +149,8 @@ struct FacadeBox {
     var nearOnly = false
     /// The part of the wall it is fixed to (`CityStructure.assignFacades`), which it goes with, or 0.
     var part: UInt32 = 0
+    /// Not drawn as it is where a window unit is drawn over it (`Planner.undrawn`).
+    var drawn = true
 }
 
 /// A pane of glass the kit has no piece for (storefronts, modern frames): a rectangle on a wall, `depth` in from its face.
@@ -190,9 +201,16 @@ enum FacadePaint {
         float3(0.20, 0.14, 0.09),       // bronze
         float3(0.42, 0.43, 0.44),       // grey
         float3(0.55, 0.47, 0.36),       // stone
+        float3(0.56, 0.57, 0.58),       // mill aluminium
+        float3(0.085, 0.065, 0.05),     // dark bronze aluminium
+        float3(0.23, 0.29, 0.23),       // sage
+        float3(0.33, 0.10, 0.06),       // brick red
+        float3(0.09, 0.095, 0.10),      // charcoal
+        float3(0.26, 0.15, 0.075),      // stained wood
     ]
     static let white: UInt8 = 1, cream: UInt8 = 2, green: UInt8 = 3, black: UInt8 = 4, oxblood: UInt8 = 5, navy: UInt8 = 6
     static let bronze: UInt8 = 7, grey: UInt8 = 8, stone: UInt8 = 9
+    static let aluminium: UInt8 = 10, darkBronze: UInt8 = 11, sage: UInt8 = 12, brickRed: UInt8 = 13, charcoal: UInt8 = 14, stained: UInt8 = 15
 }
 
 /// Everything dressing the city's facades, sorted by the chunk it is in (`CityModel.chunkIndex`).
@@ -276,8 +294,8 @@ enum FacadePlanner {
         city.facades = set
         if debug {
             var paints = [Int](repeating: 0, count: 16)
-            for p in set.pieces where p.module == .winSash || p.module == .winSashPair { paints[Int(p.paint)] += 1 }
-            print("facades: sash window paints \(paints)")
+            for p in set.pieces where p.module.windowUnit != nil { paints[Int(p.paint & 15)] += 1 }
+            print("facades: window paints \(paints)")
         }
         print(String(format: "facades: %d pieces, %d trim blocks, %d panes, %d weathering decals, %d fire escapes, in %.2f s",
                      set.pieces.count, set.boxes.count, set.panes.count, set.decals.count, planner.fireEscapes, Date().timeIntervalSince(t0)))
@@ -300,6 +318,7 @@ enum FacadePlanner {
         var gutters = false
         var downPipes = false
         var trim: (CityMat, UInt8) = (.dressed, CityTint.limestone)
+        var windows: WindowDress!
     }
 
     final class Planner {
@@ -452,7 +471,8 @@ enum FacadePlanner {
         func dress(_ r: BuildingRecord) {
             let s = r.spec
             var rng = SplitMix(0xFACA_DE00 &+ UInt64(r.id) &* 0x9E37_79B9)
-            let th = theme(r, &rng)
+            var th = theme(r, &rng)
+            th.windows = WindowDress(r, paint: th.paint)
             let style = s.facade.style
             let n = s.floors
             let fh = r.fh
@@ -483,9 +503,9 @@ enum FacadePlanner {
                         if f == 0, let d = door, abs(c - (d - w.mid)) < style.sp * 0.5 { continue }
                         let a = w.mid + c
                         if f == 0 && th.storefront {
-                            storefront(w, a: a, y0: y0, style: style, rng: &rng, theme: th, section: section, glass: glassColor)
+                            storefront(w, a: a, y0: y0, style: style, rng: &rng, theme: th, section: section, glass: glassColor, bay: Int((c / style.sp).rounded()))
                         } else {
-                            window(w, a: a, y0: y0, style: style, theme: th, rng: &rng, glass: glassColor)
+                            window(w, a: a, y0: y0, style: style, theme: th, rng: &rng, glass: glassColor, storey: f)
                         }
                         // Grime run off the sill, down to the window under it (or the foot of the wall).
                         let below = f == 0 ? style.sill - 0.05 : Swift.min(1.3, style.sill + fh - style.head - 0.15)
@@ -566,28 +586,15 @@ enum FacadePlanner {
             return 0
         }
 
-        func window(_ w: Wall, a: Float, y0: Float, style: FacadeStyle, theme th: Theme, rng: inout SplitMix, glass: UInt8) {
+        func window(_ w: Wall, a: Float, y0: Float, style: FacadeStyle, theme th: Theme, rng: inout SplitMix, glass: UInt8, storey: Int) {
             let width = style.ww, height = style.head - style.sill
             let bottom = y0 + style.sill
-            guard let m = th.window else {
-                modernFrame(w, a: a, bottom: bottom, width: width, height: height, rng: &rng, glass: glass)
-                return
+            // (The slim frame of a glassy building's window is met by shots, as it always was.)
+            if th.window == nil {
+                undrawn { frameBoxes(w, a0: a - width * 0.5, a1: a + width * 0.5, y0: bottom, y1: bottom + height, member: 0.05, depth: 0.1, mat: .steel,
+                                     tint: CityTint.lightConcrete) }
             }
-            let open = m.opening
-            var p = FacadePiece(module: m, face: w.face, origin: w.point(a, bottom))
-            p.scale = float3(width / open.x, height / open.y, 1)
-            p.paint = th.paint
-            p.look = glassLook(&rng)
-            p.glass = glass
-            set.pieces.append(p)
-        }
-
-        /// A slim aluminium frame and a single pane: the glassy buildings' windows.
-        func modernFrame(_ w: Wall, a: Float, bottom: Float, width: Float, height: Float, rng: inout SplitMix, glass: UInt8) {
-            let m: Float = 0.05
-            frameBoxes(w, a0: a - width * 0.5, a1: a + width * 0.5, y0: bottom, y1: bottom + height, member: m, depth: 0.1, mat: .steel, tint: CityTint.lightConcrete)
-            set.panes.append(FacadePane(face: w.face, origin: w.point(a, bottom + m), width: width - 2 * m, height: height - 2 * m, depth: 0.06,
-                                        look: glassLook(&rng), glass: glass))
+            windowUnit(w, a: a, bottom: bottom, dress: th.windows, storey: storey, look: glassLook(&rng), glass: glass)
         }
 
         /// Four members round an opening, set into it from `depth` behind the face to 2 cm proud.
@@ -605,14 +612,17 @@ enum FacadePlanner {
             set.boxes.append(FacadeBox(min: simd_min(p0, p1), max: simd_max(p0, p1), mat: mat, tint: tint, back: back ? w.face : nil, nearOnly: nearOnly))
         }
 
-        func storefront(_ w: Wall, a: Float, y0: Float, style: FacadeStyle, rng: inout SplitMix, theme th: Theme, section: Int, glass: UInt8) {
+        func storefront(_ w: Wall, a: Float, y0: Float, style: FacadeStyle, rng: inout SplitMix, theme th: Theme, section: Int, glass: UInt8,
+                        bay: Int) {
             let width = style.ww
             let a0 = a - width * 0.5, a1 = a + width * 0.5
             let bottom = y0 + style.sill, top = y0 + style.head
             let tint = th.paint
             let metal: (CityMat, UInt8) = tint == FacadePaint.black || tint == FacadePaint.navy ? (.iron, 0) : (.metal, 6)
             // The frame, a transom bar and, wide enough, a mullion.
+            // (All met by shots and bodies as it is here, and drawn as a shop front that takes it in: `shopUnit`.)
             let m: Float = 0.07
+            undrawn {
             frameBoxes(w, a0: a0, a1: a1, y0: bottom, y1: top, member: m, depth: 0.16, mat: metal.0, tint: metal.1)
             let transom = top - 0.62
             reveal(w, a0: a0 + m, a1: a1 - m, y0: transom - 0.035, y1: transom + 0.035, d0: -0.14, d1: -0.02, mat: metal.0, tint: metal.1)
@@ -620,16 +630,15 @@ enum FacadePlanner {
             // The panel under the glass.
             reveal(w, a0: a0 - 0.06, a1: a1 + 0.06, y0: y0 + 0.02, y1: bottom, d0: 0, d1: 0.05, mat: .wood, tint: CityTint.wall(rng.int(12)), back: true)
             reveal(w, a0: a0 - 0.08, a1: a1 + 0.08, y0: bottom - 0.04, y1: bottom + 0.02, d0: 0, d1: 0.09, mat: .dressed, tint: CityTint.lightConcrete, back: true)
+            }
             let look = glassLook(&rng, shop: true)
-            set.panes.append(FacadePane(face: w.face, origin: w.point(a, bottom + m), width: width - 2 * m, height: transom - 0.035 - bottom - m, depth: 0.09,
-                                        look: look, glass: glass))
-            set.panes.append(FacadePane(face: w.face, origin: w.point(a, transom + 0.035), width: width - 2 * m, height: top - m - transom - 0.035, depth: 0.09,
-                                        look: look, glass: glass))
+            let before = set.pieces.count
             // Some have a roller shutter, some of those half down.
             if rng.chance(0.4) {
                 shutter(w, a: a, top: top, width: width + 0.16, curtain: .rsWindowCurtain, box: .rsWindowBox, kitWidth: 2.1,
                         drop: rng.chance(0.5) ? rng.range(0.15, 0.6) : 0, graffiti: rng.chance(section == DecorSections.graffitiSection ? 0.55 : 0.2))
             }
+            shopUnit(w, a: a, bottom: bottom, height: top - bottom, dress: th.windows, bay: bay, shuttered: set.pieces.count > before, look: look, glass: glass)
         }
 
         func shutter(_ w: Wall, a: Float, top: Float, width: Float, curtain: FacadeModule, box: FacadeModule, kitWidth: Float, drop: Float, graffiti: Bool) {

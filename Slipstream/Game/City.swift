@@ -948,13 +948,14 @@ enum FacadeShapes {
         switch m {
         case .winSash, .winSashPair, .winPlain, .winPlainPair, .winSteel, .winSteelWide, .rsWindowCurtain: return .window
         case .doorClassic, .doorSteel, .rsDoorCurtain: return .doorway
+        case _ where m.windowUnit != nil: return .window
         default: return nil
         }
     }
 
     /// Round a piece as it is placed, whatever it is (a window's frame as well).
     static func placed(_ piece: FacadePiece) -> AABB? {
-        guard var b = bounds[piece.module] else { return nil }
+        guard var b = bounds[piece.module] ?? WindowKit.bounds(piece) else { return nil }
         b.max.y = Swift.min(b.max.y, piece.clipTop)
         guard b.max.y > b.min.y else { return nil }
         var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo

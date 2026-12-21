@@ -27,15 +27,15 @@ constant PictureLook pictureLooks[9] = {
     // 3: golden hour
     {float4(0.120, 0.62, 0.60, 1.8), float4(1.5, 0.50, 0, 0), float4(0.985, 1.000, 1.005, 1.36), float4(1.020, 1.000, 0.970, 1.20)},
     // 4: night
-    {float4(0.048, 0.60, 0.60, 1.8), float4(1.2, 0.80, 0, 0), float4(0.975, 1.000, 1.025, 1.24), float4(1.010, 1.000, 0.985, 1.20)},
+    {float4(0.048, 0.60, 0.60, 1.8), float4(1.0, 1.00, 0, 0), float4(0.975, 1.000, 1.025, 1.24), float4(1.010, 1.000, 0.985, 1.20)},
     // 5: overcast
     {float4(0.140, 0.62, 0.60, 2.0), float4(1.6, 0.45, 0, 0), float4(1.000, 1.000, 1.000, 1.36), float4(1.000, 1.000, 0.995, 1.20)},
     // 6: rain
-    {float4(0.120, 0.62, 0.60, 2.0), float4(1.4, 0.60, 0, 0), float4(0.985, 1.000, 1.010, 1.34), float4(0.990, 1.000, 1.005, 1.14)},
+    {float4(0.120, 0.62, 0.60, 2.0), float4(1.2, 0.80, 0, 0), float4(0.985, 1.000, 1.010, 1.34), float4(0.990, 1.000, 1.005, 1.14)},
     // 7: storm
-    {float4(0.082, 0.62, 0.60, 2.0), float4(1.3, 0.70, 0, 0), float4(0.980, 1.000, 1.015, 1.28), float4(0.990, 1.000, 1.005, 1.10)},
+    {float4(0.082, 0.62, 0.60, 2.0), float4(1.1, 0.95, 0, 0), float4(0.980, 1.000, 1.015, 1.28), float4(0.990, 1.000, 1.005, 1.10)},
     // 8: a map's own night
-    {float4(0.050, 0.60, 0.60, 1.8), float4(1.2, 0.80, 0, 0), float4(0.975, 1.000, 1.025, 1.24), float4(1.005, 1.000, 0.990, 1.20)},
+    {float4(0.050, 0.60, 0.60, 1.8), float4(1.0, 1.00, 0, 0), float4(0.975, 1.000, 1.025, 1.24), float4(1.005, 1.000, 0.990, 1.20)},
 };
 // How dark the corners go (barely), and how much the last pass sharpens.
 constant float cornerShade = 0.05;
@@ -60,7 +60,7 @@ static float3 filmic(float3 x, float4 low, float4 high, float flat) {
     x = min(max(x, 0.0), 1e4) * 1.6;
     // Shade lit by a blue sky leans violet on a screen, as skies do: leaned back toward blue.
     float violet = max(x.b - x.g, 0.0);
-    x = max(x + violet * float3(-0.05, 0.13, -0.05), 0.0);
+    x = max(x + violet * float3(-0.03, 0.055, -0.02), 0.0);
     float3 v = inset * x;
     v = saturate((log2(max(v, 1e-10)) + 12.47393) / 16.5);
     v = ((((15.5 * v - 40.14) * v + 31.96) * v - 6.868) * v + 0.4298) * v * v + 0.1191 * v - 0.00232;
@@ -178,7 +178,7 @@ fragment float4 bloom_bright_fs(SkyOut in [[stage_in]],
     const float2 at[5] = {float2(0, 0), float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)};
     for (int i = 0; i < 5; ++i) {
         float3 c = min(max(src.sample(linearClamp, uv + t * at[i]).rgb, 0.0) * eye.x, 60.0);
-        float w = (i == 0 ? 2.0 : 1.0) / (1.0 + max(c.r, max(c.g, c.b)) * 0.25);
+        float w = (i == 0 ? 2.0 : 1.0) / (1.0 + max(c.r, max(c.g, c.b)) * 0.04);
         sum += overBright(c, start) * w;
         ws += w;
     }
@@ -427,5 +427,8 @@ fragment float4 sharpen_fs(SkyOut in [[stage_in]],
     float3 room = sqrt(saturate(min(lo, 1.0 - hi) / max(hi, 1e-3)));
     float k = -room.g * sharpness;
     float3 o = saturate((c + (n + s + w + e) * k) / (1.0 + 4.0 * k));
+    // Barely past what is round it: no pale rim along a dark edge.
+    float3 past = (hi - lo) * 0.05;
+    o = clamp(o, lo - past, hi + past);
     return float4(o + ditherStep(in.position.xy, post.lens.y), 1.0);
 }

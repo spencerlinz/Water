@@ -427,8 +427,10 @@ def flowers(u, seed=3):
         hang = rng.random() < 0.38
         pz = rng.uniform(z1 - 0.005, z1 + 0.03) if hang else rng.uniform(z0 + 0.03, z1)
         py = y1 + (0.03 - 0.17 * rng.random() ** 1.7 if hang else 0.17 * rng.random() ** 1.3 * (0.75 + 0.25 * math.sin(px * 11)))
-        bloom = rng.random() < (0.12 if hang else 0.30)
-        s = rng.uniform(0.018, 0.028) if bloom else rng.uniform(0.028, 0.05)
+        bloom = rng.random() < (0.22 if hang else 0.42)
+        s = rng.uniform(0.024, 0.036) if bloom else rng.uniform(0.036, 0.062)
+        if bloom:
+            pz += 0.03      # (Toward the light, clear of the leaves.)
         yaw, pitch = rng.uniform(0, 2 * math.pi), rng.uniform(-0.5, 0.9)
         a = np.array([math.cos(yaw), 0.0, math.sin(yaw)])
         b = np.array([-math.sin(yaw) * math.sin(pitch), math.cos(pitch), math.cos(yaw) * math.sin(pitch)])
@@ -958,6 +960,20 @@ t = ["// Written by Tools/build_window_models.py: don't edit. Each window unit's
      "// the opening, its stile, top rail, bottom rail and bar widths, and its panes across and up.",
      f"constant int WINDOW_LEAVES = {MAXLEAF};", f"constant float4 windowSize[{len(units)}] = {{"]
 t += [f"    float4({u.w}, {u.h}, {u.kind}.0, 0.0),   // {u.name}" for u in units]
+# How far what hangs behind the glass covers a window is a matter of who can be seen through it, so it is as it was when
+# the windows were the kit's of the Poly Haven facades: (share of the opening either side, below, above that was not glass).
+KEPT = {"house": (1.74, 1.6007, 0.7655, 0.07, 1.53), "apt": (1.12, 1.87, 0.32, 0.138, 1.597), "tall": (1.12, 1.87, 0.32, 0.138, 1.597),
+        "shop": (2.12, 1.87, 0.815, 0.138, 1.597), "office": (1.56, 1.72, 0.638, 0.145, 1.565), "wh": (2.22, 1.72, 0.965, 0.145, 1.565)}
+t += ["};", "// Where the glass was that its blinds, curtains and nets were measured over, and are (left, foot, right, top, metres).",
+      f"constant float4 windowKept[{len(units)}] = {{"]
+for u in units:
+    if u.kind >= 4:
+        m = 0.05 if u.kind == 4 else 0.07
+        a = (m, m, u.w - m, u.h - m)
+    else:
+        ow, oh, gx, g0, g1 = next(v for k, v in KEPT.items() if u.name.startswith(k))
+        a = (u.w * (0.5 - gx / ow), u.h * g0 / oh, u.w * (0.5 + gx / ow), u.h * g1 / oh)
+    t.append("    float4(%.4f, %.4f, %.4f, %.4f),   // %s" % (*a, u.name))
 t += ["};", f"constant float4 windowLeaf[{len(units) * MAXLEAF * 3}] = {{"]
 for u in units:
     for k in range(MAXLEAF):

@@ -243,7 +243,7 @@ struct FacadeMesher {
                 if lod == 1 && p.flags & FacadePiece.nearOnly != 0 { continue }
                 if cell >= 0 && FacadeMesher.cell(city, chunk, p.origin.x, p.origin.z) != cell { continue }
                 if down.has(box: p.part) { continue }
-                if p.module.windowUnit != nil { WindowKit.emit(p, lod: lod, seed: seed(p.origin), into: &d) } else { emit(piece: p, lod: lod, into: &d) }
+                if p.module.windowUnit != nil { WindowKit.emit(p, lod: lod, seed: seed(WindowKit.dicePoint(p)), into: &d) } else { emit(piece: p, lod: lod, into: &d) }
             }
             for b in set.boxes[set.boxRanges[chunk]] {
                 if !b.drawn || (lod == 1 && b.nearOnly) { continue }
@@ -255,7 +255,7 @@ struct FacadeMesher {
             let zones = down.isEmpty ? [] : downZones(chunk)
             func gone(_ p: float3) -> Bool { zones.contains { $0.contains(p) } }
             for p in set.pieces[set.pieceRanges[chunk]] where !down.has(box: p.part) {
-                if p.module.windowUnit != nil { WindowKit.emitGlass(p, seed: seed(p.origin), into: &d) } else { emitGlass(piece: p, into: &d) }
+                if p.module.windowUnit != nil { WindowKit.emitGlass(p, seed: seed(WindowKit.dicePoint(p)), into: &d) } else { emitGlass(piece: p, into: &d) }
             }
             for p in set.panes[set.paneRanges[chunk]] where !gone(p.origin + float3(0, p.height * 0.5, 0)) { emit(pane: p, into: &d) }
             for decal in set.decals[set.decalRanges[chunk]] where !gone(decal.origin + decal.face.right * (decal.width * 0.5) + float3(0, decal.height * 0.5, 0)) {

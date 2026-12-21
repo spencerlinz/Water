@@ -75,7 +75,7 @@ static float4 windowJoinery(FacadeOut in, constant FrameUniforms &frame, constan
         float wear = 0.35 + 0.65 * facadeHash(seed * 0.37);
         albedo = base * (0.90 + 0.16 * broad) * (0.93 + 0.14 * mix(0.5, grain, fine));
         float lum = facadeLum(base);
-        base *= 1.0 - 0.18 * smoothstep(0.4, 0.7, lum);
+        base *= (1.0 - 0.26 * smoothstep(0.4, 0.7, lum)) * (mat == 7u || mat == 8u ? 0.62 : 1.0);
         albedo = mix(albedo, float3(lum) * 1.15 + 0.004, 0.06 + 0.10 * wear);     // chalked
         rough = 0.48 + 0.16 * broad;
         if (mat != 6u && fine > 0.0) {
@@ -155,8 +155,8 @@ static float4 windowJoinery(FacadeOut in, constant FrameUniforms &frame, constan
         // Leaves and blooms: u's whole part a slip's own number, v its tone.
         float k = floor(uv.x);
         bool bloom = fract(uv.x) > 0.25;
-        float3 blooms[4] = {float3(0.62, 0.035, 0.03), float3(0.66, 0.16, 0.34), float3(0.72, 0.68, 0.60), float3(0.60, 0.22, 0.03)};
-        albedo = bloom ? blooms[uint(seed) & 3u] * (0.7 + 0.5 * uv.y) : mix(float3(0.035, 0.085, 0.018), float3(0.10, 0.17, 0.035), uv.y) * (0.8 + 0.4 * facadeHash(k));
+        float3 blooms[4] = {float3(0.62, 0.035, 0.03), float3(0.66, 0.16, 0.34), float3(0.44, 0.10, 0.50), float3(0.66, 0.24, 0.03)};
+        albedo = bloom ? mix(blooms[uint(seed) & 3u], float3(0.70, 0.66, 0.58), step(0.8, facadeHash(k * 1.9))) * (0.7 + 0.5 * uv.y) : mix(float3(0.035, 0.085, 0.018), float3(0.10, 0.17, 0.035), uv.y) * (0.8 + 0.4 * facadeHash(k));
         rough = 0.65;
         specular = 0.5;
     } else if (mat == 11u) {
@@ -351,7 +351,7 @@ static float3 windowRoom(float2 p, float3 d, float2 size, float seed, float3 lam
 // window's own (`FacadePiece.look`), the same as it ever was.
 static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool outside, float3 Ng, float camDist, constant FrameUniforms &frame, texture2d<float> sky,
                           depth2d_array<float> shadowMap, float on, float3 lamp) {
-    float4 size = windowSize[pat];
+    float4 size = windowSize[pat], kept = windowKept[pat];
     float2 p = in.uv * size.xy;
     float px = max(max(fwidth(p.x), fwidth(p.y)), 1e-5);
     bool steel = size.z > 2.5 && size.z < 3.5;
@@ -365,7 +365,7 @@ static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool ou
     float through = 0.35;       // how much light comes through it
     float shade = 1.0;
     if ((look & 1u) != 0u) {
-        float drop = float((look >> 4) & 7u) / 8.0 * size.y;
+        float drop = size.y - mix(kept.w, kept.y, float((look >> 4) & 7u) / 8.0);
         float y = size.y - p.y;      // down from the head
         if (steel) {
             // Whitewashed panes, streaked where it has run.
@@ -399,7 +399,7 @@ static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool ou
             through = kind > 0.8 ? 0.06 : 0.22;
         }
     } else if ((look & 2u) != 0u) {
-        float w = (0.16 + 0.22 * facadeHash(seed * 0.71)) * size.x;
+        float w = mix(kept.x, kept.z, 0.16 + 0.22 * facadeHash(seed * 0.71));
         float side = min(p.x, size.x - p.x);
         if (steel) {
             if (side < w) {
@@ -409,7 +409,7 @@ static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool ou
             }
         } else {
             // Curtains drawn back to either side, falling in folds that open toward the hem.
-            float flare = 0.010 * sin(p.y * 5.0 + seed) - 0.012;
+            float flare = 0.004 * sin(p.y * 5.0 + seed);
             if (side < w + flare) {
                 float q = side / w;
                 float wob = facadeNoise1(q * 5.0 + seed * 1.7) * 2.2 + 0.35 * sin(p.y * 2.1 + seed);
@@ -429,13 +429,14 @@ static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool ou
             }
         }
     } else if ((look & 4u) != 0u) {
-        if (p.y < 0.72 * size.y) {
+        float net = mix(kept.y, kept.w, 0.72);
+        if (p.y < net) {
             // A net, or in a factory wired and frosted glass.
             float ph = p.x * 34.0 + facadeNoise1(p.x * 3.0 + seed) * 5.0;
             float lod = saturate(1.0 - px * 30.0);
             shade = steel ? 0.85 : 0.80 + 0.2 * sin(ph) * lod;
             cloth = steel ? float3(0.40, 0.44, 0.42) : float3(0.60, 0.59, 0.55);
-            float rod = steel ? 0.0 : windowSpan(p.y, 0.72 * size.y - 0.02, 0.72 * size.y, px);
+            float rod = steel ? 0.0 : windowSpan(p.y, net - 0.02, net, px);
             cloth = mix(cloth, float3(0.30, 0.20, 0.08), rod);
             cover = 0.55;
             through = 0.8;
@@ -467,8 +468,9 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
     float4 size = windowSize[pat];
     uint kind = uint(size.z);
     float cl = frame.weather.z;
-    // Which are lit at night: by the window, as they always were.
-    float on = cl > 0.0 ? step(0.86 - 0.4 * cl, facadeHash(seed * 2.7 + floor(in.world.y / 3.2) * 1.3)) : 0.0;
+    // Which are lit at night: by the window, as they always were (by its middle, so that no window is half lit).
+    float middle = in.world.y + (0.5 - in.uv.y) * size.y;
+    float on = cl > 0.0 ? step(0.86 - 0.4 * cl, facadeHash(seed * 2.7 + floor(middle / 3.2) * 1.3)) : 0.0;
     float3 lamp = mix(float3(1.0, 0.66, 0.36), float3(0.86, 0.93, 1.0), step(kind == 2u || kind == 4u ? 0.35 : 0.8, facadeHash(seed * 5.9)));
     if (low < 0x80u) {
         // The sheet behind the glass, twice over: this one is for an eye outside, or one in the room.
@@ -518,9 +520,8 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
     float3 N = normalize(Ng + right * bend.x + up * bend.y);
     if (!outside) N = -N;
     float NoV = clamp(dot(N, V), 1e-3, 1.0);
-    // Both faces of the sheet reflect.
-    float f1 = 0.043 + 0.957 * pow(1.0 - NoV, 5.0);
-    float F = 2.0 * f1 / (1.0 + f1);
+    // (No stronger than it ever was: what glass reflects is what it hides.)
+    float F = 0.045 + 0.955 * pow(1.0 - NoV, 5.0);
 
     float3 color, env = float3(0.0);
     float alpha;
@@ -528,7 +529,7 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
     if (outside) {
         float ground = in.world.y - p.y - 1.2 - storey * 3.5;
         env = windowStreet(in.world, R, Ng.y > 0.2 || Ng.y < -0.2 ? normalize(float3(Ng.x, 0.0, Ng.z)) : Ng, ground, kind == 1u, 0.02, frame, sky);
-        color = env * F * 1.15;
+        color = env * F * 1.3;
         float D = max(dot(R, frame.sunDir), 0.0);
         color += frame.sunColor * F * shadow * NoLg * (pow(D, 3000.0) * 60.0 + pow(D, 260.0) * 0.5);
         // The street lamps, in the glass.
@@ -538,7 +539,7 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
                 float3 to = frame.lampPos[i].xyz - in.world;
                 float d2 = dot(to, to);
                 float k = max(dot(R, to / sqrt(d2)), 0.0);
-                color += frame.lampColor[i].rgb * F * (pow(k, 9000.0) * 14.0 + pow(k, 900.0) * 0.35) / (1.0 + d2 * 0.004);
+                color += frame.lampColor[i].rgb * F * (pow(k, 9000.0) * 5.0 + pow(k, 900.0) * 0.12) / (1.0 + d2 * 0.004);
             }
         }
     } else {
@@ -610,7 +611,7 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
     float solid = 1.0 - clear;
     if (solid > 0.002) {
         float3 c = paints[paint].rgb;
-        c *= 1.0 - 0.18 * smoothstep(0.4, 0.7, facadeLum(c));
+        c *= 1.0 - 0.26 * smoothstep(0.4, 0.7, facadeLum(c));
         float3 lit = c * (day * (outside ? 0.75 : 0.25) + (outside ? frame.sunColor * NoLg * shadow * 0.32 : float3(0.0)));
         color = mix(color, lit, solid);
         alpha = mix(alpha, 1.0, solid);

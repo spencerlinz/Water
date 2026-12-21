@@ -98,6 +98,16 @@ final class WindowKit {
 
     @inline(__always) static func has(_ options: UInt16, _ group: Int) -> Bool { group == 0 || options & (1 << UInt16(group)) != 0 }
 
+    /// Where a window's dice are thrown (what hangs in it, whether it is lit): where they were when a glassy building's
+    /// panes were placed inside their frames.
+    static func dicePoint(_ p: FacadePiece) -> float3 {
+        switch p.module {
+        case .ribbon, .curtain, .condo: return p.origin + float3(0, 0.05, 0)
+        case .shopTimber, .shopTimber3, .shopSlim: return p.origin + float3(0, 0.07, 0)
+        default: return p.origin
+        }
+    }
+
     /// Round what is drawn of a unit, in its own frame.
     static func bounds(_ p: FacadePiece) -> AABB? {
         guard let u = unit(p.module) else { return nil }

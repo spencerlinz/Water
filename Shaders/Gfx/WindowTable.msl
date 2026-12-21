@@ -27,6 +27,32 @@ constant float4 windowSize[23] = {
     float4(2.6, 2.5, 5.0, 0.0),   // shopTimber3
     float4(2.6, 2.5, 5.0, 0.0),   // shopSlim
 };
+// Where the glass was that its blinds, curtains and nets were measured over, and are (left, foot, right, top, metres).
+constant float4 windowKept[23] = {
+    float4(0.0781, 0.0612, 1.2219, 1.3382),   // house66
+    float4(0.0781, 0.0612, 1.2219, 1.3382),   // house31
+    float4(0.0781, 0.0612, 1.2219, 1.3382),   // houseSlide
+    float4(0.2786, 0.1107, 1.0214, 1.2810),   // apt22
+    float4(0.2786, 0.1107, 1.0214, 1.2810),   // apt66
+    float4(0.2786, 0.1107, 1.0214, 1.2810),   // apt11
+    float4(0.3005, 0.1845, 2.2995, 2.1350),   // shopPair
+    float4(0.3005, 0.1845, 2.2995, 2.1350),   // shopTriple
+    float4(0.3005, 0.1845, 2.2995, 2.1350),   // shopPair22
+    float4(0.1638, 0.1517, 1.6362, 1.6378),   // officeSlide
+    float4(0.1638, 0.1517, 1.6362, 1.6378),   // officeHopper
+    float4(0.1638, 0.1517, 1.6362, 1.6378),   // officeSteel
+    float4(0.1568, 0.1180, 2.2432, 1.2738),   // whSteel
+    float4(0.1568, 0.1180, 2.2432, 1.2738),   // whSteel5
+    float4(0.3000, 0.1624, 1.1000, 1.8788),   // tall69
+    float4(0.3000, 0.1624, 1.1000, 1.8788),   // tall22
+    float4(0.3000, 0.1624, 1.1000, 1.8788),   // tallCasement
+    float4(0.0500, 0.0500, 1.4500, 1.6500),   // ribbon
+    float4(0.0500, 0.0500, 1.3700, 2.9500),   // curtain
+    float4(0.0500, 0.0500, 1.8300, 2.8000),   // condo
+    float4(0.0700, 0.0700, 2.5300, 2.4300),   // shopTimber
+    float4(0.0700, 0.0700, 2.5300, 2.4300),   // shopTimber3
+    float4(0.0700, 0.0700, 2.5300, 2.4300),   // shopSlim
+};
 constant float4 windowLeaf[552] = {
     float4(0.0300, 0.6830, 1.2700, 1.3700), float4(0.0420, 0.0450, 0.0340, 0.0200), float4(3.0, 2.0, 0.0, 0.0),
     float4(0.0300, 0.0300, 1.2700, 0.7170), float4(0.0420, 0.0340, 0.0700, 0.0200), float4(3.0, 2.0, 0.0, 0.0),

@@ -173,10 +173,12 @@ enum KitIndustrial: DecorKit {
     /// A pallet 1.2 (u) x 1.0 (v), top at `y + 0.14`, centred on (cu, cv).
     fileprivate static func pallet(_ p: Placer, _ cu: Float, _ cv: Float, y: Float = 0) {
         let u0 = cu - 0.6, u1 = cu + 0.6, v0 = cv - 0.5
-        p.k(u0, u1, v0, v0 + 1.0, y + 0.1, y + 0.14, wood)
-        p.k(u0, u1, v0, v0 + 0.09, y, y + 0.1, darkWood)
-        p.k(u0, u1, v0 + 0.455, v0 + 0.545, y, y + 0.1, darkWood)
-        p.k(u0, u1, v0 + 0.91, v0 + 1.0, y, y + 0.1, darkWood)
+        p.dressed(Dressing("dr_pallet", cu, cv, y: y)) {
+            p.k(u0, u1, v0, v0 + 1.0, y + 0.1, y + 0.14, wood)
+            p.k(u0, u1, v0, v0 + 0.09, y, y + 0.1, darkWood)
+            p.k(u0, u1, v0 + 0.455, v0 + 0.545, y, y + 0.1, darkWood)
+            p.k(u0, u1, v0 + 0.91, v0 + 1.0, y, y + 0.1, darkWood)
+        }
     }
 
     /// A load of `kind` on a pallet whose top is at `y`, centred on (cu, cv), `h` high. Footprint 1.1 x 0.9.
@@ -186,10 +188,15 @@ enum KitIndustrial: DecorKit {
         case .cartons:
             let t1 = cardboardTints[rng.int(4)], t2 = cardboardTints[rng.int(4)]
             let h1 = h * 0.62
-            p.k(u0, u1, v0, v1, y, y + h1, Surf(.linen, t1))
+            p.dressed(Dressing("dr_cartons", cu, cv, y: y, turn: p.moved(cu, cv, y: y).look() < 0.5 ? 2 : 0, scale: float3(1, h1, 1))) {
+                p.k(u0, u1, v0, v1, y, y + h1, Surf(.linen, t1))
+            }
             if h - h1 > 0.15 && rng.chance(0.6) {
                 let ins = rng.range(0.0, 0.12)
-                p.k(u0 + ins, u1 - ins * 0.5, v0 + 0.03, v1 - 0.05, y + h1, y + h, Surf(.linen, t2))
+                let w = (u1 - u0 - ins * 1.5) / 1.1
+                p.dressed(Dressing("dr_cartons", cu + ins * 0.25, cv - 0.01, y: y + h1, scale: float3(w, h - h1, 0.91))) {
+                    p.k(u0 + ins, u1 - ins * 0.5, v0 + 0.03, v1 - 0.05, y + h1, y + h, Surf(.linen, t2))
+                }
             }
         case .wrapped:
             p.k(u0, u1, v0, v1, y, y + h, Surf(.linen, CityTint.lightConcrete))

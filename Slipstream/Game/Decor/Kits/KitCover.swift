@@ -96,8 +96,14 @@ enum KitCover: DecorKit {
             while a < a1 - 0.01 {
                 var e = min(a1, a + seg)
                 if a1 - e < 0.3 { e = a1 }
-                if alongU { p.box(a, e, c - hh, c + hh, y0, y1, .linen, tint: t[k % 2], solid: false) }
-                else { p.box(c - hh, c + hh, a, e, y0, y1, .linen, tint: t[k % 2], solid: false) }
+                // Close up two bags deep, one or two long.
+                let long = e - a > 0.8, m = (a + e) / 2, half = p.moved(alongU ? m : c, alongU ? c : m, y: y1).look() < 0.5 ? 2 : 0
+                let look = Dressing(long ? "dr_bags" : "dr_bags_half", alongU ? m : c, alongU ? c : m, y: Float(i) * ch, turn: (alongU ? 0 : 1) + half,
+                                    scale: float3((e - a) / (long ? 1.1 : 0.55), ch / 0.18, hh / 0.3))
+                p.dressed(look) {
+                    if alongU { p.box(a, e, c - hh, c + hh, y0, y1, .linen, tint: t[k % 2], solid: false) }
+                    else { p.box(c - hh, c + hh, a, e, y0, y1, .linen, tint: t[k % 2], solid: false) }
+                }
                 a = e
                 seg = 1.1
                 k += 1
@@ -137,13 +143,19 @@ enum KitCover: DecorKit {
         core(p, -0.7, 0.7, 0.1, 0.8, 0.5)
         for i in 0..<5 {
             let u = -0.55 + Float(i) * 0.28 + r.range(-0.04, 0.04)
-            p.box(u - 0.28, u + 0.28, 0.1 + r.range(0, 0.04), 0.7, base(p), 0.2, .linen, tint: t[i % 2], solid: false)
+            p.dressed(Dressing("dr_sandbag", u, 0.41, scale: float3(0.95, 1.08, 1.05), yaw: (p.look(Float(i)) - 0.5) * 0.25)) {
+                p.box(u - 0.28, u + 0.28, 0.1 + r.range(0, 0.04), 0.7, base(p), 0.2, .linen, tint: t[i % 2], solid: false)
+            }
         }
         for i in 0..<3 {
             let u = -0.4 + Float(i) * 0.4 + r.range(-0.05, 0.05)
-            p.box(u - 0.27, u + 0.27, 0.18, 0.62, 0.2, 0.38, .linen, tint: t[(i + 1) % 2], solid: false)
+            p.dressed(Dressing("dr_sandbag", u, 0.40, y: 0.2, turn: 1, scale: float3(1.3, 1, 0.98), yaw: (p.look(Float(i) + 7) - 0.5) * 0.2)) {
+                p.box(u - 0.27, u + 0.27, 0.18, 0.62, 0.2, 0.38, .linen, tint: t[(i + 1) % 2], solid: false)
+            }
         }
-        p.box(-0.3, 0.3, 0.25, 0.55, 0.38, 0.5, .linen, tint: t[0], solid: false)
+        p.dressed(Dressing("dr_sandbag", 0, 0.40, y: 0.375, turn: 1, scale: float3(1, 0.8, 1.05), yaw: 0.1)) {
+            p.box(-0.3, 0.3, 0.25, 0.55, 0.38, 0.5, .linen, tint: t[0], solid: false)
+        }
         return true
     }
 

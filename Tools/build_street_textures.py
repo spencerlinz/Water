@@ -192,6 +192,37 @@ def plastic(n=512):
     return save("plastic", np.clip(c, 0, 1), normal_from(grain * 0.10 - scuff * 0.25, 0.9), np.clip(0.50 + 0.03 * grain + 0.2 * film + 0.12 * scuff, 0, 1), np.zeros((n, n)), paint=True)
 
 
+def burlap(n=512):
+    """Sacking, a third of a metre across: coarse uneven threads over and under, dust in the weave, damp stains."""
+    y, x = np.mgrid[0:n, 0:n] / n
+    k = 56
+    wx, wy = noise(n, 0.12, 0.05, 131) * 0.0016, noise(n, 0.05, 0.12, 132) * 0.0016
+    a, b = (x + wx) * k, (y + wy) * k
+    over = ((np.floor(a) + np.floor(b)) % 2) * 1.0
+    ta, tb = np.abs(np.sin(np.pi * a)), np.abs(np.sin(np.pi * b))
+    h = np.where(over > 0, ta * (0.6 + 0.4 * tb), tb * (0.6 + 0.4 * ta))
+    g = np.random.default_rng(133)
+    row, col = g.random(k)[np.floor(b).astype(int) % k], g.random(k)[np.floor(a).astype(int) % k]
+    tone = np.where(over > 0, col, row)
+    blot = fbm(n, 0.3, 5, 134)
+    c = mix(np.array([0.44, 0.36, 0.25]), np.array([0.70, 0.60, 0.44]), np.clip(h * 0.65 + tone * 0.35, 0, 1))
+    c = c * (1 + 0.09 * blot[..., None]) * (0.62 + 0.38 * smooth(0.0, 0.5, h))[..., None]
+    return save("burlap", np.clip(c, 0, 1), normal_from(h * 2.2, 0.8), np.full((n, n), 0.95), np.zeros((n, n)), 0.7 + 0.3 * h)
+
+
+def card(n=512):
+    """Brown carton board, half a metre across: the faint ribs of its core, scuffs, a water mark."""
+    y, x = np.mgrid[0:n, 0:n] / n
+    rib = np.sin(x * 2 * np.pi * 76)
+    blot = fbm(n, 0.25, 5, 141)
+    edge = np.abs(fbm(n, 0.35, 4, 142) - 1.1)
+    c = np.array([0.655, 0.500, 0.340]) * (1 + 0.012 * rib + 0.05 * blot + 0.035 * noise(n, 0.004, 0.004, 143))[..., None]
+    c = c * (1 - 0.18 * smooth(0.05, 0.0, edge))[..., None]
+    scuff = smooth(2.2, 2.9, noise(n, 0.05, 0.003, 144))
+    c = mix(c, np.array([0.76, 0.63, 0.47]), scuff * 0.6)
+    return save("card", np.clip(c, 0, 1), normal_from(rib * 0.12 + 0.6 * noise(n, 0.08, 0.08, 145), 0.8), np.full((n, n), 0.84), np.zeros((n, n)))
+
+
 def gloss(n=16):
     """What glass answers light with: smooth, not metal."""
     write_ktx(os.path.join(OUT, "dr_gloss_arm.ktx"), rgba(np.broadcast_to([1.0, 0.07, 0.0], (n, n, 3))), "bc1")
@@ -349,9 +380,9 @@ def marks(n=1024):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     gloss()
-    sheets = [pine(), coat(), steel(), rubber(), marks(), plastic(), canvas(), from_game("brick", "brick"), concrete(), shingle(), soil()]
+    sheets = [pine(), coat(), steel(), rubber(), marks(), plastic(), canvas(), from_game("brick", "brick"), concrete(), shingle(), soil(), burlap(), card()]
     if len(sys.argv) > 1:
-        o = Image.new("RGB", (1024 * 3, 4096))
+        o = Image.new("RGB", (1024 * 3, 5120))
         for i, s in enumerate(sheets):
             o.paste(Image.fromarray(s).resize((1024, 1024)), ((i % 3) * 1024, (i // 3) * 1024))
         o.save(sys.argv[1], quality=90)

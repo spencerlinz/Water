@@ -34,6 +34,8 @@ MATS = {
     "shingle": ("shingle_d", "shingle_n", "shingle_arm", False, False),
     "soil": ("soil_d", "soil_n", "soil_arm", False, False),
     "canvas": ("canvas_paint_d", "canvas_n", "canvas_arm", True, False),
+    "burlap": ("burlap_d", "burlap_n", "burlap_arm", False, False),
+    "card": ("card_d", "card_n", "card_arm", False, False),
     "glass": ("plastic_paint_d", None, "gloss_arm", False, False),
     "marks": ("marks_d", None, "plastic_arm", False, True),
 }
@@ -455,6 +457,8 @@ def crate_c(m):
         r = 0.25
         prof = [(0, -0.17), (r * 0.75, -0.16), (r * 0.98, -0.07), (r, 0.03), (r * 0.8, 0.13), (0, 0.17)]
         m.lathe(prof, 12, "wood", lin("a8926e") * (0.75 + 0.07 * (i % 4)), (x, y, z), 80)
+    # (A dark heart, so nobody is seen through it.)
+    m.box(-0.40, 0.40, 0.1, 0.93, -0.40, 0.40, "wood", lin("3a2e24"), b=0, shade=False)
     for x in (-0.38, 0.38):
         m.box(x - 0.05, x + 0.05, 0, 0.08, -0.5, 0.5, "wood", DARK, tone=0.1)
     m.box(-0.47, 0.47, 0.08, 0.1, -0.47, 0.47, "wood", DARK, b=0)
@@ -896,6 +900,8 @@ def fence(m, half=1.5, h=1.8):
     if m.lod == 2:
         m.box(-half + 0.1, half - 0.1, 0.03, h, 0.045, 0.063, "wood", cedar, b=0, grain=1)
     else:
+        # (The boards don't quite meet; behind the gaps it is dark, so nobody is seen through it.)
+        m.box(-half + 0.1, half - 0.1, 0.04, h - 0.01, 0.040, 0.0445, "wood", lin("3a2e24"), b=0, grain=1, shade=False)
         for i in range(n):
             x = -half + 0.1 + i * w
             dy = (m.rng.random() - 0.5) * 0.012
@@ -1238,6 +1244,238 @@ def food_cart(m):
 MATS["canvas_plain"] = ("canvas_paint_d", "canvas_n", "canvas_arm", False, False)
 
 
+def bag(m, x0, x1, y0, y1, z0, z1, col):
+    """A filled sandbag lying along x: a slumped pillow, its ends drawn in, creased."""
+    c, r = np.array([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]), np.array([(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2])
+    if m.lod == 2:
+        m.box(x0 + 0.01, x1 - 0.01, y0, y1, z0 + 0.01, z1 - 0.01, "burlap", col, b=0)
+        return
+    na, nb = (18, 9) if m.lod == 0 else (10, 5)
+    ph = m.rng.random(6) * 6.28
+    P = np.zeros((na + 1, nb + 1, 3))
+    U = np.zeros((na + 1, nb + 1, 2))
+
+    def sg(v, e):
+        return np.sign(v) * np.abs(v) ** e
+    for i in range(na + 1):
+        a = 2 * math.pi * i / na                                      # round the bag, about x
+        for j in range(nb + 1):
+            t = -math.pi / 2 + math.pi * j / nb                       # from end to end
+            w = abs(math.cos(t)) ** 0.42
+            q = np.array([sg(math.sin(t), 0.62), w * sg(math.sin(a), 0.55), w * sg(math.cos(a), 0.62)])
+            lump = 1 + 0.035 * math.sin(3 * a + ph[0] + 2 * t) + 0.03 * math.sin(5 * t + ph[1]) * math.sin(2 * a + ph[2])
+            q[1:] *= lump
+            q[1] = max(q[1], -1.0)
+            P[i, j] = c + q * r
+            U[i, j] = ((P[i, j, 0]) * 3.0, a / (2 * math.pi) * 2.4)
+    P[na] = P[0]
+    du = np.roll(P[:-1], -1, 0) - np.roll(P[:-1], 1, 0)
+    du = np.concatenate([du, du[:1]])
+    dv = np.gradient(P, axis=1)
+    N = np.cross(dv, du)
+    N[:, 0], N[:, -1] = (-1, 0, 0), (1, 0, 0)
+    N /= np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-9)
+    if np.sum(N[:, nb // 2] * (P[:, nb // 2] - c)) < 0:
+        N[:, 1:-1] *= -1
+    off = m.rng.random(2)
+    tp, tn, tu = [], [], []
+    for i in range(na):
+        for j in range(nb):
+            for t in (((i, j), (i + 1, j), (i + 1, j + 1)), ((i, j), (i + 1, j + 1), (i, j + 1))):
+                tp.append([P[k] for k in t]); tn.append([N[k] for k in t]); tu.append([U[k] + off for k in t])
+    m.add("burlap", tp, tn, tu, col)
+    m.shade(c - r * (0.8, 0.85, 0.8), c + r * (0.8, 0.85, 0.8))
+    if m.lod == 0:                                                    # the tied ear at one end
+        e = c + r * (1.0, 0.1, 0)
+        m.box(e[0] - 0.012, e[0] + 0.03, e[1] - 0.012, e[1] + 0.02, -0.035 + e[2], 0.035 + e[2], "burlap", col * 0.9, b=0.006, shade=False)
+
+
+BAG = [lin("f3ead8"), lin("e4d8bf"), lin("d3cdb6"), lin("c9b99a"), lin("bcbfa4")]
+
+
+def bags(m, n):
+    """One course of a sandbag wall, `n` bags of 0.55 m along x and two deep: 0.6 m through, 0.18 high; its middle at 0."""
+    L = 0.55 * n
+    for i in range(n):
+        for k, z in enumerate((-0.155, 0.155)):
+            x = -L / 2 + 0.275 + i * 0.55 + (m.rng.random() - 0.5) * 0.02
+            c = BAG[int(m.rng.random() * 5)] * (0.85 + 0.25 * m.rng.random())
+            j = (m.rng.random() - 0.5) * 0.025
+            bag(m, x - 0.285, x + 0.285, -0.012, 0.192, z - 0.16 + j, z + 0.16 + j, c)
+
+
+def sandbag(m):
+    """One bag, 0.55 along z by 0.3 by 0.18."""
+    with m.at(ry=90):
+        bag(m, -0.28, 0.28, -0.01, 0.19, -0.15, 0.15, BAG[1])
+
+
+def cartons(m):
+    """A pallet's load of taped cartons, 1.1 by 0.9 by 1, in three layers, not quite square."""
+    tape = lin("a5793f")
+    if m.lod == 2:
+        return m.box(-0.55, 0.55, 0, 1.0, -0.45, 0.45, "card", WHITE, b=0)
+    m.box(-0.5, 0.5, 0.01, 0.98, -0.4, 0.4, "card", WHITE * 0.25, b=0, shade=False)
+    for k in range(3):
+        y = k / 3
+        cells = [(-0.55, -0.005, -0.45, -0.005), (0.005, 0.55, -0.45, -0.005), (-0.55, -0.005, 0.005, 0.45), (0.005, 0.55, 0.005, 0.45)] if k % 2 == 0 else \
+            [(-0.55, -0.19, -0.45, -0.005), (-0.18, 0.18, -0.45, -0.005), (0.19, 0.55, -0.45, -0.005), (-0.55, -0.19, 0.005, 0.45), (-0.18, 0.18, 0.005, 0.45), (0.19, 0.55, 0.005, 0.45)]
+        for (x0, x1, z0, z1) in cells:
+            j = (m.rng.random(2) - 0.5) * 0.02
+            c = WHITE * (0.86 + 0.2 * m.rng.random())
+            with m.at((x0 + x1) / 2 + j[0] * 0.5, y, (z0 + z1) / 2 + j[1] * 0.5, ry=(m.rng.random() - 0.5) * 2.0):
+                a, b, h = (x1 - x0) / 2 - 0.006, (z1 - z0) / 2 - 0.006, 1 / 3 - 0.003
+                m.box(-a, a, 0, h, -b, b, "card", c, b=0.004)
+                m.box(-a - 0.0006, a + 0.0006, h, h + 0.0012, -0.026, 0.026, "plastic_tape", tape, b=0, shade=False)
+                m.box(-0.0012, 0.0012, h, h + 0.0014, -b, b, "card", c * 0.4, b=0, shade=False)
+                for s in (-1, 1):
+                    m.box(s * a, s * (a + 0.001), h - 0.07, h, -0.026, 0.026, "plastic_tape", tape, b=0, shade=False)
+                    g = m.rng.random()
+                    f = "z" if s > 0 else "-z"
+                    m.mark(0 if g < 0.5 else 3, 0, s * a * 0.4, h * 0.45, s * (b + 0.003), 0.11 if g < 0.5 else 0.2, 0.11 if g < 0.5 else 0.12, face=f, col=lin("2b2018"))
+                m.box(a - 0.17, a - 0.05, h * 0.55, h * 0.82, b, b + 0.001, "coat", lin("f2f1ec"), b=0, shade=False)
+                m.box(a - 0.16, a - 0.09, h * 0.60, h * 0.66, b + 0.001, b + 0.0015, "black", BLACK * 1.5, b=0, shade=False)
+
+
+MATS["plastic_tape"] = ("plastic_paint_d", None, "gloss_arm", False, False)
+
+
+def pallet(m):
+    """A wooden pallet, 1.2 by 1.0 by 0.14, its middle at 0."""
+    for z in (-0.455, 0, 0.455):
+        for x in (-0.53, 0, 0.53):
+            m.box(x - 0.065, x + 0.065, 0.018, 0.1, z - 0.045, z + 0.045, "wood", DARK, b=0.004, tone=0.1)
+        m.box(-0.6, 0.6, 0, 0.018, z - 0.045, z + 0.045, "wood", GREYED, b=0.003, tone=0.12)
+        m.box(-0.6, 0.6, 0.1, 0.118, z - 0.045, z + 0.045, "wood", GREYED, b=0.003, tone=0.12)
+    for i in range(7):
+        x = -0.6 + i * (1.2 - 0.12) / 6
+        m.box(x, x + 0.12, 0.118, 0.14, -0.5, 0.5, "wood", GREYED, b=0.003, tone=0.18)
+
+
+def flamingo(m):
+    """A plastic lawn flamingo on two wire legs, 0.95 m, looking along +z."""
+    pink = lin("f06a92")
+    for x in (-0.03, 0.03):
+        m.rod((x, 0, 0.0), (x, 0.52, 0.0), 0.0045, "steel", STEEL * 0.4, 6)
+    # Body, neck and head: rings along a curve.
+    pts = [(0.52, -0.30, 0.012, 0.012), (0.56, -0.22, 0.045, 0.04), (0.595, -0.10, 0.085, 0.078), (0.60, 0.02, 0.09, 0.088), (0.61, 0.12, 0.062, 0.07),
+           (0.65, 0.185, 0.035, 0.04), (0.72, 0.205, 0.024, 0.026), (0.80, 0.185, 0.02, 0.021), (0.87, 0.165, 0.019, 0.02), (0.925, 0.185, 0.021, 0.023), (0.95, 0.225, 0.028, 0.029), (0.935, 0.265, 0.022, 0.021)]
+    ring(m, pts, "black", pink, 14)
+    ring(m, [(0.935, 0.262, 0.021, 0.02), (0.92, 0.295, 0.015, 0.014), (0.895, 0.315, 0.010, 0.009), (0.865, 0.318, 0.004, 0.004)], "black", lin("e8dccb") * 0.9, 10)
+    ring(m, [(0.90, 0.312, 0.011, 0.0105), (0.862, 0.3195, 0.004, 0.004)], "black", BLACK, 8)
+    for s in (-1, 1):
+        m.lathe([(0, -0.012), (0.05, -0.01), (0.075, 0), (0.05, 0.01), (0, 0.012)], 12, "black", pink * 0.82, (s * 0.078, 0.60, -0.04), 60, shade=False) if False else None
+        m.box(s * 0.0255, s * 0.0285, 0.945, 0.953, 0.226, 0.234, "black", BLACK, b=0, shade=False)
+
+
+def ring(m, pts, mat, col, seg):
+    """A round body through (y, z, half width, half height) stations."""
+    seg = max(5, int(seg / (1, 1.7, 2.6)[m.lod]))
+    C = np.array([(0, p[0], p[1]) for p in pts], float)
+    T = np.gradient(C, axis=0)
+    T /= np.linalg.norm(T, axis=1, keepdims=True)
+    R = np.zeros((len(pts), seg + 1, 3))
+    for i, p in enumerate(pts):
+        up = np.cross(T[i], [1, 0, 0])
+        for k in range(seg + 1):
+            a = 2 * math.pi * k / seg
+            R[i, k] = C[i] + np.array([1, 0, 0]) * math.cos(a) * p[2] + up * math.sin(a) * p[3]
+    N = R - C[:, None]
+    N /= np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-9)
+    N[0] = N[0] * 0.3 - T[0]; N[-1] = N[-1] * 0.3 + T[-1]
+    N /= np.linalg.norm(N, axis=2, keepdims=True)
+    P, Q, U = [], [], []
+    for i in range(len(pts) - 1):
+        for k in range(seg):
+            v = [(i, k), (i, k + 1), (i + 1, k + 1), (i + 1, k)]
+            for t in ((0, 1, 2), (0, 2, 3)):
+                P.append([R[v[j]] for j in t]); Q.append([N[v[j]] for j in t]); U.append([(R[v[j]][2], R[v[j]][1]) for j in t])
+    m.add(mat, P, Q, U, col)
+
+
+def picket(m, half=1.5):
+    """Three metres of white picket fence."""
+    white = lin("f1efe8")
+    for s in (-1, 1):
+        m.box(s * half, s * (half - 0.09), 0, 1.14, 0.0, 0.09, "coat", white, b=0.006)
+        m.prism([(1.14, -0.012), (1.14, 0.102), (1.17, 0.102), (1.21, 0.045), (1.17, -0.012)], min(s * (half + 0.012), s * (half - 0.102)), max(s * (half + 0.012), s * (half - 0.102)), 0, "coat", white)
+    for y in (0.20, 0.80):
+        m.box(-half + 0.09, half - 0.09, y, y + 0.08, 0.02, 0.055, "coat", white * 0.95, b=0.004)
+    n = 20
+    for i in range(n):
+        x = -half + 0.09 + (i + 0.5) * (2 * half - 0.18) / n
+        dy = (m.rng.random() - 0.5) * 0.01
+        c = white * (0.93 + 0.09 * m.rng.random())
+        if m.lod == 2:
+            m.box(x - 0.036, x + 0.036, 0.05, 0.99, 0.055, 0.073, "coat", c, b=0)
+        else:
+            m.prism([(x - 0.037, 0.05 + dy), (x + 0.037, 0.05 + dy), (x + 0.037, 0.94 + dy), (x, 1.02 + dy), (x - 0.037, 0.94 + dy)], 0.055, 0.074, 2, "coat", c, crease=10, wear=0.1)
+
+
+def birdbath(m):
+    """A cast stone bird bath, its middle at z 0.3."""
+    c = lin("e9e0cc")
+    m.lathe([(0, 0), (0.19, 0), (0.195, 0.03), (0.17, 0.05), (0.165, 0.08), (0.10, 0.11), (0.075, 0.16), (0.095, 0.24), (0.092, 0.32), (0.062, 0.42), (0.058, 0.50), (0.085, 0.545),
+             (0.09, 0.565), (0.16, 0.60), (0.26, 0.66), (0.30, 0.715), (0.305, 0.735), (0.292, 0.742), (0.275, 0.735), (0.22, 0.69), (0.10, 0.66), (0, 0.655)], 36, "concrete", c, (0, 0, 0.3), 32)
+    m.cyl(0.262, 0.70, 0.717, "glass", lin("4d5d55"), (0, 0, 0.3), 32, b=0, shade=False)
+
+
+def hoop(m):
+    """A driveway basketball hoop: a water-filled base, a post, a braced backboard, a ring and its net."""
+    m.prism([(0.02, 0.0), (0.02, 0.62), (0.16, 0.62), (0.36, 0.42), (0.42, 0.30), (0.42, 0.08), (0.2, 0.0)], -0.36, 0.36, 0, "black", BLACK * 1.3, crease=40)
+    for x in (-0.28, 0.28):
+        with m.at(x, 0.075, 0.66, rz=90):
+            m.cyl(0.075, -0.03, 0.03, "black", BLACK, seg=16)
+    m.cyl(0.045, 0.3, 3.25, "steel", BLACK * 2.6, (0, 0, 0.26), 14)
+    m.rod((0, 3.2, 0.26), (0, 3.62, 0.92), 0.028, "steel", BLACK * 2.6, 10, shade=True)
+    m.rod((0, 2.75, 0.26), (0, 3.12, 0.92), 0.028, "steel", BLACK * 2.6, 10, shade=True)
+    m.box(-0.9, 0.9, 2.9, 3.95, 0.945, 0.97, "coat", lin("eceeee"), b=0.004)
+    e = lin("22262b")
+    for y in (2.9, 3.92):
+        m.box(-0.915, 0.915, y - 0.015, y + 0.035, 0.935, 0.98, "steel", e * 6, b=0.005)
+    for x in (-0.9, 0.9):
+        m.box(x - 0.02, x + 0.02, 2.9, 3.95, 0.935, 0.98, "steel", e * 6, b=0.005)
+    o = lin("d9481c")
+    for x0, x1, y0, y1 in ((-0.3, 0.3, 3.45, 3.495), (-0.3, 0.3, 3.05, 3.095), (-0.3, -0.255, 3.05, 3.495), (0.255, 0.3, 3.05, 3.495)):
+        m.box(x0, x1, y0, y1, 0.97, 0.972, "coat", o, b=0, shade=False)
+    m.box(-0.09, 0.09, 2.97, 3.10, 0.97, 0.995, "coat", o, b=0.004)
+    n = 24 if m.lod == 0 else 12
+    c = [(0.228 * math.sin(2 * math.pi * i / n), 3.05, 1.225 + 0.228 * math.cos(2 * math.pi * i / n)) for i in range(n + 1)]
+    m.bent(c, 0.009, "coat", o, 6 if m.lod == 0 else 4)
+    if m.lod < 2:                                                     # the net: crossed cords, drawing in
+        k = 12
+        lv = [(3.045, 0.225), (2.93, 0.185), (2.81, 0.145), (2.70, 0.125), (2.60, 0.135)]
+        for i in range(k):
+            for d in (-1, 1):
+                pts = [(r * math.sin(2 * math.pi * (i + d * j * 0.5) / k), y, 1.225 + r * math.cos(2 * math.pi * (i + d * j * 0.5) / k)) for j, (y, r) in enumerate(lv)]
+                m.bent(pts, 0.0042, "black", lin("e6e3da"), 4)
+
+
+def lounger(m):
+    """A slatted pool lounger with a cushion, its back raised, head at z 0; 0.66 by 1.95."""
+    f = lin("e9e4da")
+    for x in (-0.3, 0.3):
+        m.box(x - 0.02, x + 0.02, 0.24, 0.29, 0.03, 1.93, "coat", f, b=0.006)
+        for z in (0.16, 1.78):
+            m.box(x - 0.02, x + 0.02, 0, 0.25, z - 0.025, z + 0.025, "coat", f, b=0.006)
+    for i in range(12 if m.lod < 2 else 1):
+        z = 0.72 + i * 0.1 if m.lod < 2 else 0.72
+        m.box(-0.3, 0.3, 0.27, 0.288, z, z + (0.075 if m.lod < 2 else 1.2), "coat", f * 0.95, b=0.004, shade=False)
+    m.shade((-0.3, 0.26, 0.7), (0.3, 0.29, 1.92))
+
+    def pad(z0, z1, y, t=0.07):
+        q = 0.028
+        m.prism([(y, z0 + 0.004), (y, z1 - 0.004), (y + t * 0.5, z1), (y + t - 0.008, z1 - q), (y + t, z1 - q * 2.5), (y + t, z0 + q * 2.5), (y + t - 0.008, z0 + q), (y + t * 0.5, z0)], -0.29, 0.29, 0, "canvas", crease=50)
+    pad(0.70, 1.30, 0.29); pad(1.305, 1.91, 0.29)
+    with m.at(0, 0.29, 0.71, rx=36):
+        for x in (-0.3, 0.3):
+            m.box(x - 0.02, x + 0.02, -0.03, 0.01, -0.72, 0.0, "coat", f, b=0.006)
+        m.box(-0.3, 0.3, -0.018, 0, -0.72, 0, "coat", f * 0.8, b=0.002)
+        pad(-0.72, -0.005, 0.0)
+        with m.at(0, 0.075, -0.6):
+            m.prism([(0, -0.10), (0, 0.10), (0.05, 0.085), (0.06, 0.0), (0.05, -0.085)], -0.24, 0.24, 0, "canvas", WHITE * 0.92, crease=60)
+
+
 def table_top(m):
     """A round plank top for a barrel table, 0.8 across, from y 0 to 0.05."""
     m.lathe([(0, 0), (0.385, 0), (0.4, 0.012), (0.4, 0.04), (0.392, 0.05)], 36, "wood", DARK, crease=40, wear=[0, .5, .8, 1, 1])
@@ -1282,6 +1520,8 @@ PROPS = {
     "dr_postbox": postbox, "dr_newsbox": newsbox, "dr_cabinet": cabinet, "dr_meter": meter, "dr_bollard": bollard, "dr_bollard_heavy": bollard_heavy,
     "dr_mailbox_post": mailbox_post, "dr_mailbox_brick": mailbox_brick, "dr_shed": shed, "dr_metal_shed": metal_shed, "dr_wheelie": wheelie,
     "dr_fence": fence, "dr_tyre": tyre, "dr_wheelbarrow": wheelbarrow, "dr_firewood": firewood, "dr_bed": bed, "dr_planter": planter, "dr_food_cart": food_cart, "dr_food_truck_r": lambda m: food_truck(m, 1), "dr_food_truck_l": lambda m: food_truck(m, -1),
+    "dr_bags": lambda m: bags(m, 2), "dr_bags_half": lambda m: bags(m, 1), "dr_sandbag": sandbag, "dr_cartons": cartons, "dr_pallet": pallet,
+    "dr_flamingo": flamingo, "dr_picket": picket, "dr_birdbath": birdbath, "dr_hoop": hoop, "dr_lounger": lounger,
     "dr_table_top": table_top, "dr_park_bins": park_bins,
 }
 

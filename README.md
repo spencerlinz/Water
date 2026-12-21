@@ -880,19 +880,25 @@ host runs them; a client sees them in the snapshots like anyone else, and the wa
 
 `MapID.austinDownpour` (**DOWNPOUR** in the mode menu, on big Austin; `Game/Downpour.swift`, `HUDDownpour.swift`,
 `BotDownpour.swift`). Two water districts fight for the storm over downtown: MIDLAND from the west (dust amber) and
-BRAZOS from the east (water blue), 2 to 12 people a side (6 by default, filled with bots), and a dozen hired guns a
-side walking the east-west streets toward the other side's base.
+BRAZOS from the east (water blue), 2 to 12 people a side (6 by default, filled with bots), and up to a dozen hired
+guns a side, sent out from the stations their side pays, walking the east-west streets toward the other side's base.
 
 - **Lives.** Each side has one count of lives, 20 for each one on it (never fewer than 40), shown big across the top.
   Each of theirs who goes down costs one; the hired guns cost none. The side out of lives, or the side with fewer
   after 15 minutes, has lost the storm. At five left the announcer says so.
 - **Money.** Everyone starts with $5,000 and keeps it from life to life: a pilot down pays $2,000, an enemy hired gun
-  $300, a mech wrecked $3,000, and the storm pays everyone standing $100 every 5 s.
+  $300, a mech wrecked $3,000, going down pays you $1,000 toward what got you (a rocket launcher for the mech that
+  keeps killing you), and the storm pays everyone standing $100 every 5 s.
 - **Buy stations.** Seven in each side's half, and only a side's own sell to it. Their store (`DownpourShop.swift`,
   `App/BuyCenter.swift`) has four pages: the gunsmith, weapons (every gun, the rocket launcher, rockets, ammo),
   gear (plate, healing, grenades, the anti-mech suit, and a mobile buy station at $2,000, twice the last for each
   one after) and the mech garage. It opens on the gunsmith for the gun in hand, or piloting on the mech's own marks.
   Everything bought is kept: they come back with it.
+- **For a station** (`DownpourStations.swift`), sold at the station itself: a **shield**, $6,000, a dome over it that
+  never comes down. Nothing harms across it either way, no enemy gets in (pushed back out, on foot or in a mech), and
+  it is always clear to come back in at, however close the fight. A safe place. And **hired guns**, $3,000: the station
+  sends out four of the side's, one every 2.5 s, back there 9 s after they fall, to walk the nearest street at the
+  enemy. None come otherwise; three stations a side at most.
 - **Coming back.** Everyone starts with the sidearm they chose in the lobby, the P9 or the HOWDAH (bots by lot), and
   comes back 5 s after dying at their side's station nearest the fight that no enemy is within 50 m of.
 - **The garage.** Pick a mech kind and buy its marks while it is not out, then pay its price to call it down. It

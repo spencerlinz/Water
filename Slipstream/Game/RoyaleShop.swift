@@ -137,6 +137,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     /// Downpour (`DownpourShop.swift`): a gun, sold whole (each its own code, `Downpour.gunCode`), and the garage's mech
     /// called down.
     case gun = 57, callMech = 59
+    /// Downpour (`DownpourStations.swift`): a shield over the station they are at, and hired guns sent out from it.
+    case stationShield = 96, gruntSpawner = 97
 
     static let platePrices = [0, 400, 900, 1600]
     static let mobileStationPrice = 2000
@@ -457,7 +459,7 @@ extension Game {
             return true
         }
         switch row.item {
-        case .gun, .callMech:
+        case .gun, .callMech, .stationShield, .gruntSpawner:
             return false
         case .betterPlate:
             s.kit.plate += 1

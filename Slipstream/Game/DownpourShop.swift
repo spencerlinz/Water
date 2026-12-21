@@ -299,6 +299,8 @@ extension Game {
             s.kit.mobileStation ? "You're carrying one. Plant it from your explosive slot."
                 : !fits(.station) ? full : "Plant it anywhere: your side comes back in at it, and shops there. Each costs twice the last.",
             !s.kit.mobileStation && fits(.station))
+        // This station's own: its shield and its hired guns (`DownpourStations.swift`).
+        rows += downpourStationRows(s)
         // The garage: each kind, the one picked showing its upgrades; then calling it down.
         let pick = downpourPick(s)
         let items: [RoyaleShopItem] = [.mech, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin]
@@ -348,6 +350,8 @@ extension Game {
             return true
         case .callMech:
             return downpourCallMech(s) != nil
+        case .stationShield, .gruntSpawner:
+            return buyForStation(row.item, s)
         default:
             return nil
         }

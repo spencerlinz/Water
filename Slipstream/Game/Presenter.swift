@@ -2190,7 +2190,7 @@ final class Presenter {
             creatorZoomShown = damp(creatorZoomShown, creatorZoom, 5, dt)
             creating = [c]
         }
-        let shownSoldiers = creating ?? squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard && !zombieHidden($0) } + emptySuitStands())
+        let shownSoldiers = creating ?? squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard && !zombieHidden($0) && !game.gruntBenched($0) } + emptySuitStands())
         for s in shownSoldiers {
             followRemote(s, dt: dt)
             updatePose(s, dt: dt)

@@ -13,16 +13,18 @@ import simd
 //   match of about `timeLimit`. Every one of theirs who goes down costs one; the hired guns cost none. The side out of
 //   lives has lost the storm; at `timeLimit`, the side with fewer left has.
 // - Money, as in the rest of Water: everyone starts with `startMoney` and keeps what they have from life to life. A
-//   pilot down pays `pilotPay`, an enemy hired gun `gruntPay`, a mech wrecked `mechPay`, and the storm pays everyone
-//   standing `trickle` every `trickleEvery` seconds. It is spent at the side's own buy stations (`DownpourShop.swift`):
+//   pilot down pays `pilotPay`, an enemy hired gun `gruntPay`, a mech wrecked `mechPay`, going down pays the fallen
+//   `deathPay` toward what got them, and the storm pays everyone standing `trickle` every `trickleEvery` seconds. It is spent at the side's own buy stations (`DownpourShop.swift`):
 //   seven in its half (`stationSpots`) and mobile ones bought there, each costing twice the one before. The other
 //   side's sell them nothing. What is bought is kept (`DownpourKit`): they come back with their guns, the gunsmith's
 //   work on them, plate, grenades and the suit.
 // - The garage: each one picks a mech kind and buys its marks while it stands in no street, then pays its price to
 //   call it down. It hangs over the tallest tower in a bubble no one sees till they shoot it, then falls at 200 mph and
 //   lands in smoke on what is under it (`SkyDrop.swift`), called out to everyone as it comes.
-// - Hired guns: each side's own armed people (`Soldier.npc`, squad by side), a dozen a side, walking the east-west
-//   streets toward the other end and shooting what they meet, rockets at mechs. Easy money; they come back too.
+// - Hired guns: each side's own armed people (`Soldier.npc`, squad by side), up to a dozen a side, sent out only from
+//   stations their side has paid (`DownpourStations.swift`), walking the east-west streets toward the other end and
+//   shooting what they meet, rockets at mechs. Easy money; they come back too. A station can also be bought a shield
+//   that never comes down: a safe place, nothing harming across it and no enemy getting in.
 // - On foot they are quick: faster on their feet, higher off them and one jump more in the air (`downpourLegs`). A
 //   mech can be fought for on foot: jump at its hull and Use (`Commandeer.swift`), and the pilot must fight them off
 //   or lose it.
@@ -44,6 +46,8 @@ enum Downpour {
     static let gruntPay = 300
     static let mechPay = 3000
     static let trickle = 100
+    /// What a pilot is paid for going down: enough, with what they have, to buy back at what keeps killing them.
+    static let deathPay = 1000
     static let trickleEvery: Float = 5
     /// Down, back in at their own end this long after.
     static let respawnTime: Float = 5
@@ -121,6 +125,15 @@ final class DownpourState {
     var back: [Int: Float] = [:]
     /// Seconds until a hired gun is back, by soldier id. On the host.
     var gruntBack: [Int: Float] = [:]
+    /// The stations shielded and the stations hiring, by their place in the royale's list (`DownpourStations.swift`).
+    var shields: Set<Int> = []
+    var spawners: Set<Int> = []
+    /// The station each hired gun out comes from, by soldier id, and each hiring station's wait to send the next. On the
+    /// host.
+    var gruntHome: [Int: Int] = [:]
+    var spawnerT: [Int: Float] = [:]
+    /// Blows the shields have stopped, to light them where they were struck.
+    var shieldPings: [(station: Int, dir: float3, born: Float)] = []
     /// The side that won the storm, once it is won; nil after a draw.
     var winner: Int?
     /// The river's seconds still to go.
@@ -236,20 +249,30 @@ extension Game {
                 s.equip(gun, mag: WeaponDef.def(gun).magazine, reserve: 9999)
                 s.slot = 0
                 d.lane[s.id] = Downpour.lanes[k % Downpour.lanes.count]
-                gruntIn(s, d, spread: Float(k / Downpour.lanes.count))
+                // Off the map till a station of theirs is paying them (`DownpourStations.swift`).
+                benchGrunt(s)
                 soldiers.append(s)
                 characterIDs.append(look.id)
             }
         }
     }
 
-    /// A hired gun at its side's end on its street, its line back there, alive. On every Mac at the start; on the host
-    /// after.
-    private func gruntIn(_ s: Soldier, _ d: DownpourState, spread: Float = 0) {
+    /// A hired gun in front of the station that sends it out (`DownpourStations.swift`), on the street nearest it, its
+    /// line there, alive (without one, at its side's end on its own street). On the host.
+    func downpourGruntIn(_ s: Soldier, _ d: DownpourState, spread: Float = 0) {
         let side = s.squad
         let base = Downpour.bases[side]
-        let z = (d.lane[s.id] ?? Downpour.lanes[0]) + (Float(s.id % 3) - 1) * 3
-        let x = base.x + (side == 0 ? -1 : 1) * spread * 4
+        var z = (d.lane[s.id] ?? Downpour.lanes[0]) + (Float(s.id % 3) - 1) * 3
+        var x = base.x + (side == 0 ? -1 : 1) * spread * 4
+        if let i = d.gruntHome[s.id], let r = royale, i < r.stations.count {
+            let st = r.stations[i]
+            let lane = Downpour.lanes.min { abs($0 - st.pos.z) < abs($1 - st.pos.z) } ?? st.pos.z
+            d.lane[s.id] = lane
+            let front = st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 4
+            let k = Float(s.id % 4)
+            x = front.x + (side == 0 ? 1 : -1) * (1 + k)
+            z = front.z + (k - 1.5) * 1.6
+        }
         var p = float3(x, 0, z)
         p.y = world.groundHeight(at: float3(x, 60, z), radius: 0.2)
         s.alive = true
@@ -345,7 +368,8 @@ extension Game {
             // Nobody about: the one nearest the middle.
             return mine.min { length(float2($0.pos.x, $0.pos.z) - Downpour.center) < length(float2($1.pos.x, $1.pos.z) - Downpour.center) }
         }
-        let clear = mine.filter { nearest($0) >= Downpour.spawnClear }
+        // (A shielded one is always clear: nobody of theirs gets in, nor harms across it.)
+        let clear = mine.filter { nearest($0) >= Downpour.spawnClear || stationShield(at: $0.pos + float3(0, 1, 0)) != nil }
         if let best = clear.min(by: { nearest($0) < nearest($1) }) { return best }
         return mine.max { nearest($0) < nearest($1) }
     }
@@ -445,6 +469,7 @@ extension Game {
         }
         if let m = mech(piloting: v) { leaveMech(v, m, ejected: true) }
         keepDownpourKit(v, d)
+        if d.phase == .fight { pay(v, Downpour.deathPay, .fallen) }
         if enemy, let k = killer, d.phase == .fight, k.squad >= 0, k.squad < 2 { d.tally[k.squad][1] += 1 }
         switch d.phase {
         case .fight:
@@ -479,6 +504,8 @@ extension Game {
     func updateDownpour(_ r: RoyaleState, _ d: DownpourState, dt: Float) {
         if d.phase == .fight { d.clock += dt }
         if d.phase == .river { d.riverLeft = Swift.max(0, d.riverLeft - dt) }
+        d.shieldPings.removeAll { time - $0.born > Mech.bubblePingTime }
+        if d.phase != .over { keepOutOfShields(r, d) }
         guard role != .client else { return }
         switch d.phase {
         case .fight:
@@ -502,11 +529,12 @@ extension Game {
                 if left <= 0, let s = soldier(id) {
                     d.gruntBack[id] = nil
                     if !s.alive {
-                        gruntIn(s, d)
+                        downpourGruntIn(s, d)
                         onNetEvent?(.respawn(soldier: UInt8(clamping: s.id)))
                     }
                 }
             }
+            fillSpawners(r, d, dt: dt)
             moveGruntLines(d, dt: dt)
             if d.clock >= Downpour.timeLimit {
                 if let lead = d.leader { endDownpourFight(r, d, winner: lead) } else { endDownpour(r, d) }
@@ -637,6 +665,8 @@ extension Game {
             return DownpourNet.Garage(kind: UInt8(Killstreak.index(of: kind)), features: UInt8(truncatingIfNeeded: l?.features.rawValue ?? 0),
                                       marks: l?.marks.raw ?? 0, stations: UInt8(clamping: d.stationsBought[s.id] ?? 0))
         }
+        n.shields = d.shields.sorted().map { UInt8(clamping: $0) }
+        n.spawners = d.spawners.sorted().map { UInt8(clamping: $0) }
         return n
     }
 
@@ -670,6 +700,16 @@ extension Game {
                 if s === player && d.pendingPick == kind { d.pendingPick = nil }
             }
         }
+        // The stations shielded and hiring: a shield new here goes up with its light.
+        let shields = Set(n.shields.map(Int.init))
+        if let r = royale {
+            for i in shields.subtracting(d.shields) where i < r.stations.count {
+                effects.addLight(r.stations[i].pos + float3(0, 3, 0), color: HUD.downpourSide(stationSide(r.stations[i])).rgb3 * 8,
+                                 radius: Downpour.shieldRadius * 3, life: 0.8)
+            }
+        }
+        d.shields = shields
+        d.spawners = Set(n.spawners.map(Int.init))
         if wasPhase == .fight && d.phase != .fight { downpourRiverBegins(d) }
     }
 }
@@ -696,6 +736,9 @@ struct DownpourNet: Equatable {
         var stations: UInt8
     }
     var garage: [Garage] = []
+    /// The stations shielded and hiring, by their place in the royale's list.
+    var shields: [UInt8] = []
+    var spawners: [UInt8] = []
 
     func encode(_ w: inout ByteWriter) {
         w.u8(phase)
@@ -713,6 +756,10 @@ struct DownpourNet: Equatable {
         }
         w.u8(UInt8(clamping: garage.count))
         for g in garage.prefix(255) { w.u8(g.kind); w.u8(g.features); w.u16(g.marks); w.u8(g.stations) }
+        w.u8(UInt8(clamping: shields.count))
+        for v in shields.prefix(255) { w.u8(v) }
+        w.u8(UInt8(clamping: spawners.count))
+        for v in spawners.prefix(255) { w.u8(v) }
     }
 
     init() {}
@@ -730,5 +777,7 @@ struct DownpourNet: Equatable {
             flags.append(r.u8())
         }
         for _ in 0..<Int(r.u8()) { garage.append(Garage(kind: r.u8(), features: r.u8(), marks: r.u16(), stations: r.u8())) }
+        for _ in 0..<Int(r.u8()) { shields.append(r.u8()) }
+        for _ in 0..<Int(r.u8()) { spawners.append(r.u8()) }
     }
 }

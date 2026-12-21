@@ -6066,7 +6066,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 }
             }
             ry += 42
-            ui.text("\(Downpour.side(0)) from the west, \(Downpour.side(1)) from the east, \(Downpour.gruntsPerSide) hired guns each.", rightX, ry, size: 13, color: faint)
+            ui.text("\(Downpour.side(0)) from the west, \(Downpour.side(1)) from the east. Hired guns only from stations paying them.", rightX, ry, size: 13, color: faint)
             ry += 18
             ui.text("Each side has \(Downpour.livesPerPlayer) lives a player. Out of lives, or fewer at \(Int(Downpour.timeLimit / 60)) minutes, and the storm is lost.", rightX, ry, size: 13, color: faint)
             ry += 18
@@ -8790,6 +8790,40 @@ extension GameView {
         } else {
             check("a mech to wreck and someone to wreck it", false)
         }
+        // A shield over their station, from the street outside, with shots lighting it where it stops them.
+        if let m = game.mech(piloting: me) { game.leaveMech(me, m, ejected: false) }
+        me.pos = float3(stand.x, game.world.groundHeight(at: float3(stand.x, home.pos.y + 2, stand.y), radius: 0.2), stand.y)
+        me.vel = .zero
+        me.money += Downpour.shieldPrice
+        frame(2)
+        check("STATION SHIELD bought there: a dome over it", game.buy(RoyaleShopItem.stationShield.rawValue) && !d.shields.isEmpty)
+        // From the street round it with a clear view of the whole dome: nothing between, on the ground it stands on.
+        let domeTop = home.pos + float3(0, 3.5, 0)
+        let view = (0..<24).map { k -> float2 in
+            let a = Float(k) / 24 * 2 * .pi
+            return float2(home.pos.x, home.pos.z) + float2(sin(a), cos(a)) * (k % 2 == 0 ? 26 : 20)
+        }.first { q in
+            let y = game.world.groundHeight(at: float3(q.x, home.pos.y + 2, q.y), radius: 0.2)
+            guard abs(y - home.pos.y) < 1.5 else { return false }
+            let eye = float3(q.x, y + 1.6, q.y), to = domeTop - eye
+            return game.world.raycast(origin: eye, dir: normalize(to), maxT: length(to))?.t == nil
+        } ?? float2(home.pos.x, home.pos.z) + front * 20
+        func lookAtDome() {
+            me.pos = float3(view.x, game.world.groundHeight(at: float3(view.x, home.pos.y + 2, view.y), radius: 0.2), view.y)
+            me.vel = .zero
+            let to = home.pos + float3(0, 3.5, 0) - me.eye
+            me.yaw = atan2(-to.x, -to.z)
+            me.pitch = asin(simd_clamp(to.y / length(to), -1, 1))
+        }
+        for k in 0..<12 {
+            lookAtDome()
+            if k % 3 == 0 {
+                let aim = home.pos + float3(Float(k / 3) * 2.2 - 3.3, 2 + Float(k / 3), 0)
+                _ = game.shieldBlocks(aim, from: me.eye)
+            }
+            frame()
+        }
+        shot("downpour_station_shield")
         // Their lives running low: the count pulses.
         d.lives[us] = Downpour.livesLow - 1
         d.lostAt[us] = d.clock

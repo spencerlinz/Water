@@ -156,6 +156,9 @@ extension Presenter {
             }
         }
 
+        // Downpour's shielded stations, their domes (`DownpourStations.swift`).
+        addStationShields(f, r, eye: eye)
+
         // The ring's wall, where it passes near: a glowing curtain from below the ground to high in the sky. In Mech
         // Royale, the ring of each hex near, and the walls between hexes (`addHexWalls`).
         if let hx = r.hexes {

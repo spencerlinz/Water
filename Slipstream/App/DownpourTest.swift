@@ -3,10 +3,10 @@ import simd
 
 /// `--downpour-test`: Downpour without a window, on downtown Austin (`Downpour.swift`, `DownpourShop.swift`). The map and
 /// the mode; two sides on foot at their own ends with a sidearm (the P9 or the HOWDAH, never the Deagle), a dozen hired
-/// guns each; who is an enemy of whom; the quick legs; kills paying and lives lost; seven stations a side, the other
+/// guns each waiting off the map till stations are paid to send them out (three a side at most); who is an enemy of whom; the quick legs; kills paying and lives lost; seven stations a side, the other
 /// side's refused; a gun, its gunsmith's work, a plate and grenades bought and kept through a death; coming back in at
 /// the side's station nearest the fight but clear of it; mobile stations at twice the last one's price, planted as the
-/// side's; the garage: a kind picked, upgraded while it stands nowhere, and called down for its price, out of the sky:
+/// side's; a station's shield (no harm across it either way, enemies kept out, always clear to come back in at); the garage: a kind picked, upgraded while it stands nowhere, and called down for its price, out of the sky:
 /// held over the skyline in a hidden bubble of 100,000 that a shot shows and enough breaks, then falling at 200 mph,
 /// crushing the other side's under it and sparing its own, and called out; the time up, the river, someone making it and
 /// someone caught; the snapshot's part there and back; and bots left to it, buying, calling their mechs down and climbing
@@ -64,12 +64,12 @@ enum DownpourTest {
         check("eight pilots in two sides of four", people.count == 8 && r.squadCount == 2 && (0..<2).allSatisfy { sq in people.filter { $0.squad == sq }.count == 4 })
         check("each side has \(Downpour.livesPerPlayer) lives a pilot, at least \(Downpour.minLives)",
               d.lives == [80, 80] && d.livesStart == d.lives && Downpour.timeLimit == 15 * 60, "\(d.lives)")
-        check("a dozen hired guns a side, after the pilots", grunts.count == 2 * Downpour.gruntsPerSide
+        check("a dozen hired guns a side, after the pilots, all waiting off the map: none till a station pays them",
+              grunts.count == 2 * Downpour.gruntsPerSide
               && (0..<2).allSatisfy { sq in grunts.filter { $0.squad == sq }.count == Downpour.gruntsPerSide }
-              && game.soldiers.firstIndex { $0.npc } == people.count)
+              && game.soldiers.firstIndex { $0.npc } == people.count && grunts.allSatisfy { !$0.alive && game.gruntBenched($0) })
         check("everyone on foot at their own end, MIDLAND west, BRAZOS east",
-              people.allSatisfy { $0.alive && $0.mechID == nil && !$0.kit.aboard && ($0.squad == 0 ? $0.pos.x < -150 : $0.pos.x > 150) }
-                && grunts.allSatisfy { $0.alive && ($0.squad == 0 ? $0.pos.x < -150 : $0.pos.x > 150) },
+              people.allSatisfy { $0.alive && $0.mechID == nil && !$0.kit.aboard && ($0.squad == 0 ? $0.pos.x < -150 : $0.pos.x > 150) },
               people.map { String(format: "%.0f", $0.pos.x) }.joined(separator: " "))
         check("standing on the ground, not in a wall or the air", people.allSatisfy { abs($0.pos.y - game.world.groundHeight(at: $0.pos + float3(0, 1, 0), radius: 0.2)) < 0.6 })
         check("a sidearm and nothing else: the P9 or the HOWDAH, never the Deagle, and its rounds",
@@ -132,8 +132,48 @@ enum DownpourTest {
         for _ in 0..<60 { game.update(dt: dt, playerCmd: still) }
         for (s, p) in parked where s.alive { s.pos = p; s.vel = .zero }
 
-        // Kills pay; a pilot down costs their side a life.
+        // Hired guns: paid for at a station, which sends out four, one at a time, to walk the street at the enemy.
+        let endA = game.sideStations(0).min { $0.pos.x < $1.pos.x }!, endB = game.sideStations(1).max { $0.pos.x < $1.pos.x }!
+        func standHere(_ s: Soldier, _ st: BuyStation) {
+            let front = float2(sin(st.yaw), cos(st.yaw))
+            let q = float2(st.pos.x, st.pos.z) + front * 1.9
+            s.pos = float3(q.x, game.world.groundHeight(at: float3(q.x, st.pos.y + 2, q.y), radius: 0.2), q.y)
+            s.vel = .zero
+            s.onGround = true
+        }
+        let myPlace = me.pos, foePlace = foe.pos
+        standHere(me, endA)
+        standHere(foe, endB)
+        me.money += Downpour.spawnerPrice
+        foe.money += Downpour.spawnerPrice
         var wallet = me.money
+        let hireRow = game.royaleShop(for: me).first { $0.item == .gruntSpawner }
+        check("HIRED GUNS at their station, $\(Downpour.spawnerPrice)", hireRow?.available == true && hireRow?.price == Downpour.spawnerPrice
+              && game.royaleBuy(RoyaleShopItem.gruntSpawner.rawValue, me) && me.money == wallet - Downpour.spawnerPrice && d.spawners.count == 1)
+        check("not twice at one station", game.royaleShop(for: me).first { $0.item == .gruntSpawner }?.available == false)
+        check("and BRAZOS's at theirs", game.royaleBuy(RoyaleShopItem.gruntSpawner.rawValue, foe) && d.spawners.count == 2)
+        me.pos = myPlace
+        foe.pos = foePlace
+        game.update(dt: dt, playerCmd: still)
+        check("one out of each at once", (0..<2).allSatisfy { sq in grunts.filter { $0.alive && $0.squad == sq }.count == 1 })
+        for _ in 0..<Int((Float(Downpour.gruntsPerSpawner) * Downpour.spawnerEvery + 0.5) / dt) { game.update(dt: dt, playerCmd: still) }
+        let sentFrom = grunts.filter(\.alive).map { g in length(float2(g.pos.x, g.pos.z) - float2((g.squad == 0 ? endA : endB).pos.x, (g.squad == 0 ? endA : endB).pos.z)) }
+        check("then \(Downpour.gruntsPerSpawner) of each, one every \(Downpour.spawnerEvery) s, on the street from the station that sent them",
+              (0..<2).allSatisfy { sq in grunts.filter { $0.alive && $0.squad == sq }.count == Downpour.gruntsPerSpawner } && sentFrom.allSatisfy { $0 < 32 },
+              sentFrom.map { String(format: "%.0f", $0) }.joined(separator: " ") + " m from it")
+        let others3 = game.sideStations(0).filter { $0.pos != endA.pos }.prefix(3)
+        me.money += 3 * Downpour.spawnerPrice
+        var hired = 0
+        for st in others3 {
+            standHere(me, st)
+            if game.royaleBuy(RoyaleShopItem.gruntSpawner.rawValue, me) { hired += 1 }
+        }
+        check("\(Downpour.spawnersPerSide) of a side's stations at most: as many as its hired guns go round", hired == 2 && game.spawnerCount(d, side: 0) == 3)
+        me.pos = myPlace
+        me.vel = .zero
+
+        // Kills pay; a pilot down costs their side a life.
+        wallet = me.money
         game.kill(gruntB, by: me, weapon: "Rifle", headshot: false)
         check("a hired gun of theirs down: $\(Downpour.gruntPay), no life", me.money == wallet + Downpour.gruntPay && d.lives == [80, 80], "$\(me.money - wallet)")
         let mateGrunt = grunts.first { $0.squad == 0 && $0.alive }!
@@ -142,7 +182,9 @@ enum DownpourTest {
         check("one of our own: nothing", me.money == wallet)
         check("the hired guns down wait to come back", d.gruntBack[gruntB.id] != nil && d.gruntBack[mateGrunt.id] != nil)
         wallet = me.money
+        let foeWallet = foe.money
         game.kill(foe, by: me, weapon: "Rifle", headshot: false)
+        check("and theirs for going down: $\(Downpour.deathPay), toward what got them", foe.money == foeWallet + Downpour.deathPay, "$\(foe.money - foeWallet)")
         check("a pilot of theirs: $\(Downpour.pilotPay), and a life off BRAZOS", me.money == wallet + Downpour.pilotPay && d.lives == [80, 79] && d.lostAt[1] == d.clock)
         check("they're out, back in \(Int(Downpour.respawnTime)) s", !foe.alive && abs((d.back[foe.id] ?? 0) - Downpour.respawnTime) < 0.01)
         let wait5 = Int((Downpour.respawnTime + 0.5) / dt)
@@ -151,7 +193,8 @@ enum DownpourTest {
         check("back in at one of their own stations, with their sidearm", foe.alive && game.sideStations(1).contains { length($0.pos - foe.pos) < 14 } && foe.hasSidearm,
               String(format: "x %.0f", foe.pos.x))
         for _ in 0..<gruntWait { game.update(dt: dt, playerCmd: still) }
-        check("and the hired guns down are back too, at their end, \(Int(Downpour.gruntRespawn)) s on", gruntB.alive && gruntB.pos.x > 150 && d.gruntBack[gruntB.id] == nil)
+        check("and the hired guns down are back too, at the station that sent them, \(Int(Downpour.gruntRespawn)) s on", gruntB.alive
+              && length(float2(gruntB.pos.x - endB.pos.x, gruntB.pos.z - endB.pos.z)) < 12 && d.gruntBack[gruntB.id] == nil)
 
         // The stations: their own side's only.
         func standAt(_ st: BuyStation) {
@@ -251,6 +294,43 @@ enum DownpourTest {
         check("with the enemy on the stations up the middle: the next back, clear of them", me.alive && clear >= Downpour.spawnClear - 5 && me.pos.x < -110,
               String(format: "x %.0f, %.0f m from the nearest enemy", me.pos.x, clear))
 
+        // A shield over a station: nothing harms across it, no enemy gets in, and it is always clear to come back in at.
+        let shielded = game.sideStations(0).filter { abs($0.pos.x + 150) < 5 }.min { abs($0.pos.z + 45) < abs($1.pos.z + 45) }!
+        standAt(shielded)
+        me.money = 20_000
+        wallet = me.money
+        let shieldRow = game.royaleShop(for: me).first { $0.item == .stationShield }
+        check("STATION SHIELD at their station, $\(Downpour.shieldPrice)", shieldRow?.available == true && game.buy(RoyaleShopItem.stationShield.rawValue)
+              && me.money == wallet - Downpour.shieldPrice && d.shields.count == 1)
+        let si = r.stations.firstIndex { $0.pos == shielded.pos }!
+        check("over the station it was bought at, and not again", d.shields.contains(si) && game.stationShield(at: me.chest) == si
+              && game.royaleShop(for: me).first { $0.item == .stationShield }?.available == false)
+        let outsideAt = float2(shielded.pos.x + Downpour.shieldRadius + 12, shielded.pos.z)
+        foe.pos = float3(outsideAt.x, game.world.groundHeight(at: float3(outsideAt.x, shielded.pos.y + 3, outsideAt.y), radius: 0.2), outsideAt.y)
+        mate.pos = foe.pos + float3(0, 0, 3)
+        check("a shot from outside doesn't reach them in it", game.bubbleTakes(40, squad: me.squad, at: me.chest, from: foe, or: foe.pos) == 0)
+        check("nor theirs out of it: it's no place to fight from", game.bubbleTakes(40, squad: foe.squad, at: foe.chest, from: me, or: me.pos) == 0)
+        check("it lights where it is struck", d.shieldPings.contains { $0.station == si })
+        check("outside it, harm as ever", game.bubbleTakes(40, squad: foe.squad, at: foe.chest, from: mate, or: mate.pos) == 40)
+        let inAt = float2(shielded.pos.x + 2, shielded.pos.z + 2)
+        foe.pos = float3(inAt.x, game.world.groundHeight(at: float3(inAt.x, shielded.pos.y + 3, inAt.y), radius: 0.2), inAt.y)
+        for _ in 0..<5 { game.update(dt: dt, playerCmd: still) }
+        let foeOff = length(float2(foe.pos.x - shielded.pos.x, foe.pos.z - shielded.pos.z))
+        check("an enemy walked into it is put back out", foeOff >= Downpour.shieldRadius, String(format: "%.1f m from the station", foeOff))
+        // The enemy right on it: still where they come back in, nearest the fight.
+        let onIt = [float2(shielded.pos.x + Downpour.shieldRadius + 4, shielded.pos.z)]
+        gather(onIt)
+        game.kill(me, by: foe, weapon: "Rifle", headshot: false)
+        waited = 0
+        while !me.alive && waited < 8 {
+            gather(onIt)
+            game.update(dt: dt, playerCmd: still)
+            waited += dt
+        }
+        check("with the enemy at its edge, it is still clear to come back in at", me.alive && length(float2(me.pos.x - shielded.pos.x, me.pos.z - shielded.pos.z)) < 12,
+              String(format: "x %.0f z %.0f", me.pos.x, me.pos.z))
+        gather([float2(150, -45)])
+
         // Called down, out of the sky.
         standAt(home)
         me.money = 40_000
@@ -340,9 +420,9 @@ enum DownpourTest {
         check("its snapshot part comes back the same, after the rest of the royale's", all.downpour == net && rd.ok && all.killstreak == nil && all.zombies == nil)
         let other = DownpourState()
         game.applyDownpourNet(all.downpour ?? DownpourNet(), other)
-        check("and gives a client the same lives, garages, stations bought and river", other.lives == d.lives && other.livesStart == d.livesStart && other.tally == d.tally
+        check("and gives a client the same lives, garages, stations bought, shields, hired guns and river", other.lives == d.lives && other.livesStart == d.livesStart && other.tally == d.tally
               && other.escaped == d.escaped && other.picks[me.id] == .sylvara && other.bought[me.id]?[.sylvara] == d.bought[me.id]?[.sylvara]
-              && other.stationsBought[me.id] == 1)
+              && other.stationsBought[me.id] == 1 && other.shields == d.shields && !d.shields.isEmpty && other.spawners == d.spawners && d.spawners.count == 4)
         d.escaped = []
 
         // The time up, MIDLAND ahead: the river for BRAZOS.
@@ -394,8 +474,7 @@ enum DownpourTest {
         var simT: Float = 0
         var callers = Set<Int>(), boarded = Set<Int>(), landed = Set<Int>(), respawned = 0, armed = Set<Int>()
         var wasAlive = Dictionary(uniqueKeysWithValues: botGame.soldiers.map { ($0.id, $0.alive) })
-        let gruntX0 = botGame.soldiers.filter { $0.npc && $0.squad == 0 }.map(\.pos.x).reduce(0, +) / Float(Downpour.gruntsPerSide)
-        var gruntX20: Float = gruntX0
+        var gruntWalk: Float = 0, gruntWalkers = 0
         while simT < 420 && bd.phase == .fight && Date().timeIntervalSince(start) < 400 {
             botGame.update(dt: dt, playerCmd: nil)
             simT += dt
@@ -409,9 +488,11 @@ enum DownpourTest {
                 wasAlive[s.id] = s.alive
                 if s.primary != nil { armed.insert(s.id) }
             }
-            if abs(simT - 20) < dt * 0.5 {
-                gruntX20 = botGame.soldiers.filter { $0.npc && $0.squad == 0 && $0.alive }.map(\.pos.x).reduce(0, +)
-                    / Float(Swift.max(botGame.soldiers.filter { $0.npc && $0.squad == 0 && $0.alive }.count, 1))
+            // How far MIDLAND's hired guns out have got from the stations that sent them, toward BRAZOS.
+            if abs(simT - 150) < dt * 0.5 {
+                let out = botGame.soldiers.filter { $0.npc && $0.squad == 0 && $0.alive && bd.gruntHome[$0.id] != nil }
+                gruntWalkers = out.count
+                gruntWalk = out.map { $0.pos.x - br.stations[bd.gruntHome[$0.id]!].pos.x }.reduce(0, +) / Float(Swift.max(out.count, 1))
             }
             if Int(simT * 60) % 1800 == 0 {
                 print(String(format: "  %3.0fs: %@ %d - %d %@ lives  (hired guns %d/%d, pilots %d/%d, mechs %d/%d)  %d mechs standing, %d armed", simT, Downpour.side(0), bd.lives[0], bd.lives[1], Downpour.side(1),
@@ -419,7 +500,9 @@ enum DownpourTest {
             }
         }
         print(String(format: "bots: %.0f s played in %.0f s, lives %d - %d", simT, Date().timeIntervalSince(start), bd.lives[0], bd.lives[1]))
-        check("the hired guns walk up their streets", gruntX20 > gruntX0 + 15, String(format: "MIDLAND's from x %.0f to %.0f in 20 s", gruntX0, gruntX20))
+        check("bots pay stations for hired guns, both sides", (0..<2).allSatisfy { botGame.spawnerCount(bd, side: $0) >= 1 },
+              "\(botGame.spawnerCount(bd, side: 0)) and \(botGame.spawnerCount(bd, side: 1)) stations")
+        check("the hired guns walk up their streets", gruntWalkers > 0 && gruntWalk > 12, String(format: "MIDLAND's %d out, %.0f m on from their stations at 150 s", gruntWalkers, gruntWalk))
         check("bots buy main guns", armed.count >= 6, "\(armed.count) of 10")
         check("both sides lose lives", bd.lives[0] < bd.livesStart[0] && bd.lives[1] < bd.livesStart[1], "\(bd.lives)")
         check("hired guns and pilots both fall", bd.tally[0][0] + bd.tally[1][0] > 5 && bd.tally[0][1] + bd.tally[1][1] > 2, "\(bd.tally)")

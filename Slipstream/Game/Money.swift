@@ -14,6 +14,8 @@ enum MoneyReason: UInt8, CaseIterable {
     /// Mech Killstreak (`MechKillstreak.swift`): an enemy mech wrecked by the squad, and the wrecker's own on top, more
     /// for each since they last died.
     case squadKill, streakKill
+    /// Downpour (`Downpour.swift`): their own pay for going down, toward what got them (a launcher for a mech, say).
+    case fallen
 
     var text: String {
         switch self {
@@ -33,6 +35,7 @@ enum MoneyReason: UInt8, CaseIterable {
         case .waveSurvived: return "WAVE SURVIVED"
         case .squadKill: return "SQUAD KILL"
         case .streakKill: return "KILL STREAK"
+        case .fallen: return "FOR THE NEXT ONE"
         }
     }
 }

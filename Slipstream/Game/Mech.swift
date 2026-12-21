@@ -2025,6 +2025,8 @@ extension Game {
     func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool, field: Bool = false, lethal: Bool = false) {
         let fired = dmg
         if !field { dmg = bubbleTakes(dmg, squad: v.squad, at: v.chest, from: s, or: s.pos) }
+        // In a station's shield, not even the field's harm reaches them (`DownpourStations.swift`).
+        else if stationShield(at: v.chest) != nil, stationShield(at: s.pos) == nil { dmg = 0 }
         let sheltered = dmg < fired
         if sheltered && dmg <= 0 { return }
         v.lastHitFrom = s.pos

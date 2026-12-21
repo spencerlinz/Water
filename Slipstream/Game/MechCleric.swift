@@ -899,9 +899,12 @@ extension Game {
     /// bubble of their squad's and it came from outside it, the bubble takes it where it comes through its face, and only
     /// what it couldn't hold before it broke gets through; all of it otherwise. On the host.
     func bubbleTakes(_ amount: Float, squad: Int, at q: float3, from attacker: Soldier?, or src: float3) -> Float {
-        guard amount > 0, mechs.contains(where: { $0.isCleric && $0.bubbleT > 0 }) else { return amount }
-        if let a = attacker, a.squad == squad { return amount }
+        guard amount > 0 else { return amount }
         let origin = attacker.map { a in mech(piloting: a).map { cockpit(of: $0, pose(of: $0)) } ?? a.eye } ?? src
+        // Downpour: a station's shield stops it, coming in or going out (`DownpourStations.swift`).
+        if shieldBlocks(q, from: origin) { return 0 }
+        guard mechs.contains(where: { $0.isCleric && $0.bubbleT > 0 }) else { return amount }
+        if let a = attacker, a.squad == squad { return amount }
         var left = amount
         for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad == squad && inBubble(c, q) && !inBubble(c, origin) {
             // What went off on its face it has taken already.

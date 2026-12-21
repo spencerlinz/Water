@@ -1021,6 +1021,8 @@ final class BuyCenter {
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
             case .gun: return row.gun.map { .gun($0) }
             case .callMech: return .mech(game.downpourPick(p))
+            case .stationShield: return .icon(.armor)
+            case .gruntSpawner: return .icon(.buyBack)
             }
         }
         if let g = row.gun { return .gun(g) }

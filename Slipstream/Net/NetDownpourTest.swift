@@ -4,7 +4,7 @@ import simd
 
 /// `Slipstream --net-downpour`: Downpour (`Downpour.swift`) between two copies of the game in one process, over real UDP
 /// on loopback (port 0, so never the game's own) through a simulated bad link. Checks that the client builds the same
-/// match, hired guns and all, with the same sides; that it is on foot at its own end with a sidearm; that the lives
+/// match, hired guns and all (waiting off the map), with the same sides; that it is on foot at its own end with a sidearm; that the lives
 /// reach it; that it buys a gun at its own side's station; that its garage pick and an upgrade for it reach the host,
 /// and its call brings that mech down out of the sky on both, held in its bubble till it is broken, and it climbs in;
 /// that it comes back in with the gun it bought; that the river reaches it, its making the lake counts, and it hears how
@@ -81,7 +81,10 @@ enum NetDownpourTest {
             return zip(hostGrunts, clientGrunts).filter { $0.alive && $1.alive }.allSatisfy { length($0.pos - $1.pos) < 4 }
         })
         check("the client is on foot at its own end, with a sidearm and no more", you.alive && you.mechID == nil && (you.squad == 0 ? you.pos.x < -150 : you.pos.x > 150)
-              && you.primary == nil && you.hasSidearm && Downpour.sidearms.contains(you.sidearm), String(format: "side %d at x %.0f", you.squad, you.pos.x))
+              && you.primary == nil && you.hasSidearm && Downpour.sidearms.contains(you.sidearm),
+              String(format: "side %d at x %.0f, alive %d, in a mech %d, primary %@, sidearm %@", you.squad, you.pos.x, you.alive ? 1 : 0, you.mechID != nil ? 1 : 0,
+                     you.primary.map { WeaponDef.def($0).name } ?? "none", you.hasSidearm ? WeaponDef.def(you.sidearm).name : "none"))
+        check("and no hired guns out on either: none till a station pays them", hostGrunts.allSatisfy { !$0.alive } && clientGrunts.allSatisfy { !$0.alive })
         check("the lives reach it", cd.lives == hd.lives && cd.livesStart == hd.livesStart && cd.lives[0] > 0, "\(cd.lives)")
         check("its lobby's HOWDAH reaches the host", clientGame.buy(Downpour.sidearmCode + 1) && wait(3) { step(); return remote.sidearm == .pistolShotgun && you.sidearm == .pistolShotgun })
 
@@ -103,6 +106,16 @@ enum NetDownpourTest {
         check("at its own station, on both", wait(3) { step(); return clientGame.buyStation(near: you) != nil && you.money == 60_000 })
         check("it buys a carbine", clientGame.buy(Downpour.gunCode + WeaponKind.carbine.rawValue)
               && wait(3) { step(); return remote.primary == .carbine && you.primary == .carbine })
+        // The station's own: its hired guns and its shield.
+        let homeIndex = hostGame.royale!.stations.firstIndex { $0.pos == home.pos }!
+        check("it pays this station for hired guns, and they come out on both", clientGame.buy(RoyaleShopItem.gruntSpawner.rawValue)
+              && wait(6) {
+                  step()
+                  let out = zip(hostGrunts, clientGrunts).filter { $0.0.alive && $0.0.squad == remote.squad }
+                  return hd.spawners.contains(homeIndex) && cd.spawners == hd.spawners && out.count >= 2 && out.allSatisfy { $1.alive && length($0.pos - $1.pos) < 4 }
+              })
+        check("and a shield over it, on both", clientGame.buy(RoyaleShopItem.stationShield.rawValue)
+              && wait(3) { step(); return hd.shields == [homeIndex] && cd.shields == [homeIndex] && clientGame.stationShield(at: you.chest) == homeIndex })
 
         // Its garage: the SEEKER, its claw's next mark, then called down.
         clientGame.buy(Killstreak.pickCode + Killstreak.index(of: .seeker))

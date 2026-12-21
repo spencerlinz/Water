@@ -516,6 +516,15 @@ extension BotBrain {
             if me.kit.plate < 2, me.money >= RoyaleShopItem.platePrices[me.kit.plate + 1] + 1000, let st = nearestStation(g, within: 120) {
                 return (st, RoyaleShopItem.betterPlate.rawValue)
             }
+            // Hired guns from a station of theirs not paying any yet (half of them, once armed); and, rich, a shield over
+            // one near (`DownpourStations.swift`).
+            if me.primary != nil || me.kit.suit, me.id % 2 == 0, me.money >= Downpour.spawnerPrice + 500,
+               let st = g.stationToUpgrade(me, .gruntSpawner, within: 250) {
+                return (st, RoyaleShopItem.gruntSpawner.rawValue)
+            }
+            if me.id % 3 == 1, me.money >= Downpour.shieldPrice + 9000, let st = g.stationToUpgrade(me, .stationShield, within: 150) {
+                return (st, RoyaleShopItem.stationShield.rawValue)
+            }
         }
         // In the suit with its battery low: charged again, with the money for it.
         if me.kit.suit, me.suitGuns.battery < 0.25, me.money >= g.suitChargePrice(me) + keep, let st = nearestStation(g, within: 700) {

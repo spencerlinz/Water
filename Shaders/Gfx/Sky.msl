@@ -20,7 +20,7 @@ static float3 hemiDecode(float2 uv) {
 
 static float farWoods(float2 p) {
     float n = 0.5 * skyNoise(p / 1150.0, 71u) + 0.32 * skyNoise(p / 390.0, 72u) + 0.18 * skyNoise(p / 120.0, 73u);
-    return smoothstep(0.47, 0.52, n);
+    return smoothstep(0.525, 0.565, n);
 }
 
 // The colour of the land at a point of it seen from `dist` away: woods in crowns, pasture and ploughland with hedges and
@@ -41,7 +41,7 @@ static float3 farCountry(float2 p, float dist, float down) {
     float cutW = (across ? block.x : block.y) / cuts;
     int2 fid = int2(id) * 4 + int2(int(strip), across ? 1 : 0);
     float kind = skyHash(fid, 85u), shade = skyHash(fid, 86u);
-    float3 field = mix(float3(0.090, 0.112, 0.042), float3(0.165, 0.150, 0.078), smoothstep(0.15, 0.75, kind));
+    float3 field = mix(float3(0.112, 0.140, 0.050), float3(0.225, 0.200, 0.102), smoothstep(0.15, 0.75, kind));
     if (kind > 0.86) field = float3(0.120, 0.086, 0.056);       // ploughed
     if (kind < 0.10) field = float3(0.060, 0.095, 0.034);       // a green crop
     field *= 0.86 + 0.28 * shade;
@@ -82,7 +82,7 @@ static float3 farCountry(float2 p, float dist, float down) {
     float crown = skyNoise(p / 8.5, 98u) * 0.65 + skyNoise(p / 23.0, 99u) * 0.35;
     crown = mix(crown, 0.5, smoothstep(3.0, 12.0, px));
     float patchy = skyNoise(p / 260.0, 100u);
-    float3 woods = mix(float3(0.030, 0.043, 0.017), float3(0.058, 0.068, 0.028), patchy) * (0.45 + 1.1 * crown);
+    float3 woods = mix(float3(0.044, 0.062, 0.024), float3(0.082, 0.094, 0.038), patchy) * (0.45 + 1.1 * crown);
     return mix(c, woods, wood * (1.0 - 0.75 * town));
 }
 

@@ -191,7 +191,10 @@ extension Presenter {
     func addMech(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, baked: float4, right: float3, up: float3) {
         if skipMech == m.id { return }
         let first = f.items.count
-        defer { dressMech(f, m, from: first) }
+        defer {
+            dressMech(f, m, from: first)
+            addMechHurt(f, m, p, right: right, up: up)
+        }
         // Bought and coming down out of the sky: its hidden bubble where struck, its rockets (`PresenterSkyDrop.swift`).
         if m.skyH > 0 && !m.landed { addSkyDrop(f, m, right: right, up: up) }
         // Hit: a moment's glint of hot metal.

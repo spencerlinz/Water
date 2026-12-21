@@ -1228,6 +1228,7 @@ final class Renderer {
         let cone = atan(sqrt(tan(halfH) * tan(halfH) + tan(halfW) * tan(halfW)))
         let cosCone = cos(cone)
         func drawItems(_ list: [DrawItem], cull: Bool, viewModel: Bool = false) {
+            bindMechTextures(enc)       // (again: the city's façades use the same places for their own)
             for item in list {
                 if !item.visibleInScene || (cull && !visible(item, view: view, cosCone: cosCone)) { continue }
                 // Cloaked: drawn over the rest, below.

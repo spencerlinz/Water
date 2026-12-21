@@ -1,4 +1,28 @@
 {
+ "sylvara_torso": {
+  "model": "sylvara_torso_kit",
+  "at": [
+   2.4e-05,
+   0.159643,
+   0.094318
+  ]
+ },
+ "sylvara_thigh": {
+  "model": "sylvara_thigh_kit",
+  "at": [
+   1e-06,
+   0.240611,
+   0.189351
+  ]
+ },
+ "sylvara_shin": {
+  "model": "sylvara_shin_kit",
+  "at": [
+   -3.1e-05,
+   0.166007,
+   0.047665
+  ]
+ },
  "mech_torso": {
   "model": "mech_torso_kit",
   "at": [

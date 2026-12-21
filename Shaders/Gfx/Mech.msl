@@ -246,18 +246,19 @@ static bool mechSurface(thread float3 &albedo, thread float &rough, thread float
             lift = head;
         }
 
+        float fit = plated * (inside ? 1.0 : painted);   // (never in bare structure)
         // What is let into it: a hatch, a louvred vent, or a filler cap.
         float which = fract(p.id * 57.31);
         float kind = which / max(T.fittings, 1e-3);
         float2 low = float2(0.0, -p.half_.y + 0.12);
         if (kind < 1.0 && p.half_.x > 0.34 && p.half_.y > 0.27 && pix < 0.04) {
             float2 off = float2(fract(p.id * 11.9), fract(p.id * 19.1)) - 0.5;
-            float seen = plated * saturate(1.7 - pix / 0.022);
+            float seen = fit * saturate(1.7 - pix / 0.022);
             if (kind < 0.45) {
                 float2 hs = min(float2(0.24 + 0.16 * fract(p.id * 41.0), 0.17 + 0.09 * fract(p.id * 43.0)), p.half_ - 0.12);
                 float2 at = p.at - off * 2.0 * (p.half_ - hs - 0.11);
                 float d = mechBox(at, hs, 0.045);
-                float line = mechLine(d, 0.0045, pix) * plated;
+                float line = mechLine(d, 0.0045, pix) * fit;
                 gap = max(gap, line);
                 float rim = smoothstep(0.022, 0.006, abs(d + 0.012)) * seen;
                 float2 out_ = abs(at.x) / hs.x > abs(at.y) / hs.y ? float2(sign(at.x), 0) : float2(0, sign(at.y));
@@ -275,21 +276,21 @@ static bool mechSurface(thread float3 &albedo, thread float &rough, thread float
                 float2 hs = min(float2(0.21, 0.135), p.half_ - 0.12);
                 float2 at = p.at - off * 2.0 * (p.half_ - hs - 0.11);
                 float d = mechBox(at, hs, 0.02);
-                gap = max(gap, mechLine(d, 0.005, pix) * plated);
+                gap = max(gap, mechLine(d, 0.005, pix) * fit);
                 // Slats 38 mm apart, each leaning out over a black slot.
                 float in_ = 1.0 - smoothstep(-0.014, -0.010, d);
                 float s = fract(at.y / 0.038);
                 float near_ = saturate(1.6 - pix / 0.012);
                 float slot = smoothstep(0.52, 0.62, s) * smoothstep(1.0, 0.94, s);
-                dark = max(dark, in_ * plated * mix(0.42, slot, near_));
-                slope.y -= in_ * (1.0 - slot) * 0.55 * near_ * plated;
+                dark = max(dark, in_ * fit * mix(0.42, slot, near_));
+                slope.y -= in_ * (1.0 - slot) * 0.55 * near_ * fit;
                 low = p.at - at + float2(0.0, -hs.y - 0.075);
             } else {
                 float2 at = p.at - off * 2.0 * (p.half_ - 0.22);
                 float r = length(at);
                 float2 dir = at / max(r, 1e-4);
-                gap = max(gap, mechLine(r - 0.082, 0.004, pix) * plated);
-                gap = max(gap, mechLine(r - 0.118, 0.003, pix) * plated * 0.8);
+                gap = max(gap, mechLine(r - 0.082, 0.004, pix) * fit);
+                gap = max(gap, mechLine(r - 0.118, 0.003, pix) * fit * 0.8);
                 slope += dir * (smoothstep(0.070, 0.080, r) - smoothstep(0.080, 0.084, r)) * 0.6 * seen;
                 float bar = mechBox(at, float2(0.055, 0.012), 0.01);
                 dark = max(dark, (1.0 - smoothstep(-0.002, 0.004, bar)) * 0.8 * seen);

@@ -403,7 +403,21 @@ def anvil_pod(k):
     k.tag((9, 1.0, -1.9), R); k.tag((-9, 1.0, -1.9), L)
 
 
-KITS = [mech_torso, mech_shin, mech_thigh, mech_foot, mech_arm_gun, mech_arm_rockets, anvil_hull, anvil_shin, anvil_thigh, anvil_foot, anvil_pod]
+def sylvara_torso(k):
+    # Slim pegs up her spine between the boosters, lamps at the shoulders.
+    k.rungs((0, 0.50, 9), (0, 1.02, 9), B, (1, 0, 0), 3, length=0.28, out=0.075, r=0.010)
+    k.lamp((-0.72, 2.1, 9), B, 0.030); k.lamp((0.72, 2.1, 9), B, 0.030)
+
+
+def sylvara_thigh(k):
+    k.rungs((0, 0.75, 9), (0, 2.25, 9), B, (1, 0, 0), 6, length=0.26, out=0.070, r=0.010)
+
+
+def sylvara_shin(k):
+    k.rungs((0, 0.52, 9), (0, 0.80, 9), B, (1, 0, 0), 2, length=0.24, out=0.070, r=0.010)
+
+
+KITS = [sylvara_torso, sylvara_thigh, sylvara_shin, mech_torso, mech_shin, mech_thigh, mech_foot, mech_arm_gun, mech_arm_rockets, anvil_hull, anvil_shin, anvil_thigh, anvil_foot, anvil_pod]
 
 if __name__ == "__main__":
     out = {}

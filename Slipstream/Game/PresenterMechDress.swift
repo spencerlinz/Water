@@ -66,6 +66,54 @@ extension Presenter {
         f.cabGlass.append(pane)
     }
 
+    /// Low on armour (when its cab's alarm sounds, `MechSounds`): now and then one of its joints shorts out in a spray of
+    /// sparks, and a thin smoke comes off its back. Told from the clock and its number alone, never from the game's own dice.
+    /// Nothing for whoever is in its seat, nor of one that is hidden.
+    func addMechHurt(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, right: float3, up: float3) {
+        let left = m.health / Swift.max(m.maxHealth, 1)
+        guard left < 0.35, m.health > 0, !m.wrecked, m.landed, glassHidden != m.id, !m.inVoid, !(m.isPhasm && m.phasm.cloak > 0),
+              length(m.shownPos - f.eye) < 220 else { return }
+        func dice(_ a: Int, _ b: Int) -> Float { let s = sin(Float(a % 4096) * 12.9898 + Float(b) * 78.233 + Float(m.id % 97) * 3.7) * 43758.5453; return s - floor(s) }
+        let bad = 1 - left / 0.35                      // 0 to 1
+        let joints = [p.armR, p.armL, p.thigh[0], p.thigh[1], p.shin[0], p.shin[1]].map { $0.transformPoint(.zero) }
+        // Two at it by turns, each with a burst every second or so, the more often the worse it is.
+        for k in 0..<2 {
+            let every: Float = 1.5 - 0.7 * bad
+            let t = f.time / every + Float(k) * 0.43 + Float(m.id % 7) * 0.31
+            let n = Int(t), age = (t - floor(t)) * every
+            guard age < 0.6, dice(n, k) < 0.55 + 0.4 * bad else { continue }
+            let at = joints[Int(dice(n, k + 3) * 5.999)]
+            if age < 0.09 {
+                addFlash(to: &f.particles, at: at, size: 0.35 + 0.5 * dice(n, k + 5), right: right, up: up, color: float4(3.2, 4.2, 6, 0))
+                if length(at - f.eye) < 60 { f.lights.append(DynamicLight(position: at, radius: 9, color: float3(2.4, 3.2, 5))) }
+            }
+            for i in 0..<9 {
+                let life = 0.22 + 0.36 * dice(n * 31 + i, k + 7)
+                guard age < life else { continue }
+                let a = dice(n * 17 + i, k + 11) * 6.2832, out = 2.5 + 4 * dice(n * 13 + i, k + 13)
+                let v = float3(cos(a) * out, 1 + 4.5 * dice(n * 7 + i, k + 17), sin(a) * out)
+                let here = at + v * age + float3(0, -4.9 * age * age, 0)
+                let way = v + float3(0, -9.8 * age, 0)
+                let along = way * 0.028, side = normalize(cross(way, here - f.eye)) * 0.018
+                let hot = 1 - age / life, c = float3(9, 4.2, 1.2) * hot
+                func q(_ x: float3, _ s: Float, _ t: Float) -> ParticleVertex {
+                    ParticleVertex(px: x.x, py: x.y, pz: x.z, u: s, v: t, mode: 0, r: c.x, g: c.y, b: c.z, a: 0)
+                }
+                let e0 = q(here - along + side, 0, 0), e1 = q(here + along + side, 1, 0), e2 = q(here + along - side, 1, 1), e3 = q(here - along - side, 0, 1)
+                f.particles.append(contentsOf: [e0, e1, e2, e0, e2, e3])
+            }
+        }
+        // The smoke: a dozen puffs one above another, thinning as they rise and lean with the wind.
+        let from = p.torso.transformPoint(float3(0, 0.9, 0.55) * Mech.size)
+        for i in 0..<12 {
+            let t = (f.time * 0.42 + Float(i) / 12 + Float(m.id % 5) * 0.2), age = t - floor(t)
+            let n = Int(t) * 12 + i
+            let drift = float3(age * (0.7 + 0.5 * dice(n, 21)), age * 4.6, age * (0.35 - 0.5 * dice(n, 23)))
+            let a = 0.17 * bad * smoothstep(0, 0.12, age) * (1 - age) * (1 - age), g: Float = 0.022 + 0.03 * age
+            addFlash(to: &f.particles, at: from + drift, size: 0.28 + 1.15 * age, right: right, up: up, color: float4(g * a, g * a, g * a, a))
+        }
+    }
+
     /// Its armour (0 to 1), the way it faces, its speed over the ground (metres a second) and how ready its four systems
     /// are, as its slots on the HUD have them (`HUDRoyale.drawMech`), six bits each.
     private func mechReadings(_ m: Mech) -> float4 {

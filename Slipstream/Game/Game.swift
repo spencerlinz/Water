@@ -1170,14 +1170,13 @@ final class Game {
         applyViewKick(s, dt: dt)
         // The drop key steps out of the anti-mech suit, on the host (`Suit.swift`).
         if s.kit.suit && given.drop && role != .client { leaveSuit(s) }
-        // The anti-mech suit's two guns, in place of anything in hand.
+        var cmd = given
+        // In the anti-mech suit, the katana in place of the knife; else what is in hand works as it does out of it, but
+        // for the rocket pistol beside the sidearm (`Suit.swift`).
         if s.kit.suit {
             suitShieldTick(s, dt: dt)
-            // The katana in hand (or going back), or both guns (`Katana.swift`).
-            if !katanaLogic(s, cmd: given, dt: dt) { suitWeapons(s, cmd: given, dt: dt) }
-            return
+            if suitHands(s, cmd: &cmd, dt: dt) { return }
         }
-        var cmd = given
         // The charge in hand: the trigger plants it (`objective`), and there is no gun to reload or aim.
         if s.chargeInHand {
             cmd.reload = false
@@ -1298,6 +1297,8 @@ final class Game {
             return
         }
 
+        // In the suit with the sidearm out, that key fires the rocket pistol beside it (`Suit.swift`).
+        suitPairAim(s, cmd: &cmd)
         // Aim down the sights (or through the scope). Asked for while reloading, the sights come up when it's done.
         if cmd.scopeToggle { s.scoped.toggle() }
         // The underbarrel launcher and the light (`Attachments.swift`).
@@ -1407,7 +1408,6 @@ final class Game {
 
     func currentSpread(_ s: Soldier) -> Float {
         if Game.perfectAim { return 0 }
-        if s.kit.suit { return suitSpread(s) }
         let w = s.weapon
         // Aimed, the sights tighten the scatter as they come up: the scope all at once, once it's at the eye.
         let a = w.hasScope ? (s.scoped && s.adsT >= 1 ? 1 : 0) : s.adsT
@@ -1422,6 +1422,7 @@ final class Game {
         if s.crouch > 0.5 { spread *= aim.crouch }
         // A laser on the gun puts its dot where the shots go: from the hip they bunch tighter round it (`Attachments.swift`).
         if mods(of: s, firing: w).hasLaser(on: w) { spread *= lerp(Attachments.laserHipSpread, 1, a) }
+        if s.suitPair { spread *= Suit.pairSpread }
         return spread
     }
 
@@ -1476,7 +1477,7 @@ final class Game {
         onSound?(.shot(w.kind, s.pos, own: s === player))
         noiseEvents.append((s.pos, s.team, 0))
         // The bullet goes from the eye, as the sights see it; its tracer from the muzzle.
-        let muzzle = s === player && !playerAutopilot
+        let muzzle = s.suitPair ? suitMuzzle(s, right: false) : s === player && !playerAutopilot
             ? origin + viewForward(yaw: s.yaw, pitch: s.pitch) * 0.6 + float3(0, -0.08, 0)
             : s.eye + float3(0, -0.2, 0) + viewForward(yaw: s.yaw, pitch: s.pitch) * 0.8
         if role == .client {

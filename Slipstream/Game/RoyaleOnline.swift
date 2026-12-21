@@ -165,7 +165,6 @@ extension Game {
             x.yaw = e.yaw
             x.battery = UInt8(clamping: Int((e.guns.battery * 255).rounded(.up)))
             x.shield = UInt8(clamping: Int(e.guns.shield.rounded(.up)))
-            x.uziMag = UInt8(clamping: e.guns.uziMag)
             x.rockets = UInt8(clamping: e.guns.rockets)
             return x
         }
@@ -185,7 +184,6 @@ extension Game {
             var g = SuitGuns()
             g.battery = Float(x.battery) / 255
             g.shield = Float(x.shield)
-            g.uziMag = Int(x.uziMag)
             g.rockets = Int(x.rockets)
             return EmptySuit(id: Int(x.id), pos: x.pos, yaw: x.yaw, guns: g)
         }

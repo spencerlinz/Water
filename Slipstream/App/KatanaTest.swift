@@ -53,6 +53,8 @@ enum KatanaTest {
             p.health = 100
         }
         reset()
+        p.give(.pistol)
+        p.drawT = 0
         p.kit.suit = true
         p.suitGuns = SuitGuns()
         p.katana = KatanaState()
@@ -74,13 +76,13 @@ enum KatanaTest {
         // A click as the game makes one from the mouse: the trigger down, with nothing else to say it was just pressed.
         let fire = press { $0.fire = true }
 
-        // Drawn on Q; the guns stop.
-        step(0.05, press { $0.katana = true })
+        // Drawn on the knife's key; the guns stop.
+        step(0.05, press { $0.selectSlot = 4 })
         let drawing = p.katana.drawn && p.katana.drawT > 0
         step(Katana.drawTime)
-        check("katana: Q draws it", drawing && p.katana.drawn && p.katana.drawT == 0)
+        check("katana: the knife's key draws it", drawing && p.katana.drawn && p.katana.drawT == 0)
         // The trigger held down, as a mouse button is for a few frames or a long while: one cut, however long it is held.
-        let mag = p.suitGuns.uziMag
+        let mag = p.mag[1]
         var started = 0, cutting = p.katana.strike != nil
         for _ in 0..<Int((0.9 / dt).rounded()) {
             var c = UserCmd()
@@ -92,7 +94,7 @@ enum KatanaTest {
             cutting = p.katana.strike != nil
         }
         check("katana: a click from the mouse cuts, once however long it is held", started == 1, "\(started) cuts")
-        check("katana: and the uzi doesn't fire while it is out", p.suitGuns.uziMag == mag, "\(mag - p.suitGuns.uziMag) rounds")
+        check("katana: and the sidearm doesn't fire while it is out", p.mag[1] == mag, "\(mag - p.mag[1]) rounds")
         step(1)
 
         // The ground combo: down, across, spin; then after a pause, down again.

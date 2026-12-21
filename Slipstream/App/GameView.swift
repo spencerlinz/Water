@@ -907,14 +907,14 @@ final class GameView: MTKView, MTKViewDelegate {
                 slotRequest = action == .launcher ? 5 : 4
             }
         // Piloting, the key is the mech's (even in the anti-mech suit, which can climb in): in PHASM it picks the
-        // revolver's other load, the pistol (1) or the shotgun (0); in the others it strikes. In the suit on foot there
-        // is nothing to swap to: the key draws the katana, or puts it away.
+        // revolver's other load, the pistol (1) or the shotgun (0); in the others it strikes. In the suit with
+        // the katana out, the key puts it away for the gun last held (the knife's key draws it: `suitHands`).
         case .swap:
             if let m = pilotedMech, m.isPhasm {
                 slotRequest = phasmSwapSlot(m)
             } else if pilotedMech != nil {
                 slotRequest = game.player.switchTarget
-            } else if game.player.kit.suit {
+            } else if game.player.kit.suit, game.player.katana.drawn {
                 katanaPressed = true
             } else {
                 slotRequest = game.player.switchTarget
@@ -1808,8 +1808,8 @@ final class GameView: MTKView, MTKViewDelegate {
         defer { sprintWasHeld = down }
         let me = game.player
         // Sprint pressed while aimed brings the sights down (Apex's way), and the sprint follows as they come down. Not
-        // in a mech or the suit, where aiming's press fires rockets; not on auto sprint, where the key only jogs.
-        if down && !sprintWasHeld && !controls.autoSprint, let p = me, p.alive, p.scoped, !p.kit.suit, game.mech(piloting: p) == nil {
+        // in a mech, where aiming's press fires rockets; not on auto sprint, where the key only jogs.
+        if down && !sprintWasHeld && !controls.autoSprint, let p = me, p.alive, p.scoped, game.mech(piloting: p) == nil {
             scopePressed = true
             sprintDropsAim = true
         }

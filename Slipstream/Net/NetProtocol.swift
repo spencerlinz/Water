@@ -611,15 +611,12 @@ struct SoldierState: Equatable {
     var reviver: UInt8 = 255
     /// The anti-mech suit (`Suit.swift`): `suitWorn` and the other bits below. Only while it is worn, the rest: where
     /// the hook is in the world (flying, or where it holds), the mech it holds (255 none), the grapple's cooldown in
-    /// tenths of a second, the uzi's rounds and the rocket pistol's rockets, and what is left of each one's reload in
-    /// fiftieths of a second.
+    /// tenths of a second, the rocket pistol's rockets, and what is left of its reload in fiftieths of a second.
     var suit: UInt8 = 0
     var hook = float3.zero
     var hookMech: UInt8 = 255
     var grappleCool: UInt8 = 0
-    var uziMag: UInt8 = 0
     var suitRockets: UInt8 = 0
-    var uziReload: UInt8 = 0
     var rocketReload: UInt8 = 0
     /// The suit's own shield, 0 to `Suit.shieldMax`, and its battery, 0 to 255 full.
     var suitShield: UInt8 = 0
@@ -663,7 +660,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        110 + 2 * Swift.min(bag.count, Bag.spaces) + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        110 + 2 * Swift.min(bag.count, Bag.spaces) + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 18 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -729,9 +726,7 @@ struct SoldierState: Equatable {
             w.vec(hook)
             w.u8(hookMech)
             w.u8(grappleCool)
-            w.u8(uziMag)
             w.u8(suitRockets)
-            w.u8(uziReload)
             w.u8(rocketReload)
             w.u8(suitShield)
             w.u8(suitBattery)
@@ -809,9 +804,7 @@ struct SoldierState: Equatable {
             hook = r.vec()
             hookMech = r.u8()
             grappleCool = r.u8()
-            uziMag = r.u8()
             suitRockets = r.u8()
-            uziReload = r.u8()
             rocketReload = r.u8()
             suitShield = r.u8()
             suitBattery = r.u8()
@@ -1642,26 +1635,25 @@ struct PlantedNet: Equatable {
 
 /// A mech as the host sends it, in the royale's state: enough to draw and pose it, and for its pilot's screen.
 /// An anti-mech suit standing empty (`EmptySuit`): its number, where it stands and faces, its battery (255 full) and
-/// shield, and its guns' rounds and rockets.
+/// shield, and its rocket pistol's rockets.
 struct SuitNet: Equatable {
     var id: UInt16 = 0
     var pos = float3.zero
     var yaw: Float = 0
     var battery: UInt8 = 0
     var shield: UInt8 = 0
-    var uziMag: UInt8 = 0
     var rockets: UInt8 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u16(id); w.vec(pos); w.f32(yaw)
-        w.u8(battery); w.u8(shield); w.u8(uziMag); w.u8(rockets)
+        w.u8(battery); w.u8(shield); w.u8(rockets)
     }
 
     init() {}
 
     init(_ r: inout ByteReader) {
         id = r.u16(); pos = r.vec(); yaw = r.f32()
-        battery = r.u8(); shield = r.u8(); uziMag = r.u8(); rockets = r.u8()
+        battery = r.u8(); shield = r.u8(); rockets = r.u8()
     }
 }
 

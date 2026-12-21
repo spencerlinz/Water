@@ -141,7 +141,7 @@ extension Game {
     /// A client only feels a shot; the host fires it and switches the light, and says so.
     func attachmentLogic(_ s: Soldier, cmd: UserCmd, dt: Float) {
         if s.underbarrelCool > 0 { s.underbarrelCool -= dt }
-        guard cmd.attachment || cmd.lightSwitch, s.slot < 2, !s.knifeInHand, s.grenadeInHand == 0, !s.chargeInHand, !s.kit.suit else { return }
+        guard cmd.attachment || cmd.lightSwitch, s.slot < 2, !s.knifeInHand, s.grenadeInHand == 0, !s.chargeInHand else { return }
         let w = s.weapon
         let m = s.mods[s.slot]
         if cmd.attachment && m.hasLauncher(on: w) {

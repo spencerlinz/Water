@@ -22,21 +22,18 @@ extension HUD {
         let y = H - 22 - h
         let suit = p.kit.suit
         let x0 = W - 24 - 4 * w - 3 * gap
-        if suit {
-            drawSuit(ui, p)
-        } else {
-            drawGunSlot(ui, p, slot: 0, x: x0, y: y)
-            drawGunSlot(ui, p, slot: 1, x: x0 + (w + gap), y: y)
-        }
-        // In the suit its panel takes the right-hand end: the explosive and healing slots move into the guns' places.
-        let ex = suit ? x0 : x0 + 2 * (w + gap)
+        drawGunSlot(ui, p, slot: 0, x: x0, y: y)
+        drawGunSlot(ui, p, slot: 1, x: x0 + (w + gap), y: y)
+        // In the suit, its panel over the slots and the gun in hand's rounds.
+        if suit { drawSuit(ui, p, bottom: y - 84) }
+        let ex = x0 + 2 * (w + gap)
         drawExplosiveSlot(ui, p, x: ex, y: y)
         drawHealSlot(ui, p, x: ex + w + gap, y: y)
-        rightStackTop = Swift.min(rightStackTop, suit ? H - 240 : y - 96)
+        rightStackTop = Swift.min(rightStackTop, suit ? y - 84 - HUD.suitPanelH(p) - 24 : y - 96)
 
         // Over the slots: the gun in hand's rounds, large, on the right; on the left the knife and the inventory's keys.
         let top = y - 10
-        if !suit {
+        if !p.katanaOut {
             if p.knifeInHand {
                 ui.text(Knife.name, W - 28, top - 34, size: 20, color: float4(1, 1, 1, 0.8), align: .right)
             } else {
@@ -58,7 +55,7 @@ extension HUD {
         let knifeKey = inputName(.knife)
         var tags: [(String, String, float4)] = []
         if invKey != "-" { tags.append((invKey, "INVENTORY  \(bag.used)/\(Bag.spaces)", bag.free == 0 ? float4(1, 0.6, 0.45, 1) : float4(1, 1, 1, 0.85))) }
-        if !suit && knifeKey != "-" { tags.append((knifeKey, Knife.name.uppercased(), float4(1, 1, 1, p.knifeInHand ? 0.95 : 0.6))) }
+        if knifeKey != "-" { tags.append((knifeKey, suit ? Katana.name : Knife.name.uppercased(), float4(1, 1, 1, p.knifeInHand || p.katanaOut ? 0.95 : 0.6))) }
         var tx = x0
         for (key, label, col) in tags {
             tx += drawKeyTag(ui, key, label, x: tx, y: top - 22, color: col) + 14
@@ -67,9 +64,9 @@ extension HUD {
             n.age += dt
             slotNotice = n.age < 2.4 ? n : nil
             let a = saturate((2.4 - n.age) * 2)
-            // Over the slots, or in the suit over the two it has (its panel is on the right).
-            let nx = suit ? ex + w + gap * 0.5 : x0 + (W - 24 - x0) * 0.5
-            ui.text(n.text, nx, suit ? y - 30 : top - 84, size: 15, color: float4(1, 0.6, 0.45, a), align: .center)
+            // Over the slots, or in the suit beside its panel.
+            let nx = suit ? x0 + w : x0 + (W - 24 - x0) * 0.5
+            ui.text(n.text, nx, suit ? top - 52 : top - 84, size: 15, color: float4(1, 0.6, 0.45, a), align: .center)
         }
         // A heal being used: how far along.
         if let c = p.kit.using {
@@ -109,7 +106,7 @@ extension HUD {
 
     private func drawGunSlot(_ ui: UIBatch, _ p: Soldier, slot: Int, x: Float, y: Float) {
         let kind = slot == 0 ? p.primary : (p.hasSidearm ? p.sidearm : nil)
-        let inHand = !p.knifeInHand && p.grenadeInHand == 0 && p.slot == slot
+        let inHand = !p.knifeInHand && !p.katanaOut && p.grenadeInHand == 0 && p.slot == slot
         let color = kind.map { AmmoType.of($0).loot.color } ?? float4(1, 1, 1, 1)
         // The weapon's input switches between the guns.
         slotCard(ui, x: x, y: y, title: slot == 0 ? "PRIMARY" : "SECONDARY", key: inputName(.swap),
@@ -128,7 +125,7 @@ extension HUD {
 
     private func drawExplosiveSlot(_ ui: UIBatch, _ p: Soldier, x: Float, y: Float) {
         let e = p.explosive
-        let inHand = p.grenadeInHand != 0 || p.holding == 5
+        let inHand = p.grenadeInHand != 0 || p.holding == 5 && !p.katanaOut
         slotCard(ui, x: x, y: y, title: "EXPLOSIVE", key: inputName(.grenade), color: e?.color ?? float4(1, 1, 1, 1), inHand: inHand, empty: e == nil)
         guard let e else {
             ui.text("NONE", x + 10, y + 30, size: 15, color: float4(1, 1, 1, 0.3))

@@ -157,6 +157,12 @@ yellow top, and a green $ on the maps) stands on open ground at every named plac
 Upgrades stay with the gun: drop it or swap it off the floor and they lie on the ground with it, for whoever picks it
 up.
 
+**Your guns in the suit** (`Game/Suit.swift`). Putting it on, you keep everything you carry. The main gun and the rocket
+launcher work as they do out of it, sights and all, and the shops sell guns and rounds to someone in it as to anyone.
+With the sidearm in hand you have the pair: your own sidearm in the left hand on the trigger (its own rounds, its
+scatter halved), and the suit's rocket pistol in the right on the sights key, four small rockets and a short reload, on
+the battery. So the sidearm has no sights in the suit. Flat, the rocket pistol is dead, but your own guns still fire.
+Bots in it use the pair on mechs and their main gun on people. Online, protocol 95.
 **A mobile buy station** ($2,000, `Game/RoyaleShop.swift`) folds up to carry, one at a time. Away from every station,
 the HUD says B PLANT MOBILE STATION (or to find level open ground), and Buy plants it on the ground in front of you,
 facing you: a station like the rest from then on, a little smaller, for anyone, to the end of the match, and on the
@@ -304,7 +310,7 @@ kind over it. Smaller and fainter with distance, out to 520 m, and never through
 slot, carried as well as the knife, the sidearm and the main gun, and taken in hand with H (on a controller, the main
 gun's button pressed with the main gun already in hand, and again to go back). Picking one up or buying one replaces
 only the launcher carried, which goes down with its loaded rocket counted back in with the rest. The anti-mech suit
-leaves it on the ground with the main gun. Online, the launcher and what it has loaded go to everyone (protocol 60).
+keeps it, in its own slot, as it keeps the main gun. Online, the launcher and what it has loaded go to everyone (protocol 60).
 Every rocket does half against a mech what it once did, in every mode: the launcher's 1,000, a mech's own 450, the
 anti-mech suit's 350 and a local's or hired gun's 300 (`Projectile.Kind.blast`).
 
@@ -339,8 +345,8 @@ at their target's feet.
 
 **The katana** (`Game/Katana.swift`, model by `Tools/build_katana.py`, after an officer's sword of the 1930s and 40s:
 a deep curve from cap to point, brass fittings, olive cord over cream diamonds, a thin blue laser lit along its edge).
-In the anti-mech suit, Q puts both guns away and draws it two-handed; Q again puts it back. The grapple moves to V in
-the suit, which has no knife. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
+In the anti-mech suit it takes the knife's place: the knife's key (Q twice) puts your gun away and draws it two-handed,
+and Q puts it back. The grapple is on V in the suit. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
 straight down, a sweep from high on the right across to high on the left, then a spin that cuts all the way round (a
 press within half a second of a cut ending carries on, any later starts again); in the air a sweep that throws you forward with it, then a
 cleave that drives you down with it and cracks the ground where you land in a little dust, and no more until you
@@ -348,7 +354,7 @@ land. A cut takes 75 in a team match and 110 in a royale (the
 spin 60 and 90), each target once a cut; a mech takes 900 a cut (the spin 700), so a suit that gets in under a
 mech's cannon takes it apart. It reaches 2.9 m, the ground's first two cuts dash you in at someone just out of
 reach, and walls stop it. Bots in the suit draw it when someone is within 4.5 m or a mech within 7 m. Right click held with it out is the guard: the blade comes up across the front, never
-quite still, and 70% of the bullets that would hit you (guns, the suit's uzi, a mech's cannon), from any side, glance
+quite still, and 70% of the bullets that would hit you (guns, a mech's cannon), from any side, glance
 off it in a burst of sparks and a ring of steel; a cut drops the guard until it ends, and with the katana out right
 click fires no rocket. Hooked onto a mech's hull, you have your footing: the ground's combo, cut after cut, and each
 cut keeps you up there a while longer, for as long as you keep cutting. The suit now
@@ -359,12 +365,12 @@ unhurt it comes back by itself, a bar a second, on the battery (four bars from e
 come back. Health still takes health packs. `--katana-shots <dir>` renders someone in the suit
 through each cut, from the side and in front.
 
-**The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and both guns run it down; the
-katana doesn't, though a jump with it out still does. A full one sprints for a minute and a half, or makes forty jumps,
-or fires about 660 rounds or 50 rockets. Flat, the suit is dead weight: half anyone's speed, no sprint, no jump, no
-guns, no grapple, until a station charges it full again (the SUIT BATTERY row while you wear one, $10,000 from flat,
+**The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and the rocket pistol run it down;
+your own guns and the katana don't, though a jump with it out still does. A full one sprints for fifteen minutes, or
+makes four hundred jumps, or fires five hundred rockets. Flat, the suit is dead weight: half anyone's speed, no sprint,
+no jump, no rocket pistol, no grapple, until a station charges it full again (the SUIT BATTERY row while you wear one, $10,000 from flat,
 less as less is used; bots in one go and charge it when it's low). G (D-pad down) steps out of it, and it stays standing where you were, down on
-one knee, with whatever battery, shield and rounds it had; Use beside a suit standing empty climbs in, yours or anyone's.
+one knee, with whatever battery, shield and rockets it had (your own guns go with you); Use beside a suit standing empty climbs in, yours or anyone's.
 One whose wearer falls stays standing where they fell. The suit's panel shows the battery, red when low.
 
 **Every gun's magazine is changed by hand** in first person, as the FAL's was first: the gun turned to show its well,
@@ -559,7 +565,7 @@ the AK's 650, the M4's 700, the FAL's 760, the marksman rifle's 820), loses a li
 once it has gone 25 m: nothing across a room or a street, about a metre at 300 m, which it takes most of half a second
 to cross, so a far target is led and held over. Against people a bullet is up to 6 cm wider by 100 m, so a long shot
 isn't a pixel hunt. The host decides what each one hits; your own are drawn the moment you fire, everyone else's on
-their way. Bots lead a moving target and hold over a far one. Launchers, the anti-mech suit's guns and the mechs'
+their way. Bots lead a moving target and hold over a far one. Launchers, the anti-mech suit's rocket pistol and the mechs'
 cannons are their own. `--feature-test` checks it: a shot at 8 m lands as it is fired, one at 200 m as long after as
 its speed says, the drop at 25 m and 300 m, a head 300 m off hit only when held over, and a client's drawn bullet
 hurting nobody.

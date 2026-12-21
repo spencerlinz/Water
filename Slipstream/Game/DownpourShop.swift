@@ -212,11 +212,6 @@ extension Game {
         s.equip(k.sidearm, mag: WeaponDef.def(k.sidearm).magazine, reserve: 0, mods: k.sidearmMods)
         let side = AmmoType.of(k.sidearm)
         s.kit.bag.add(side.item, side.perBox * 2)
-        // In the suit, its own guns are all there is.
-        if k.suit {
-            k.primary = nil
-            k.launcher = false
-        }
         if k.launcher {
             s.equip(.rocketLauncher, mag: 1, reserve: 0)
             s.kit.bag.add(.rockets, 2)
@@ -240,7 +235,10 @@ extension Game {
             s.kit.plate = k.plate
             s.kit.shield = s.kit.maxShield
         }
-        if k.suit { wearSuit(s) }
+        if k.suit {
+            wearSuit(s)
+            s.slot = s.primary != nil ? 0 : 1
+        }
     }
 
     /// A grenade bought: one more to come back with each time, up to `keptGrenades` of a kind. On the host.
@@ -276,20 +274,19 @@ extension Game {
         let bag = s.kit.bag
         func fits(_ i: BagItem, _ n: Int = 1) -> Bool { bag.room(for: i) >= n }
         let full = "No room in your inventory: drop something first."
-        let suited = s.kit.suit
         // Weapons.
         for g in Downpour.guns {
             let d = WeaponDef.def(g)
             let owned = d.isHandgun ? s.hasSidearm && s.sidearm == g : s.primary == g
             let swap = d.isHandgun ? (s.hasSidearm ? "In place of your \(WeaponDef.def(s.sidearm).name). " : "")
                 : (s.primary.map { "In place of your \(WeaponDef.def($0).name). " } ?? "")
-            add(.gun, d.name, d.price, suited ? "The suit's guns are all it carries." : owned ? "You have it." : swap + Downpour.gunNote(g),
-                !owned && !suited, code: Downpour.gunCode + g.rawValue)
+            add(.gun, d.name, d.price, owned ? "You have it." : swap + Downpour.gunNote(g),
+                !owned, code: Downpour.gunCode + g.rawValue)
         }
         let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
         add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
             s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets each life.",
-            s.launcher != .rocketLauncher && !suited)
+            s.launcher != .rocketLauncher)
         add(.rockets, "ROCKETS x2", 500, fits(.rockets, 2) ? "Four to a space. \(rockets) carried." : full, fits(.rockets, 2))
         if let g = s.ammoGun, !g.ownRounds {
             let a = AmmoType.of(g)
@@ -309,9 +306,9 @@ extension Game {
         add(.flash, "FLASHBANG", 250, fits(.flash) ? "Blinds all who see it. Yours each life, up to \(Downpour.keptGrenades)." : full, fits(.flash))
         add(.smoke, "SMOKE GRENADE", 250, fits(.smoke) ? "A cloud nobody sees through. Yours each life, up to \(Downpour.keptGrenades)." : full, fits(.smoke))
         add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
-            suited ? "You're wearing it, and come back in it." : "1.5x speed, 3x jump. Grapple onto a mech to take it. Yours each life, its battery full.",
+            s.kit.suit ? "You're wearing it, and come back in it." : "1.5x speed, 3x jump. Grapple onto a mech to take it. Yours each life, its battery full.",
             canBuySuit(s))
-        if suited {
+        if s.kit.suit {
             add(.suitCharge, "SUIT BATTERY", suitChargePrice(s), canChargeSuit(s) ? "Its battery full again." : "Its battery is full.", canChargeSuit(s))
         }
         add(.mobileStation, "BUY STATION", downpourStationPrice(s),
@@ -355,7 +352,7 @@ extension Game {
     func downpourBuy(_ code: Int, _ s: Soldier, _ row: RoyaleShopRow) -> Bool? {
         switch row.item {
         case .gun:
-            guard let k = WeaponKind(rawValue: code - Downpour.gunCode), !s.kit.suit else { return false }
+            guard let k = WeaponKind(rawValue: code - Downpour.gunCode) else { return false }
             let d = WeaponDef.def(k)
             s.equip(k, mag: d.magazine, reserve: k.ownRounds ? d.reserve : 0)
             s.drawT = d.drawTime

@@ -1,20 +1,22 @@
 import Foundation
 import simd
 
-// The anti-mech suit: bought at a buy station for $15,000 on a battle royale map that has mechs. Putting it on, the
-// main gun goes down at the wearer's feet.
+// The anti-mech suit: bought at a buy station for $15,000 on a battle royale map that has mechs. Everything they carried
+// stays theirs: the main gun and the rocket launcher work in it as they do out of it, sights and all.
 //
-// It runs on a battery. Sprinting, jumping (the thrusters' second jump the most) and both guns use it; the katana
-// doesn't, though a jump with it out still does. Flat, the suit is dead weight: half the speed anyone has, no sprint, no
-// jump, no guns, no grapple, until a station charges it full again for $10,000. The drop key steps out of it, and it
-// stays standing there with whatever it had; anyone not in one may climb into a suit left standing (Use), theirs or
-// anyone's, and has what it had. One whose wearer falls stays standing where they fell.
+// What it changes is the sidearm's place and the knife's. With the sidearm in hand they have the pair
+// (`Soldier.suitPair`): their own sidearm in the left hand on the trigger, and in the right the suit's pistol-shaped
+// rocket launcher on the sights key, four small rockets and a quick reload, that drift onto a mech near the crosshair.
+// Nobody aims down sights with the pair. The knife's key draws the katana (`Katana.swift`) instead.
+//
+// It runs on a battery. Sprinting, jumping (the thrusters' second jump the most) and the rocket pistol use it; their own
+// guns and the katana don't. Flat, the suit is dead weight: half the speed anyone has, no sprint, no jump, no rocket
+// pistol, no grapple, until a station charges it full again for $10,000. The drop key steps out of it, and it stays
+// standing there with whatever it had; anyone not in one may climb into a suit left standing (Use), theirs or anyone's,
+// and has what it had. One whose wearer falls stays standing where they fell.
 //
 // In it they move at half as fast again on their feet, jump three times as high, have a second jump in the air from the
-// thrusters on their back, and a grapple on the swap key (`SuitMovement.swift`). Nobody aims down sights in it: the
-// view is over the right shoulder, and both guns are always out, converging on what the middle of the view meets. The
-// left hand has an uzi on the trigger, for people; the right a pistol-shaped rocket launcher on the sights key, four
-// small rockets and a quick reload, that drift onto a mech near the crosshair.
+// thrusters on their back, and a grapple on the melee key (`SuitMovement.swift`).
 
 enum Suit {
     static let price = 15000
@@ -85,23 +87,15 @@ enum Suit {
     static let watchLift: Float = 0.25
     static let watchSide: Float = 0.8
 
-    // The uzi, in the left hand: the SMG's royale damage at a faster rate, its own 32 rounds.
-    static let uzi = WeaponDef(
-        kind: .smg, name: "UZI", model: "uzi",
-        damage: 22, headMultiplier: 3, rangeFalloff: 0.1,
-        interval: 0.055, automatic: true, magazine: 32, reserve: 0,
-        reloadTime: 1.6, drawTime: 0, price: 0,
-        spreadBase: 0.0085, spreadMove: 0.008, heatPerShot: 0.0009, heatMax: 0.009, kick: 0,
-        moveScale: 1, killReward: 600, armorPen: 0.45,
-        modelScale: 1, modelRotation: .identity, gripOffset: .zero,
-        muzzle: float3(0.2, 0.05, 0), support: .zero, viewOffset: .zero, viewYaw: 0)
-    /// Added to the uzi's scatter in the air.
-    static let uziAirSpread: Float = 0.004
+    // The pair: their own sidearm in the left hand, the rocket pistol in the right.
+    /// The suit steadies the sidearm: its scatter from the hip, of what it is out of the suit.
+    static let pairSpread: Float = 0.5
 
     // The rocket pistol, in the right hand.
     static let rocketShots = 4
     static let rocketInterval: Float = 0.4
     static let rocketReload: Float = 2.2
+
     /// Its own armour, four bars of 25: it takes a blow before their health does (`suitAbsorb`), in place of the
     /// shield plate (set aside while the suit is on), and comes back by itself once they have gone `shieldDelay`
     /// without being hurt, a bar a second, on the battery: four bars from empty take `shieldBatteryCost` of it. Flat,
@@ -125,11 +119,10 @@ enum Suit {
     static let rocketName = "ROCKET PISTOL"
 
     // The battery, 1 full: what each thing takes of it. A full one sprints for fifteen minutes, or makes four
-    // hundred jumps, or fires about sixty-six hundred rounds, or five hundred rockets.
+    // hundred jumps, or fires five hundred rockets.
     static let sprintDrain: Float = 1 / 900
     static let jumpDrain: Float = 0.0025
     static let airJumpDrain: Float = 0.004
-    static let uziDrain: Float = 0.00015
     static let rocketDrain: Float = 0.002
     /// Flat: their speed on their feet, of anyone's.
     static let flatSpeed: Float = 0.5
@@ -140,7 +133,7 @@ enum Suit {
 }
 
 /// A suit standing empty: stepped out of, or left where its wearer fell. Whoever climbs in has what it had: its battery,
-/// its shield and its guns as they were.
+/// its shield and its rocket pistol as they were.
 struct EmptySuit: Equatable {
     var id: Int
     var pos: float3
@@ -148,11 +141,8 @@ struct EmptySuit: Equatable {
     var guns: SuitGuns
 }
 
-/// The suit's two guns, as they are now. Counted by the host; a client is told.
+/// The suit's rocket pistol, shield and battery, as they are now. Counted by the host; a client is told.
 struct SuitGuns: Equatable {
-    var uziMag = Suit.uzi.magazine
-    var uziReload: Float = 0
-    var uziCool: Float = 0
     var rockets = Suit.rocketShots
     var rocketReload: Float = 0
     var rocketCool: Float = 0
@@ -161,6 +151,16 @@ struct SuitGuns: Equatable {
     var shieldWait: Float = 0
     /// Its battery, 1 full.
     var battery: Float = 1
+}
+
+extension Soldier {
+    /// The katana out, or coming or going: nothing else is in hand.
+    var katanaOut: Bool { kit.suit && (katana.drawn || katana.drawT > 0) }
+    /// In the suit with the sidearm in hand: the pair, the rocket pistol out beside it.
+    var suitPair: Bool { kit.suit && slot == 1 && !katanaOut && grenadeInHand == 0 && throwT <= 0 }
+    /// What the suit holds its own way, both arms of the drawn body out in front of its own eyes: the pair or the
+    /// katana. Any other gun is held, and seen in first person, as it is out of the suit.
+    var suitHeld: Bool { suitPair || katanaOut }
 }
 
 extension Game {
@@ -231,11 +231,10 @@ extension Game {
     // MARK: stepping out, and climbing in
 
     /// The drop key in the suit: out they step, on their feet, and it stays standing where they were, with what it had.
-    /// They have their sidearm and knife, as before they put it on. On the host.
+    /// They have their guns and knife, as before they put it on. On the host.
     func leaveSuit(_ s: Soldier) {
         guard role != .client, s.kit.suit, s.alive, !s.kit.downed, s.onGround, s.motion.hook == .none, s.mechID == nil else { return }
         standSuitEmpty(s)
-        s.slot = 1
         s.drawT = 0
         if s === player { onSound?(.pickup) }
     }
@@ -260,7 +259,7 @@ extension Game {
         return emptySuits.filter { length($0.pos - s.pos) < Suit.enterReach }.min { length($0.pos - s.pos) < length($1.pos - s.pos) }
     }
 
-    /// In they climb: as putting one on (the main gun down at their feet), with what that suit had. On the host.
+    /// In they climb: as putting one on, with what that suit had. On the host.
     func enterSuit(_ s: Soldier, _ suit: EmptySuit) {
         guard role != .client, emptySuits.contains(where: { $0.id == suit.id }) else { return }
         emptySuits.removeAll { $0.id == suit.id }
@@ -269,17 +268,14 @@ extension Game {
         if s === player { onSound?(.pickup) }
     }
 
-    /// Puts it on: the main gun and any launcher go down at their feet, and the suit's guns are as given (a new one's,
-    /// full). On the host.
+    /// Puts it on: every gun of theirs stays theirs, and the pair comes to hand. `guns` is what the suit has (a new one,
+    /// full). Someone with no sidearm gets the P9 that goes with it. On the host.
     func wearSuit(_ s: Soldier, guns: SuitGuns = SuitGuns()) {
-        if let old = s.primary {
-            if let r = royale { r.addLoot(LootItem(type: .gun, gun: old, count: s.gunLootCount(slot: 0), pos: s.pos + float3(0.4, 0.05, 0))) }
-            s.remove(slot: 0)
-        }
-        if let old = s.launcher {
-            if let r = royale { r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(-0.4, 0.05, 0))) }
-            s.remove(slot: 2)
-        }
+        if !s.hasSidearm { s.give(.pistol, draw: false) }
+        s.slot = 1
+        s.holdingKnife = false
+        s.holdingCharge = false
+        s.throwAim = false
         s.kit.suit = true
         s.suitGuns = guns
         s.katana = KatanaState()
@@ -332,20 +328,12 @@ extension Game {
         return o + fwd * best
     }
 
-    /// Where a suit gun's muzzle is, about, for what it fires: the uzi out in the left hand, the rocket pistol in the
+    /// Where a muzzle of the pair is, about, for what it fires: the sidearm out in the left hand, the rocket pistol in the
     /// right. (Drawn, the hands go where the pose puts them; this is the same everywhere.)
     func suitMuzzle(_ s: Soldier, right: Bool) -> float3 {
         let fwd = viewForward(yaw: s.yaw, pitch: s.pitch)
         let side = float3(cos(s.yaw), 0, -sin(s.yaw)) * (right ? 1 : -1)
         return s.pos + float3(0, lerp(1.4, 0.98, s.crouch), 0) + fwd * 0.72 + side * 0.22
-    }
-
-    /// The uzi's scatter: tight standing, wider on the move and in the air, and opening up through a long burst.
-    func suitSpread(_ s: Soldier) -> Float {
-        let speed = length(float2(s.vel.x, s.vel.z))
-        var spread = Suit.uzi.spreadBase + Suit.uzi.spreadMove * saturate((speed - 1.5) / 10)
-        if !s.onGround { spread += Suit.uziAirSpread }
-        return spread + s.heat
     }
 
     /// The enemy mech a rocket pistol's rocket would drift onto: the one nearest the middle of the view, within a
@@ -367,147 +355,67 @@ extension Game {
         return best?.id
     }
 
-    // MARK: the guns
+    // MARK: what is in hand
 
-    /// Both guns, every command, in place of the gun in hand: the uzi on the trigger, the rocket pistol on the sights
-    /// key, Reload topping both up. No sights come up, nothing else is taken in hand.
-    func suitWeapons(_ s: Soldier, cmd: UserCmd, dt: Float) {
-        var g = s.suitGuns
+    /// In the suit, every command, before what is in hand: the rocket pistol's reload runs whatever is in hand, the knife's
+    /// key draws or puts away the katana, and so does picking a gun with it out. Gives back whether the katana has their
+    /// hands: then no gun does anything.
+    func suitHands(_ s: Soldier, cmd: inout UserCmd, dt: Float) -> Bool {
+        s.holdingKnife = false
+        s.suitGuns.rocketCool = Swift.max(0, s.suitGuns.rocketCool - dt)
+        if s.suitGuns.rocketReload > 0 {
+            s.suitGuns.rocketReload -= dt
+            if s.suitGuns.rocketReload <= 0 {
+                s.suitGuns.rocketReload = 0
+                s.suitGuns.rockets = Suit.rocketShots
+            }
+        }
+        // Reload tops up the pair together.
+        if cmd.reload && s.suitPair && s.suitGuns.rockets < Suit.rocketShots && s.suitGuns.rocketReload <= 0 {
+            s.suitGuns.rocketReload = Suit.rocketReload * (s.veteran ? Career.veteranReload : 1)
+        }
+
+        if cmd.selectSlot == 4 {
+            cmd.katana = true
+            cmd.selectSlot = nil
+        } else if s.katana.drawn, s.katana.strike == nil, let pick = cmd.selectSlot {
+            // Another weapon picked with the katana out: it goes away, and that comes up after it.
+            cmd.katana = true
+            cmd.selectSlot = nil
+            let slot = pick == 5 ? 2 : pick
+            if pick < 2 || pick == 5, s.has(slot: slot) { s.slot = slot }
+        }
+        // Not out of a throw under way.
+        if s.throwT > 0 { cmd.katana = false }
+        let wasOut = s.katana.drawn
+        guard katanaLogic(s, cmd: cmd, dt: dt) else { return false }
+        if !wasOut && s.katana.drawn {
+            s.reloadT = 0
+            s.grenadeInHand = 0
+            s.throwAim = false
+        } else if wasOut && !s.katana.drawn {
+            s.drawT = s.weapon.drawTime
+        }
         s.scoped = false
         s.adsT = 0
-        s.drawT = 0
-        s.reloadT = 0
-        s.grenadeInHand = 0
         s.recoil = .zero
-        if !cmd.fire { s.heat = Swift.max(0, s.heat - dt * 0.09) }
-
-        // Reloading: each empties into one by itself; Reload tops up whichever isn't full.
-        if g.uziReload > 0 {
-            g.uziReload -= dt
-            if g.uziReload <= 0 {
-                g.uziReload = 0
-                g.uziMag = Suit.uzi.magazine
-            }
-        }
-        if g.rocketReload > 0 {
-            g.rocketReload -= dt
-            if g.rocketReload <= 0 {
-                g.rocketReload = 0
-                g.rockets = Suit.rocketShots
-            }
-        }
-        if cmd.reload {
-            if g.uziMag < Suit.uzi.magazine && g.uziReload <= 0 { startSuitReload(s, &g) }
-            if g.rockets < Suit.rocketShots && g.rocketReload <= 0 { g.rocketReload = Suit.rocketReload }
-        }
-
-        // Flat, neither gun fires.
-        let powered = g.battery > 0
-        // The uzi: as fast as its rate allows at any frame rate, the time between shots carried over.
-        g.uziCool -= dt
-        if cmd.fire && g.uziReload <= 0 && powered {
-            var shots = 0
-            while g.uziCool <= 0 && shots < 3 {
-                if g.uziMag <= 0 {
-                    if role != .client { startSuitReload(s, &g) }
-                    break
-                }
-                fireUzi(s, &g)
-                g.uziCool += Suit.uzi.interval
-                shots += 1
-            }
-        }
-        if !cmd.fire || g.uziReload > 0 { g.uziCool = Swift.max(g.uziCool, 0) }
-
-        // The rocket pistol: a rocket a press.
-        g.rocketCool = Swift.max(0, g.rocketCool - dt)
-        if cmd.scopeToggle && g.rocketReload <= 0 && g.rocketCool <= 0 && powered {
-            if g.rockets > 0 {
-                fireSuitRocket(s, &g)
-            } else if role != .client {
-                g.rocketReload = Suit.rocketReload
-            }
-        }
-        s.triggerHeld = cmd.fire
-        s.suitGuns = g
+        s.heat = Swift.max(0, s.heat - dt * 0.09)
+        s.cooldown = Swift.max(0, s.cooldown - dt)
+        return true
     }
 
-    private func startSuitReload(_ s: Soldier, _ g: inout SuitGuns) {
-        g.uziReload = Suit.uzi.reloadTime * (s.veteran ? Career.veteranReload : 1)
-        onSound?(.reload(own: s === player))
-        onNetEvent?(.reload(soldier: UInt8(clamping: s.id)))
-    }
-
-    private func fireUzi(_ s: Soldier, _ g: inout SuitGuns) {
-        let w = Suit.uzi
-        statsShots += 1
-        // A client only feels it: the host counts the rounds (and the battery) and decides what it hit.
-        if role != .client {
-            g.uziMag -= 1
-            g.battery = Swift.max(0, g.battery - Suit.uziDrain)
-        }
-        s.heat = Swift.min(s.heat + w.heatPerShot, w.heatMax)
-        s.anim.fireKick = 1
-        s.anim.muzzleFlash = 0.05
-        onSound?(.shot(.smg, s.pos, own: s === player))
-        noiseEvents.append((s.pos, s.team, 0))
-        if role == .client { return }
-        let muzzle = suitMuzzle(s, right: false)
-        let aim = suitAim(s)
-        var dir = length(aim - muzzle) > 1.5 ? normalize(aim - muzzle) : viewForward(yaw: s.yaw, pitch: s.pitch)
-        let spread = suitSpread(s)
-        let ang = randf(0, 2 * .pi), rad = spread * randf(0, 1).squareRoot()
-        let side = normalize(cross(dir, abs(dir.y) > 0.98 ? float3(1, 0, 0) : float3(0, 1, 0)))
-        let up = cross(side, dir)
-        dir = normalize(dir + side * (cos(ang) * rad) + up * (sin(ang) * rad))
-        traceSuitShot(s, w, from: muzzle, dir: dir)
-    }
-
-    /// A round from the uzi: the first thing in its way takes it, as any bullet.
-    private func traceSuitShot(_ s: Soldier, _ w: WeaponDef, from o: float3, dir: float3) {
-        let maxRange: Float = 300
-        let wall = world.shotCast(origin: o, dir: dir, maxT: maxRange)
-        var best = wall?.t ?? maxRange
-        var victim: Soldier?
-        var zone = 0
-        for t in soldiers where t !== s && t.alive && isEnemy(t, s) && !t.kit.aboard && t.mechID == nil {
-            if let (d, z) = hitTest(t, origin: o, dir: dir, maxT: best) {
-                best = d
-                victim = t
-                zone = z
-            }
-        }
-        var struck: Mech?
-        for m in mechs where m.landed && m.squad != s.squad {
-            if let d = mechHit(m, origin: o, dir: dir, maxT: best) {
-                best = d
-                struck = m
-                victim = nil
-            }
-        }
-        // Another suit's katana on guard may turn it aside (`katanaGlance`).
-        if let v = victim, let glance = katanaGlance(v, hit: o + dir * best, dir: dir) {
-            effects.addTracer(from: o, to: glance)
-            onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.smg.rawValue), muzzle: o, end: glance))
-            return
-        }
-        let end = o + dir * best
-        statsShotDist += best
-        if victim != nil { statsHits += 1 }
-        effects.addTracer(from: o, to: end)
-        onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.smg.rawValue), muzzle: o, end: end))
-        if let m = struck {
-            damageMech(m, w.royale.damage * Mech.smallArms, by: s, at: end, from: end - dir * 2, zoned: true, parry: true)
-            onSound?(.impact(end, metal: true))
-        } else if let v = victim {
-            applyDamage(v, from: s, weapon: w, zone: zone, distance: best, dir: dir)
-            effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
-            onSound?(.hit(end))
-            onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
-        } else if let h = wall {
-            effects.addImpact(at: h.position, normal: h.normal, metal: h.isMetal)
-            onSound?(.impact(h.position, metal: h.isMetal))
-            onNetEvent?(.impact(pos: h.position, normal: h.normal, metal: h.isMetal))
+    /// The pair's sights key: a rocket a press. There are no sights to bring up.
+    func suitPairAim(_ s: Soldier, cmd: inout UserCmd) {
+        guard s.suitPair else { return }
+        s.scoped = false
+        guard cmd.scopeToggle else { return }
+        cmd.scopeToggle = false
+        // Flat, it doesn't fire.
+        guard s.suitGuns.rocketReload <= 0, s.suitGuns.rocketCool <= 0, s.suitGuns.battery > 0, s.drawT <= 0 else { return }
+        if s.suitGuns.rockets > 0 {
+            fireSuitRocket(s, &s.suitGuns)
+        } else if role != .client {
+            s.suitGuns.rocketReload = Suit.rocketReload
         }
     }
 

@@ -1100,7 +1100,7 @@ final class HUD {
     /// The gun in hand's attachments, in a line: the underbarrel launcher and what it has to fire, the light on or off,
     /// with the input that works them. Nil with none, or nothing gun-like in hand.
     func attachmentLine(_ p: Soldier) -> String? {
-        guard p.slot < 2, !p.knifeInHand, p.grenadeInHand == 0, !p.chargeInHand, !p.kit.suit else { return nil }
+        guard p.slot < 2, !p.knifeInHand, p.grenadeInHand == 0, !p.chargeInHand, !p.katanaOut else { return nil }
         let w = p.weapon, m = p.mods[p.slot]
         var parts: [String] = []
         if m.hasLauncher(on: w) { parts.append("40MM  x\(p.grenades)" + (p.underbarrelCool > 0 ? "  ..." : "")) }

@@ -3,7 +3,8 @@ import simd
 
 /// `--suit-test`: the anti-mech suit, headless. Sold for $15,000, and only on a map with mechs; half as fast again on the
 /// ground, three times the jump, a double jump; the grapple bites, hauls, keeps their speed when let go, reaches only
-/// so far and waits out its cooldown, and bites a mech; no sights; the uzi hurts people and the rocket pistol drifts onto
+/// so far and waits out its cooldown, and bites a mech; their own guns stay theirs, sights and all, with the rocket pistol
+/// beside the sidearm and the katana for the knife; the sidearm hurts people and the rocket pistol drifts onto
 /// a dashing mech and hurts it badly. Its state crosses the network, and a client predicting a grapple ends up where
 /// the host has them.
 enum SuitTest {
@@ -22,8 +23,8 @@ enum SuitTest {
             var st = SoldierState()
             st.name = "Suit"; st.outfit = "rook"; st.pos = float3(1, 2, 3); st.reviver = 7
             st.suit = SoldierState.suitWorn | SoldierState.suitHookHolding | SoldierState.suitAirJumped | SoldierState.suitBoosting
-            st.hook = float3(10, 20, -30); st.hookMech = 9; st.grappleCool = 37; st.uziMag = 17; st.suitRockets = 2
-            st.uziReload = 44; st.rocketReload = 90; st.suitShield = 63; st.suitBattery = 201
+            st.hook = float3(10, 20, -30); st.hookMech = 9; st.grappleCool = 37; st.suitRockets = 2
+            st.rocketReload = 90; st.suitShield = 63; st.suitBattery = 201
             st.tags = [3, 117]
             var plain = SoldierState()
             plain.name = "Plain"; plain.outfit = "kade"; plain.pos = float3(-4, 0, 9)
@@ -62,7 +63,7 @@ enum SuitTest {
             var rn = RoyaleNet()
             var standing = SuitNet()
             standing.id = 513; standing.pos = float3(12, 3, -40); standing.yaw = 1.25; standing.battery = 77; standing.shield = 40
-            standing.uziMag = 9; standing.rockets = 1
+            standing.rockets = 1
             rn.suits = [standing, SuitNet()]
             var rw = ByteWriter(kind: .snapshot)
             rn.encode(&rw)
@@ -368,7 +369,10 @@ enum SuitTest {
         let face = float3(sin(station.yaw), 0, cos(station.yaw))
         put(p, station.pos + face * 1.5)
         p.health = 100
+        p.equip(.pistol, mag: 12, reserve: 0)
+        p.equip(.rocketLauncher, mag: 1, reserve: 0)
         p.equip(.rifle, mag: 30, reserve: 0)
+        p.kit.bag.add(.lightAmmo, 80)
         p.money = Suit.price - 1
         let code = RoyaleShopItem.antiMechSuit.rawValue
         check("the station sells the anti-mech suit for $15,000", royale.royaleShop(for: p).contains { $0.item == .antiMechSuit && $0.price == 15000 })
@@ -376,10 +380,10 @@ enum SuitTest {
         p.money = Suit.price + 250
         let lootBefore = r.loot.count
         check("with it, it is put on", royale.royaleBuy(code, p) && p.kit.suit && p.money == 250)
-        check("the main gun goes down at their feet", p.primary == nil && r.loot[lootBefore...].contains { $0.type == .gun && $0.gun == .rifle && length($0.pos - p.pos) < 1.5 })
+        check("their guns stay theirs, the pair in hand", p.primary == .rifle && p.launcher == .rocketLauncher && p.sidearm == .pistol && p.mag == [30, 12, 1]
+              && p.suitPair && !r.loot[lootBefore...].contains { $0.type == .gun })
         check("one suit at a time", !royale.royaleShop(for: p).first { $0.item == .antiMechSuit }!.available && !royale.royaleBuy(code, p))
-        check("in it, no launcher or rounds to buy, and no gun picked up",
-              royale.royaleShop(for: p).filter { [.rocketLauncher, .ammo].contains($0.item) }.allSatisfy { !$0.available })
+        check("in it, rounds for the gun in hand are sold", royale.royaleShop(for: p).first { $0.item == .ammo }?.available == true)
         do {
             let compact = Game(map: GameMap(id: .austinCompact))
             compact.setupRoyale(player: CharacterRoster.fallback, players: 12, seed: 3)
@@ -390,16 +394,51 @@ enum SuitTest {
             check("a map without mechs doesn't sell it", !compact.royaleShop(for: q).contains { $0.item == .antiMechSuit } && !compact.royaleBuy(code, q) && !q.kit.suit)
         }
 
-        // No sights: the sights key fires the rocket pistol instead.
+        // The pair has no sights: the sights key fires the rocket pistol instead.
         var sights = UserCmd(yaw: p.yaw, pitch: 0)
         sights.scopeToggle = true
         royale.update(dt: dt, playerCmd: sights)
-        check("no aiming down the sights: that key fires a rocket", !p.scoped && p.adsT == 0 && p.suitGuns.rockets == Suit.rocketShots - 1,
+        check("no aiming down the sidearm's sights: that key fires a rocket", !p.scoped && p.adsT == 0 && p.suitGuns.rockets == Suit.rocketShots - 1,
               "\(p.suitGuns.rockets) rockets left")
         step(0.5, UserCmd(yaw: p.yaw, pitch: 0))
         royale.projectiles.removeAll()
 
-        // The uzi at someone in front.
+        // The main gun and the launcher, as they are out of the suit: swapped to, aimed, fired.
+        func press(_ set: (inout UserCmd) -> Void) {
+            var c = UserCmd(yaw: p.yaw, pitch: 0.3)
+            set(&c)
+            royale.update(dt: dt, playerCmd: c)
+        }
+        func wait(_ t: Float) { step(t, UserCmd(yaw: p.yaw, pitch: 0.3)) }
+        do {
+            let rockets = p.suitGuns.rockets
+            press { $0.selectSlot = p.switchTarget }
+            wait(1.5)
+            let swapped = p.slot == 0 && !p.suitPair && p.weapon.kind == .rifle
+            press { $0.scopeToggle = true }
+            wait(0.6)
+            let aimed = p.scoped && p.adsT >= 1
+            press { $0.fire = true }
+            check("the main gun comes to hand and aims down its sights, no rocket with it", swapped && aimed && p.mag[0] == 29 && p.suitGuns.rockets == rockets,
+                  "slot \(p.slot), aimed \(aimed), \(p.mag[0]) rounds, \(p.suitGuns.rockets) rockets")
+            wait(0.5)
+            press { $0.selectSlot = 5 }
+            wait(1.5)
+            let launcher = p.slot == 2 && p.weapon.kind == .rocketLauncher
+            press { $0.fire = true }
+            check("and the rocket launcher from its own slot", launcher && p.mag[2] == 0 && royale.projectiles.contains { $0.kind == .rocket && $0.shooter == p.id },
+                  "slot \(p.slot), \(p.mag[2]) loaded")
+            royale.projectiles.removeAll()
+            press { $0.selectSlot = 4 }
+            wait(Katana.drawTime + 0.05)
+            let blade = p.katana.drawn && p.katanaOut && !p.knifeInHand
+            press { $0.selectSlot = 1 }
+            wait(1.5)
+            check("the knife's key draws the katana, and the sidearm's puts it away for the pair", blade && !p.katanaOut && p.suitPair, "slot \(p.slot)")
+        }
+
+        // The sidearm at someone in front, once the launcher fired above lets go of the trigger (any gun waits it out).
+        wait(WeaponDef.rocketLauncher.interval)
         let open = (0..<16).map { Float($0) * .pi / 8 }.max { a, b in
             func room(_ yaw: Float) -> Float { austin.world.raycast(origin: p.pos + float3(0, 1.5, 0), dir: viewForward(yaw: yaw, pitch: 0), maxT: 80)?.t ?? 80 }
             return room(a) < room(b)
@@ -419,21 +458,28 @@ enum SuitTest {
             }
             return UserCmd(yaw: yaw, pitch: pitch)
         }
-        var spray = aim(at: enemy.chest)
-        spray.fire = true
-        let magBefore = p.suitGuns.uziMag
-        step(0.45, spray)
-        let hurt = 100 - enemy.health
-        check("the uzi cuts down someone in front", hurt > 30 || !enemy.alive || enemy.kit.downed, "\(f(hurt, 0)) health off, \(magBefore - p.suitGuns.uziMag) rounds")
-        var emptied: Float = 0
-        while p.suitGuns.uziReload <= 0 && emptied < 3 {
-            royale.update(dt: dt, playerCmd: spray)
-            emptied += dt
+        let magBefore = p.mag[1]
+        var clicks = 0
+        func shoot(_ seconds: Float) {
+            for _ in 0..<Int(seconds / dt) {
+                var c = aim(at: enemy.chest)
+                clicks += 1
+                c.fire = clicks % 2 == 0
+                royale.update(dt: dt, playerCmd: c)
+            }
         }
-        let reloading = p.suitGuns.uziReload > 0 && p.suitGuns.uziMag == 0
-        step(Suit.uzi.reloadTime + 0.05, UserCmd(yaw: p.yaw, pitch: p.pitch))
-        check("its 32 rounds run out into a reload, then it's full again", reloading && p.suitGuns.uziMag == Suit.uzi.magazine,
-              "emptied after \(f(emptied + 0.45)) s of fire")
+        shoot(0.8)
+        let hurt = 100 - enemy.health
+        check("the sidearm hurts someone in front", hurt > 20 || !enemy.alive || enemy.kit.downed, "\(f(hurt, 0)) health off, \(magBefore - p.mag[1]) rounds")
+        var emptied: Float = 0
+        while p.reloadT <= 0 && emptied < 6 {
+            shoot(dt * 2)
+            emptied += dt * 2
+        }
+        let reloading = p.reloadT > 0 && p.mag[1] == 0
+        step(p.reloadTime + 0.1, UserCmd(yaw: p.yaw, pitch: p.pitch))
+        check("its rounds run out into a reload out of the bag, then it's full again", reloading && p.mag[1] == p.magazineSize(of: 1),
+              "\(p.mag[1]) in it, \(p.kit.bag.count(.lightAmmo)) carried")
 
         // A mech of another squad down the street, its pilot ready to dash.
         enemy.alive = true
@@ -542,14 +588,14 @@ enum SuitTest {
         p.motion = Motion()
         p.suitGuns = SuitGuns()
         p.suitGuns.battery = 0
-        let magFull = p.suitGuns.uziMag, rocketsFull = p.suitGuns.rockets
+        let magFull = p.mag[1], rocketsFull = p.suitGuns.rockets
         var trigger = UserCmd(yaw: p.yaw, pitch: 0)
         trigger.fire = true
         step(0.4, trigger)
         var rocketKey = UserCmd(yaw: p.yaw, pitch: 0)
         rocketKey.scopeToggle = true
         royale.update(dt: dt, playerCmd: rocketKey)
-        check("flat, neither gun fires", p.suitGuns.uziMag == magFull && p.suitGuns.rockets == rocketsFull, "\(p.suitGuns.uziMag) rounds, \(p.suitGuns.rockets) rockets")
+        check("flat, the rocket pistol doesn't fire; their own sidearm does", p.mag[1] < magFull && p.suitGuns.rockets == rocketsFull, "\(p.mag[1]) rounds, \(p.suitGuns.rockets) rockets")
         step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
         p.suitGuns.battery = 0.3
         p.money = 7000 - 1
@@ -581,20 +627,20 @@ enum SuitTest {
         }
         // Off with it: the drop key, and it stands there with what it had; Use beside it, and back in.
         p.suitGuns.battery = 0.6
-        p.suitGuns.uziMag = 11
+        p.suitGuns.rockets = 2
         var stepOut = UserCmd(yaw: p.yaw, pitch: 0)
         stepOut.drop = true
         royale.update(dt: dt, playerCmd: stepOut)
         step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
         let left = royale.emptySuits.first
         check("the drop key steps out of the suit, and it stays standing there with what it had", !p.kit.suit && royale.emptySuits.count == 1
-              && left.map { length($0.pos - p.pos) < 0.5 && $0.guns.battery == 0.6 && $0.guns.uziMag == 11 } == true && p.alive, "")
+              && left.map { length($0.pos - p.pos) < 0.5 && $0.guns.battery == 0.6 && $0.guns.rockets == 2 } == true && p.alive && p.primary == .rifle, "")
         var useKey = UserCmd(yaw: p.yaw, pitch: 0)
         useKey.use = true
         royale.update(dt: dt, playerCmd: useKey)
         step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
         check("Use beside it, and they're back in it, with what it had", p.kit.suit && royale.emptySuits.isEmpty && p.suitGuns.battery == 0.6
-              && p.suitGuns.uziMag == 11, "")
+              && p.suitGuns.rockets == 2 && p.primary == .rifle, "")
         // Anyone's: left standing, someone else climbs into it.
         royale.update(dt: dt, playerCmd: stepOut)
         step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
@@ -613,10 +659,10 @@ enum SuitTest {
         p.motion = Motion()
         royale.wearSuit(p)
 
-        // The player's own suit as they die: left standing too, and no gun of theirs to loot.
+        // The player's own suit as they die: left standing too, and their own guns to loot, as anyone's.
         let lootAtDeath = r.loot.count
         royale.kill(p, by: enemy, weapon: "test", headshot: false)
-        check("it stays standing where its wearer died, with nothing to loot from it", !p.alive && !r.loot[lootAtDeath...].contains { $0.type == .gun }
+        check("it stays standing where its wearer died, their main gun left to loot", !p.alive && r.loot[lootAtDeath...].contains { $0.type == .gun && $0.gun == .rifle }
               && !royale.suitMoving(p) && royale.emptySuits.count == 1)
 
         // The katana (`KatanaTest.swift`).

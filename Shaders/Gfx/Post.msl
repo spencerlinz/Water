@@ -67,7 +67,9 @@ static float3 filmic(float3 x, float4 low, float4 high, float flat) {
     v = max(v, 0.0);
     v *= mix(low.rgb, high.rgb, smoothstep(0.05, 0.75, luma709(v)));
     const float middle = 0.4;
-    v = pow(v, low.w * flat) * pow(middle, 1.0 - flat);
+    // The contrast eases off toward black: what is in the dark stays there to be seen.
+    float3 steep = 1.0 + (low.w * flat - 1.0) * mix(float3(0.35), float3(1.0), smoothstep(0.0, 0.35, v));
+    v = pow(v, steep) * pow(middle, 1.0 - flat);
     v = mix(float3(luma709(v)), v, high.w);
     return saturate(outset * v);
 }

@@ -308,6 +308,19 @@ final class Renderer {
         return device.makeTexture(descriptor: sd)!
     }
 
+    /// The shaders with each line `#include "Gfx/Name.msl"` replaced by that file (the app's Resources/Gfx).
+    static func withIncludes(_ source: String) -> String {
+        source.components(separatedBy: "\n").map { line -> String in
+            guard line.hasPrefix("#include \"Gfx/"), let end = line.lastIndex(of: "\"") else { return line }
+            let name = line[line.index(line.startIndex, offsetBy: 10)..<end]
+            guard let dir = Bundle.main.resourceURL, let text = try? String(contentsOf: dir.appendingPathComponent(String(name)), encoding: .utf8) else {
+                print("shader file missing: \(name)")
+                return ""
+            }
+            return text
+        }.joined(separator: "\n")
+    }
+
     private func buildPipelines() -> Bool {
         // Shaders are compiled from source at launch, so building the app does not require
         // Xcode's optional Metal toolchain component.
@@ -334,6 +347,8 @@ final class Renderer {
             source += "\n" + smoke
         }
         source += PropShaders.source
+        // `#include "Gfx/Name.msl"` anywhere in them: that file from Shaders/Gfx, put in there.
+        source = Renderer.withIncludes(source)
         let lib: MTLLibrary
         do {
             lib = try device.makeLibrary(source: source, options: nil)
@@ -545,6 +560,7 @@ final class Renderer {
             uniforms.sunColor = float3(2.7, 2.55, 2.35) * p.light
             uniforms.ambient = 0.62 * (0.6 + 0.4 * p.light)
             uniforms.fogDensity = 0
+            uniforms.gfx.x = Float(GraphicsQuality.top)
             // Light in the team's colour from behind on one side, white on the other, to lift them off the card.
             var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
             var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
@@ -667,6 +683,7 @@ final class Renderer {
             uniforms.sunColor = float3(2.9, 2.75, 2.5)
             uniforms.ambient = 0.85
             uniforms.fogDensity = 0
+            uniforms.gfx.x = Float(GraphicsQuality.top)
             var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
             var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
             lightPos[0] = float4(-1.2, 0.7, -1.0, 6)
@@ -979,6 +996,7 @@ final class Renderer {
         uniforms.fogDensity = environment.fogDensity
         uniforms.ambient = environment.ambient * (1 + flash * 1.6)
         uniforms.weather = float4(environment.wet, environment.rain, environment.cityLights, flash)
+        uniforms.gfx = float4(Float(quality.step), 0, 0, 0)
         if !f.cityLamps.isEmpty {
             var pos = [float4](repeating: .zero, count: Int(CITY_LAMPS)), col = pos
             for (k, l) in f.cityLamps.prefix(Int(CITY_LAMPS)).enumerated() {

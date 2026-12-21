@@ -86,6 +86,9 @@ typedef struct {
     vector_float4 torchDir[TORCHES];
     vector_float4 torchColor[TORCHES];
     vector_float4 torchInfo;
+    // The graphics slider's step in x, 0 (faster) to 4 (the full picture): shaders skip their costliest work under a step
+    // (`GraphicsQuality.swift`). y, z, w: unused.
+    vector_float4 gfx;
 } FrameUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)

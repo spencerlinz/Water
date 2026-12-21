@@ -641,6 +641,15 @@ if let i = arguments.firstIndex(of: "--austin-shots"), i + 1 < arguments.count {
     FrameBench.shots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--gfx-shots") {
+    // (Without a folder it would go on to open the game.)
+    guard i + 1 < arguments.count else {
+        print("usage: --gfx-shots <dir> --spec Tools/gfx/views.txt")
+        exit(1)
+    }
+    GfxShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--hill-shots"), i + 1 < arguments.count {
     FrameBench.hillShots(directory: arguments[i + 1])
     exit(0)

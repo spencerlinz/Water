@@ -33,6 +33,9 @@ targets:
         buildPhase: resources
       - path: Shaders/Smoke.msl
         buildPhase: resources
+      - path: Shaders/Gfx
+        type: folder
+        buildPhase: resources
       - path: Assets
         type: folder
         buildPhase: resources

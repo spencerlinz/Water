@@ -1105,7 +1105,7 @@ fragment float4 composite_fs(SkyOut in [[stage_in]],
     c = occlude(c, occ, post.aoStrength * (1.0 - smoke)) * eye.x;
     // The lens spreads a share of the light past what the film takes well: what the glow has, the bright thing gives.
     constant PictureLook &look = pictureLook(post.lens.x);
-    c = max(c - overBright(min(c, 150.0), look.glow.x) * look.glow.y, 0.0) + bloom.sample(linearClamp, uv).rgb * look.glow.y;
+    c = max(c - overBright(min(c, 60.0), look.glow.x) * look.glow.y, 0.0) + bloom.sample(linearClamp, uv).rgb * look.glow.y;
     float2 q = uv * 2.0 - 1.0;
     float edge = dot(q, q);
     c *= 1.0 - cornerShade * edge * edge * 0.5;

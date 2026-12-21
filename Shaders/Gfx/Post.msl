@@ -57,7 +57,11 @@ static float3 filmic(float3 x, float4 low, float4 high, float flat) {
     const float3x3 outset = float3x3(float3(1.19687900512017, -0.0528968517574562, -0.0529716355144438),
                                      float3(-0.0980208811401368, 1.15190312990417, -0.0980434501171241),
                                      float3(-0.0990297440797205, -0.0989611768448433, 1.15107367264116));
-    float3 v = inset * (min(max(x, 0.0), 1e4) * 1.6);
+    x = min(max(x, 0.0), 1e4) * 1.6;
+    // Shade lit by a blue sky leans violet on a screen, as skies do: leaned back toward blue.
+    float violet = max(x.b - x.g, 0.0);
+    x = max(x + violet * float3(-0.05, 0.13, -0.05), 0.0);
+    float3 v = inset * x;
     v = saturate((log2(max(v, 1e-10)) + 12.47393) / 16.5);
     v = ((((15.5 * v - 40.14) * v + 31.96) * v - 6.868) * v + 0.4298) * v * v + 0.1191 * v - 0.00232;
     v = max(v, 0.0);
@@ -173,7 +177,7 @@ fragment float4 bloom_bright_fs(SkyOut in [[stage_in]],
     float ws = 0.0;
     const float2 at[5] = {float2(0, 0), float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)};
     for (int i = 0; i < 5; ++i) {
-        float3 c = min(max(src.sample(linearClamp, uv + t * at[i]).rgb, 0.0) * eye.x, 150.0);
+        float3 c = min(max(src.sample(linearClamp, uv + t * at[i]).rgb, 0.0) * eye.x, 60.0);
         float w = (i == 0 ? 2.0 : 1.0) / (1.0 + max(c.r, max(c.g, c.b)) * 0.25);
         sum += overBright(c, start) * w;
         ws += w;
@@ -384,6 +388,8 @@ fragment float4 taa_fs(SkyOut in [[stage_in]],
         float slope = clamp(nearest / max(farthest, 1e-6), 1.0, 1e4);
         if (then > (depthThen * 1.12 + 2e-6) * slope) known = false;
     }
+    // A view's first frame stands as it is drawn (`fxaa_fs` smooths it).
+    if (post.jitter.w < 0.5) return float4(clamp(scene.read(uint2(p)).rgb, 0.0, 1e4) * occ, nearest);
     if (!known) return float4(openLight(fromYCoCg(now), e), nearest);
 
     float speed = length((uv - was) * size);

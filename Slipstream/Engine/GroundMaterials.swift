@@ -93,6 +93,17 @@ final class GroundMaterials {
         cb.waitUntilCompleted()
     }
 
+    /// Sets up to draw a small map's hills (`scene_ground_fs`) as `kind`; false when they can't be.
+    func begin(_ enc: MTLRenderCommandEncoder, _ pipeline: MTLRenderPipelineState?, kind: UInt32) -> Bool {
+        guard let pipeline else { return false }
+        enc.setRenderPipelineState(pipeline)
+        bind(enc)
+        // `GroundKind`: the tints of the turf and the dry grass, and the kind.
+        var what: (SIMD4<Float>, SIMD4<Float>, SIMD4<UInt32>) = (SIMD4(0.62, 0.70, 0.46, 1), SIMD4(0.86, 0.80, 0.62, 1), SIMD4(kind, 0, 0, 0))
+        enc.setFragmentBytes(&what, length: MemoryLayout.size(ofValue: what), index: 3)
+        return true
+    }
+
     func bind(_ enc: MTLRenderCommandEncoder) {
         enc.setFragmentTexture(colour, index: GroundMaterials.slot)
         enc.setFragmentTexture(relief, index: GroundMaterials.slot + 1)

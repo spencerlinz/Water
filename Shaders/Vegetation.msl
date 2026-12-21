@@ -169,7 +169,10 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
                        texture2d<float> normalTex [[texture(1)]],
                        texture2d<float> sky [[texture(3)]],
                        depth2d_array<float> shadowMap [[texture(4)]],
-                       texture2d<float> tileTex [[texture(12)]]) {
+                       texture2d<float> tileTex [[texture(12)]],
+                       texture2d_array<float> groundA [[texture(20)]],
+                       texture2d_array<float> groundB [[texture(21)]],
+                       texture2d<float> groundNoise [[texture(22)]]) {
     float d = ditherAt(in.position.xy);
     if (d < in.fade.x || d >= in.fade.y) discard_fragment();
     float4 base = albedoTex.sample(linearRepeat, in.uv);
@@ -188,13 +191,11 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
     if (mat.twoSided > 0.5 && !front) Ng = -Ng;
     float3 N = Ng;
     if (mat.tileScale > 0.0) {
-        // Rock: a tiling limestone laid on from three sides by position, blended by which way the surface faces (no
-        // UVs to stretch where the scan was closed off).
-        float3 w = pow(abs(Ng), 4.0);
-        w /= (w.x + w.y + w.z);
-        float3 p = in.world * mat.tileScale;
-        base.rgb = tileTex.sample(linearRepeat, p.zy).rgb * w.x + tileTex.sample(linearRepeat, p.xz).rgb * w.y
-                 + tileTex.sample(linearRepeat, p.xy).rgb * w.z;
+        // Rock: the ground's own limestone laid on from three sides by position (no UVs to stretch where the scan was closed
+        // off).
+        GroundSurface g = groundRock(in.world, dfdx(in.world), dfdy(in.world), Ng, length(frame.cameraPos - in.world), frame.gfx.x, groundA, groundB, groundNoise);
+        g.albedo *= 1.0 - 0.88 * burnt;
+        return float4(shadeWorld(g.albedo, g.rough, 0.0, 0.5, g.occl, in.ao, g.N, Ng, in.world, frame, sky, shadowMap), 1.0);
     } else {
         float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
         N = perturb(Ng, in.world, in.uv, ts, mat.normalStrength);

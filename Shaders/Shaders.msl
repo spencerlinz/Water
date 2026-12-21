@@ -1530,6 +1530,8 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
                    thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
                    thread float &occl, thread float3 &emit);
 
+#include "Gfx/Ground.msl"
+
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
@@ -1544,7 +1546,11 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         texture2d<float> sky [[texture(3)]],
                         depth2d_array<float> shadowMap [[texture(4)]],
                         texture2d_array<float> artArr [[texture(7)]],
-                        texture2d<float> waterLevels [[texture(8)]]) {
+                        texture2d<float> waterLevels [[texture(8)]],
+                        texture2d_array<float> groundA [[texture(20)]],
+                        texture2d_array<float> groundB [[texture(21)]],
+                        texture2d<float> groundNoise [[texture(22)]]) {
+    if (groundIsRock(in.info, city)) return groundRockShade(in, frame, city, sky, shadowMap, waterLevels, 0.0, groundA, groundB, groundNoise);
     return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, 0.0);
 }
 
@@ -1719,8 +1725,6 @@ vertex float4 terrain_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]]
     return lightVP * float4(p, 1.0);
 }
 
-#include "Gfx/Ground.msl"
-
 struct GroundSample {
     float3 albedo;
     float3 arm;
@@ -1813,9 +1817,11 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     float rough = clamp(s.arm.g, 0.3, 1.0);
     // Nothing paved lies on a rock face.
     wild = max(wild, groundSteep(Ng));
+    street *= 1.0 - groundSteep(Ng);
     float3 acrossX = dfdx(in.world), acrossY = dfdy(in.world);
     if (wild > 0.0) {
-        GroundSurface g = naturalGround(in.world, acrossX, acrossY, Ng, 255u, frame, city, cover, groundA, groundB, groundNoise);
+        GroundCover where = {city.coverOrigin, city.coverCell, city.tint[uint(city.ground[0].y)].rgb, city.tint[uint(city.ground[1].y)].rgb};
+        GroundSurface g = naturalGround(in.world, acrossX, acrossY, Ng, 255u, frame, where, cover, groundA, groundB, groundNoise);
         s.albedo = mix(s.albedo, g.albedo, wild);
         s.arm.r = mix(s.arm.r, g.occl, wild);
         rough = mix(rough, g.rough, wild);

@@ -80,6 +80,8 @@ struct CityMesher {
             }
             if let light, let l = structure?.lights.light(ofPart: PartID.id(b.part)).map({ structure!.lights.all[Int($0)] }) {
                 emitLight(b, l, light, into: &m, lod: lod)
+            } else if b.mat == .rock && (b.shape == .dome || b.shape == .pyramid) {
+                emitRock(b, into: &m, lod: lod)
             } else {
                 emit(b, into: &m, lod: lod)
             }
@@ -265,6 +267,78 @@ struct CityMesher {
                     quad(&m, v(a, na, float2(Float(k) * 2, Float(ri) * 2), ao: 1, info: infoAll), v(d, nd, float2(Float(k) * 2, Float(ri + 1) * 2), ao: 1, info: infoAll),
                          v(cc, nc, float2(Float(k + 1) * 2, Float(ri + 1) * 2), ao: 1, info: infoAll), v(bb, nb, float2(Float(k + 1) * 2, Float(ri) * 2), ao: 1, info: infoAll))
                 }
+            }
+        }
+    }
+
+    /// A dome or a pyramid of rock, drawn as a boulder: split along flat faces and uneven between them, its foot carried
+    /// into the ground. Nowhere more than a few centimetres off the plain shape, which it still collides as and is shot at
+    /// as (`triangles(box:)`, `World.inside`).
+    private func emitRock(_ b: CityBox, into m: inout CityMeshData, lod: CityLOD) {
+        let segs = lod == .full ? 24 : (lod == .shell ? 14 : 8), rings = lod == .full ? 9 : (lod == .shell ? 5 : 3)
+        let c = float3((b.min.x + b.max.x) * 0.5, b.min.y, (b.min.z + b.max.z) * 0.5)
+        let r = simd_max((b.max - b.min) * float3(0.5, 1, 0.5), float3(repeating: 0.02))
+        let slack = Swift.min(0.075, 0.13 * Swift.min(r.x, r.y, r.z))
+        // Its own numbers, from where it stands.
+        var seed = UInt64(bitPattern: Int64(c.x * 64)) &* 0x9E37_79B9_7F4A_7C15 ^ UInt64(bitPattern: Int64(c.z * 64)) &* 0xC2B2_AE3D_27D4_EB4F
+            ^ UInt64(bitPattern: Int64(c.y * 64)) &* 0x1656_67B1_9E37_79F9
+        func next() -> Float {
+            seed = seed &+ 0x9E37_79B9_7F4A_7C15
+            var z = seed
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Float((z ^ (z >> 31)) >> 40) / Float(1 << 24)
+        }
+        // How far the plain shape reaches along `n`, and the faces split off it a little inside that.
+        func reach(_ n: float3) -> Float {
+            b.shape == .dome ? length(n * float3(r.x, Swift.max(n.y, 0) > 0 ? r.y : 0, r.z)) : Swift.max(abs(n.x) * r.x + abs(n.z) * r.z, n.y * r.y)
+        }
+        let faces: [(n: float3, d: Float)] = (0..<15).map { _ in
+            let a = next() * 2 * .pi, y = next() * 1.1 - 0.12
+            let n = normalize(float3(cos(a) * r.z, y * Swift.max(r.x, r.z), sin(a) * r.x))
+            return (n, reach(n) - slack * (0.5 + next() * (b.shape == .dome ? 1.0 : 2.0)))
+        }
+        let wave = (0..<5).map { _ in (k: float3(next() - 0.5, next() - 0.5, next() - 0.5) * 11 / Swift.max(Swift.min(r.x, r.z), 0.25), p: next() * 6.28) }
+        func point(_ ring: Int, _ seg: Int) -> float3 {
+            let th = Float(seg % segs) / Float(segs) * 2 * .pi
+            let phi = Float(Swift.max(ring, 0)) / Float(rings) * .pi * 0.5
+            let dir = normalize(float3(cos(phi) * cos(th) * r.x, sin(phi) * r.y, cos(phi) * sin(th) * r.z))
+            var t: Float = b.shape == .dome ? 1 / length(dir / r) : 1 / (Swift.max(abs(dir.x) / r.x, abs(dir.z) / r.z) + dir.y / r.y)
+            for f in faces {
+                let across = dot(f.n, dir)
+                if across > 1e-3 { t = Swift.min(t, Swift.max(f.d, 0) / across) }
+            }
+            var p = c + dir * t
+            var bump: Float = 0
+            for w in wave { bump += sin(dot(p, w.k) + w.p) }
+            p += dir * bump * slack * 0.16
+            // The foot goes on down, so it stands in the ground on a slope and not on it.
+            if ring < 0 { p.y = b.min.y - Swift.min(0.3, r.y * 0.4) }
+            return p
+        }
+        let grid = (-1...rings).map { ring in (0..<segs).map { point(ring, $0) } }
+        func at(_ i: Int, _ k: Int) -> float3 { grid[i][(k + segs) % segs] }
+        // Smooth across a face and hard at its edges: half the lie of the ground round a corner, half that of the face.
+        func smooth(_ i: Int, _ k: Int) -> float3 {
+            if i == rings + 1 { return float3(0, 1, 0) }
+            let up = at(Swift.min(i + 1, rings + 1), k) - at(Swift.max(i - 1, 0), k), along = at(i, k + 1) - at(i, k - 1)
+            let n = cross(up, along)
+            return length_squared(n) > 1e-12 ? normalize(n) : float3(0, 1, 0)
+        }
+        let inf = info(b.mat, b.tint, b.facade)
+        for i in 0...rings {
+            for k in 0..<segs {
+                let p = [at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)]
+                let cr = cross(p[2] - p[0], p[3] - p[1])
+                guard length_squared(cr) > 1e-12 else { continue }
+                var flat = normalize(cr)
+                if dot(flat, (p[0] + p[2]) * 0.5 - c) < 0 { flat = -flat }
+                let s = [smooth(i, k), smooth(i + 1, k), smooth(i + 1, k + 1), smooth(i, k + 1)]
+                let vs = (0..<4).map { q -> CityVertex in
+                    let n = dot(s[q], flat) > 0 ? normalize(s[q] * 0.45 + flat * 0.55) : flat
+                    return v(p[q], n, float2(p[q].x + p[q].z, p[q].y), ao: 0.55 + 0.45 * simd_clamp((p[q].y - b.min.y) / 0.45, 0, 1), info: inf)
+                }
+                quad(&m, vs[0], vs[1], vs[2], vs[3])
             }
         }
     }

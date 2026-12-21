@@ -235,7 +235,7 @@ def cliff():
 def pavement():
     n, W = 2048, METRES["pavement"]
     px = W / n
-    warp = (0.11 * fnoise(n, 1, 12, 1.2, 1), 0.11 * fnoise(n, 1, 12, 1.2, 2))
+    warp = (0.045 * fnoise(n, 1, 40, 1.3, 1), 0.045 * fnoise(n, 1, 40, 1.3, 2))
     f1, who = facets(n, 5, 5, 3, 0.16, warp, 0.25)
     d1, d2, _ = cells(n, 5, 4, (warp[0] * 1.2, warp[1] * 1.2))
     H = 0.06 * f1 + 0.05 * fnoise(n, 1, 7, 0.9, 6)
@@ -243,7 +243,7 @@ def pavement():
     crack = np.exp(-gap / 0.022) * step(-0.7, 0.3, fnoise(n, 1, 6, 0.7, 5))
     H -= 0.085 * crack
     # Finer cracks within the slabs, here and there, and thin layers broken away.
-    g1, g2, _ = cells(n, 14, 7, (0.16 * fnoise(n, 2, 30, 1.1, 8), 0.16 * fnoise(n, 2, 30, 1.1, 9)))
+    g1, g2, _ = cells(n, 14, 7, (0.06 * fnoise(n, 2, 60, 1.2, 8), 0.06 * fnoise(n, 2, 60, 1.2, 9)))
     fine = np.exp(-(g2 - g1) * W / 14 / 2 / 0.006) * step(0.0, 0.9, fnoise(n, 1, 6, 0.7, 10))
     H -= 0.016 * fine
     flake = step(0.25, 0.32, fnoise(n, 1, 40, 1.05, 17)) + step(0.9, 0.96, fnoise(n, 1, 40, 1.05, 18))
@@ -252,9 +252,9 @@ def pavement():
     low = fnoise(n, 2, 26, 1.0, 11)
     pan = step(0.95, 1.25, low)
     H -= 0.040 * pan
-    H += 0.008 * fnoise(n, 10, 500, 0.95, 12) * (1 - 0.6 * pan)
+    H += 0.004 * fnoise(n, 10, 500, 0.95, 12) * (1 - 0.6 * pan)
     f2, _ = facets(n, 60, 60, 19, 0.4)
-    H += 0.007 * f2 * (1 - pan)
+    H += 0.004 * f2 * (1 - pan)
     p1, _, _ = cells(n, 150, 13, (0.5 * fnoise(n, 4, 70, 0.7, 14), 0.5 * fnoise(n, 4, 70, 0.7, 15)))
     H -= 0.012 * step(0.45, 0.15, p1) * step(-0.3, 1.0, fnoise(n, 2, 14, 0.8, 16)) * (1 - pan)
     H = blur(H, 0.8)

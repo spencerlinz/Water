@@ -10,6 +10,7 @@ extension Game {
             let g = world.groundHeight(at: p + float3(0, 0.4, 0))
             return world.waterLevel(p.x, p.z).map { Swift.max($0, g) } ?? g
         }
+        effects.markable = { [unowned self] p, n in world.shotCast(origin: p + n * 0.15, dir: -n, maxT: 0.3) != nil }
         effects.surfaceAt = { [unowned self] p, n, metal in surface(at: p, normal: n, metal: metal) }
     }
 

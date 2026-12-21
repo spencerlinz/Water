@@ -550,13 +550,10 @@ extension Presenter {
     /// everything it passes.
     private func addPlasmaBolt(_ f: RenderFrame, _ r: Projectile, dir: float3, right: float3, up: float3) {
         let flicker = 0.85 + 0.15 * sin(f.time * 90 + r.pos.x)
-        addFlash(to: &f.particles, at: r.pos, size: 1.15, right: right, up: up, color: float4(0.35, 0.9, 3.2, 0) * flicker)
-        addFlash(to: &f.particles, at: r.pos, size: 0.42, right: right, up: up, color: float4(3.2, 5.2, 9, 0))
-        for k in 1...14 {
-            let t = Float(k) / 14
-            addFlash(to: &f.particles, at: r.pos - dir * (t * 4.5), size: 0.52 * (1 - t * 0.6), right: right, up: up,
-                     color: float4(0.25, 0.7, 2.4, 0) * (1 - t) * flicker)
-        }
+        f.fxLive.sharp.append(.glow(r.pos, 1.5, float4(0.5, 1.3, 4.6, 0) * flicker))
+        f.fxLive.sharp.append(.jet(r.pos + dir * 0.35, along: dir * -(4.4 * flicker), width: 0.34, float4(0.9, 2.5, 8, 0), seed: fract(Float(r.shooter) * 0.31)))
+        f.fxLive.sharp.append(.star(r.pos, 0.62, float4(3.2, 5.2, 9, 0), seed: fract(f.time * 13)))
+        f.fxLive.sharp.append(.glow(r.pos, 0.34, float4(9, 11, 14, 0)))
         f.lights.append(DynamicLight(position: r.pos, radius: 16, color: float3(1.8, 4, 11)))
     }
 }

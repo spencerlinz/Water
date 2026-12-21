@@ -855,8 +855,10 @@ fragment float4 particle_fs(ParticleOut in [[stage_in]],
     float mask = 1.0;
     if (in.mode < 0.5) {
         float d = length(in.uv * 2.0 - 1.0);
-        mask = saturate(1.0 - d);
-        mask = mask * mask * (3.0 - 2.0 * mask);
+        float near = saturate(1.0 - d);
+        mask = near * near * (3.0 - 2.0 * near);
+        // A light is a point with a glow round it, not a ball.
+        if (in.color.a <= 0.0) mask = mask * 0.42 + near * near * near * near * near * 0.75;
     } else if (in.mode < 1.5) {
         float d = abs(in.uv.y * 2.0 - 1.0);
         mask = (1.0 - d) * (1.0 - d) * saturate(in.uv.x * 6.0) ;

@@ -432,6 +432,33 @@ extension Effects {
         }
     }
 
+    /// A foot coming down, `size` half across: dust squeezed out from under it, by what it comes down on (a boot raises none
+    /// off a road), and off soft ground a few clods with a mech's.
+    func addStep(at p: float3, size s: Float, strength: Float) {
+        let big = s > 0.3
+        guard let eye = seenFrom, length_squared(eye - p) < (big ? 140 * 140 : 30 * 30), particles.count < 1500 else { return }
+        let (surface, tint) = surfaceAt?(p, float3(0, 1, 0), false) ?? (.stone, float3(0.4, 0.38, 0.35))
+        let soft = surface == .earth || surface == .sand
+        guard big || (soft && strength > 0.5), surface != .water else { return }
+        let n = big ? 9 : 2
+        for k in 0..<n {
+            let a: Float = (Float(k) + fx(-0.4, 0.4)) / Float(n) * 2 * .pi
+            let d = float3(cos(a), 0, sin(a))
+            let l: Float = fx(0.7, 1.3) * (big ? 1.4 : 0.7)
+            let thick: Float = (soft ? 0.34 : 0.2) * strength * (big ? 1 : 0.6)
+            wisp(at: p + d * (s * 0.8) + float3(0, s * 0.25, 0), vel: d * (s * fx(1.6, 3.4) * strength) + float3(0, s * fx(0.2, 0.9), 0), life: l, size: s * fx(0.45, 0.75),
+                 growth: s * 0.9, color: tint * fx(0.95, 1.2), thick: thick, drag: 2.4, gravity: 0.05)
+        }
+        guard big, soft else { return }
+        for _ in 0..<5 {
+            let l = fx(0.5, 1.0)
+            var b = Particle(pos: p + float3(0, 0.1, 0), vel: spread(float3(0, 1, 0), 0.8) * (fx(2, 4.5) * strength), life: l, maxLife: l, size: fx(0.02, 0.06), growth: 0,
+                             color: float4(tint * 0.6, 1), gravity: 9.8, drag: 0.4, floor: p.y, solid: true)
+            b.look = .rubble
+            put(b)
+        }
+    }
+
     /// A gun going off, seen by whoever sees it: a wisp of smoke left hanging at its muzzle. (`PresenterFlash.swift` draws the flash.)
     func addMuzzleSmoke(at p: float3, dir: float3, size s: Float, thin: Float = 1) {
         guard particles.count < 1200 else { return }

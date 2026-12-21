@@ -97,6 +97,8 @@ final class Effects {
     var decalBarrel: ((float3) -> Int?)?
     /// What a point on a surface is made of, and its colour (`Game.surface(at:)`).
     var surfaceAt: ((float3, float3, Bool) -> (Surface, float3))?
+    /// Whether there is anything of the map's at a point for a mark to be on, facing a way.
+    var markable: ((float3, float3) -> Bool)?
     /// The ground, or the water, under a point.
     var groundAt: ((float3) -> Float)?
     /// Where they were last seen from: what is struck far off is not looked into closely.
@@ -381,7 +383,12 @@ final class Effects {
         case .glass: .glass
         case .earth, .sand, .water: .earth
         }
-        addDecal(at: p, normal: normal, size: size, color: float4(tint, surface == .water ? 0 : 1), barrel: barrel, mark: mark, hot: metal ? 0.8 : 0, cools: 0.5)
+        if near, barrel < 0, markable?(p, normal) == false {
+            // Off a mech, or in the air: nothing there to be marked.
+            burn(1)
+        } else {
+            addDecal(at: p, normal: normal, size: size, color: float4(tint, surface == .water ? 0 : 1), barrel: barrel, mark: mark, hot: metal ? 0.8 : 0, cools: 0.5)
+        }
         burn(metal ? 70 : 40)
         strike(at: p, normal: normal, surface: surface, size: size, tint: tint)
     }
@@ -586,7 +593,7 @@ final class Effects {
         let surface = length_squared(normal) > 0.25
         let n = surface ? normalize(normal) : float3(0, 1, 0)
         addLight(p + n * 0.6, color: float3(4, 8, 20), radius: 13, life: 0.3)
-        burn(surface ? 237 : 216)
+        burn(surface ? 236 : 216)
         flash(at: p + n * 0.12, size: 0.75, life: 0.07, color: float4(1.8, 3.6, 9, 0))
         sprayOfSparks(26, at: p + n * 0.05, dir: n, wide: 0.95, speed: 5...17, life: 0.15...0.5, size: 0.018, color: float4(2.4, 4.4, 9.5, 0), floor: p.y - 6)
         for _ in 0..<5 {

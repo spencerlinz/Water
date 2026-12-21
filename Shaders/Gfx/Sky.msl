@@ -162,6 +162,13 @@ static float3 starField(float3 d) {
         float warm = skyHash(i, seed + 4u);
         sum += bright * g * mix(float3(0.72, 0.84, 1.15), float3(1.15, 0.92, 0.72), warm * warm);
     }
+    // The galaxy, a faint band across the sky with dust along its middle.
+    const float3 pole = float3(0.451, 0.351, 0.821), u = float3(0.614, -0.789, 0.0), v = float3(0.648, 0.504, -0.571);
+    float lat = dot(d, pole);
+    float2 g = float2(dot(d, u), dot(d, v)) * 4.5 + lat * 3.0;
+    float cloud = 0.6 * skyNoise(g + 40.0, 311u) + 0.4 * skyNoise(g * 3.1 + 9.0, 312u);
+    float dust = exp(-lat * lat * 420.0) * smoothstep(0.35, 0.62, skyNoise(g * 1.7 + 21.0, 313u));
+    sum += float3(0.0105, 0.0112, 0.0140) * exp(-lat * lat * 26.0) * (0.25 + 1.1 * cloud * cloud * 1.6) * (1.0 - 0.7 * dust);
     return sum;
 }
 

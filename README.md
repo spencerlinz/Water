@@ -800,7 +800,7 @@ night** (`Game/Zombies.swift`, `Game/ZombieBrain.swift`, `Game/Maps/TimberfallNi
 people and bots together (the stepper on the new-game screen; online, everyone joins the one squad and bots fill the
 rest), holds out at the lodge against waves of the dead, until the whole squad is down.
 
-- **The night.** A dark blue sky with a low moon, stars and a faint band of the galaxy (`Tools/make_night_sky.py`), a
+- **The night.** A dark blue sky with a low moon, stars and a faint band of the galaxy (`Shaders/Gfx/Sky.msl`), a
   dim cold moonlight, a thick dark haze. The lodge's porch lamps, the camp's fire and the old fire rings burn warm;
   each of the squad carries a torch. The ground's bounce light follows the sky's own brightness, so trees stay dark
   green at night rather than yellow (`skyAmbient` in the shaders).
@@ -1039,6 +1039,22 @@ stream it:
   A*, one search per simulation step. For the last stretch of each trip, indoors and up stairs, they build a finer
   map (half-metre squares, about 48 m across, one layer per floor, stair tread, sill and roof) in about 0.1 ms.
 
+### Sky and air
+
+Every map's sky is worked out on the GPU when its light is set (`Engine/SkyDome.swift`, `Shaders/Gfx/SkyBake.msl`), from a
+recipe in `Assets/skies.json` named after the environment's `skyFile` (edit it and relaunch; no build needed).
+
+- **The air** scatters the sun's light as real air does; the clouds are marched through in 3D, lit by the sun, the sky and
+  the ground. Both are kept as pictures, so a frame only looks them up (`Shaders/Gfx/Sky.msl`). The clouds drift with the
+  wind and shift as you move, and a new picture of them is made a tile at a time and faded in every minute or so. The same
+  sky, as a dome, is what lights and reflects in everything (`skyAmbient`).
+- **Haze** (`Shaders/Gfx/Haze.msl`) takes the sky's own colour in the direction looked. Its first 300 m count exactly as
+  they always have, on every graphics step, so nobody is easier or harder to see; past that it thins with distance.
+- **The far country** past the map's edge is fields, woods, towns and ranges of hills, drawn from the same function on the
+  last of the terrain (`FarGround.msl`) and in the sky's pass beyond it.
+- At the top two steps clouds also cast drifting shadows (`cloudShade`) and light shafts fan out round the sun
+  (`SunShafts.msl`). `WATER_SKY_REPORT=1` prints each sky's brightness and how long it took.
+
 ### Vegetation
 
 Austin's 33,100 trees are its own species, in the City of Austin tree inventory's mix where people planted them (live
@@ -1151,7 +1167,7 @@ None of these opens a window.
 | `Slipstream --match-bench [--width w --height h] [--map austin-compact]` | Renders a whole royale match on Austin (or Austin Compact), every frame, with all 100 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
 | `Slipstream --frame-bench [--map austin-compact]` | Frame times on the full Austin map (or Austin Compact) along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
-| `Slipstream --gfx-shots <dir> --spec <file> [--only <text>] [--map <id>] [--size WxH] [--quality 0-4]` | Any list of views, one to a line in the file: `name \| weather or own \| eye x,y,z \| target x,y,z \| fov` (`~h` for a height is h over the ground there). It prints each view's GPU time. `Tools/gfx/views.txt` is the standard before-and-after list |
+| `Slipstream --gfx-shots <dir> --spec <file> [--only <text>] [--map <id>] [--size WxH] [--quality 0-4] [--after <s>]` | Any list of views, one to a line in the file: `name \| weather or own \| eye x,y,z \| target x,y,z \| fov` (`~h` for a height is h over the ground there). `--map` takes the small maps too; `--after` draws them that many seconds later, the clouds moved on. It prints each view's GPU time. `Tools/gfx/views.txt` is the standard before-and-after list |
 | `Slipstream --hill-shots <dir> [--only <name>]` | Hill Country from the air, down the canyon, off a mesa, along a zipline, and each of its twelve places from the ground (the `--map hill-country` options of the other tools work too) |
 | `Slipstream --facade-shots <dir> [--map austin-compact]` | Buildings from the street, close and from 100 m: downtown towers, Sixth Street, a house street, East Side warehouses, brick apartments, offices, a stone building, and out through a window. `SLIPSTREAM_NOFACADES=1` leaves the facades bare to compare |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |

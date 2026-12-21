@@ -122,15 +122,15 @@ struct CityMesher {
 
     // MARK: primitives
 
-    @inline(__always) private func info(_ mat: CityMat, _ tint: UInt8, _ facade: UInt8 = 0) -> UInt32 {
+    @inline(__always) func info(_ mat: CityMat, _ tint: UInt8, _ facade: UInt8 = 0) -> UInt32 {
         UInt32(mat.rawValue) | UInt32(tint) << 8 | UInt32(facade) << 16
     }
 
-    @inline(__always) private func v(_ p: float3, _ n: float3, _ uv: float2, ao: Float, info: UInt32, fw: Float = 0, fh: Float = 0) -> CityVertex {
+    @inline(__always) func v(_ p: float3, _ n: float3, _ uv: float2, ao: Float, info: UInt32, fw: Float = 0, fh: Float = 0) -> CityVertex {
         CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: ao, info: info, fw: fw, fh: fh)
     }
 
-    private func quad(_ m: inout CityMeshData, _ a: CityVertex, _ b: CityVertex, _ c: CityVertex, _ d: CityVertex) {
+    func quad(_ m: inout CityMeshData, _ a: CityVertex, _ b: CityVertex, _ c: CityVertex, _ d: CityVertex) {
         let base = UInt32(m.vertices.count)
         m.vertices.append(contentsOf: [a, b, c, d])
         if a.fh >= TowerLook.mark { m.towers.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3]); return }
@@ -155,12 +155,13 @@ struct CityMesher {
         return looks[bi].map { (s.buildings[Int(bi)], $0) }
     }
 
-    private func emit(_ box: CityBox, into m: inout CityMeshData, lod: CityLOD) {
+    func emit(_ box: CityBox, into m: inout CityMeshData, lod: CityLOD) {
         var b = box
         let tower = tower(of: b)
         if let t = tower {
-            // Its walls, parapet and plant room are of what its facade is, not of what the map says.
-            if b.facade & 15 != 0 || (b.mat == .concrete && b.tint == CityTint.wall(6)) { (b.mat, b.tint) = (t.1.mat, t.1.tint) }
+            // Its walls are of what its facade is, not of what the map says; what stands on its roof is drawn on its own.
+            if b.facade & 15 != 0 { (b.mat, b.tint) = (t.1.mat, t.1.tint) } else if roofPiece(b, t.0, t.1, into: &m, lod: lod) { return }
+            if frameIsLobby(b, t.0) { canopies(b, t.0, t.1, into: &m) }
         }
         let mn = b.min, mx = b.max
         let interior = b.flags & CityBox.interior != 0
@@ -180,15 +181,17 @@ struct CityMesher {
         case .box:
             let skipTop = b.flags & CityBox.noTop != 0
             let skipBottom = b.flags & CityBox.noBottom != 0 || (onGround && mn.y < groundY - 0.05)
+            // (A tower's own sections: gravel on what they show of their tops, bare concrete under them.)
+            let own = tower != nil && fac & 15 != 0
             if !skipTop {
-                let n = float3(0, 1, 0)
+                let n = float3(0, 1, 0), infoAll = own ? info(.asphalt, CityTint.darkConcrete) : infoAll
                 quad(&m, v(float3(mn.x, mx.y, mx.z), n, float2(mn.x, mx.z), ao: aoTop, info: infoAll),
                      v(float3(mx.x, mx.y, mx.z), n, float2(mx.x, mx.z), ao: aoTop, info: infoAll),
                      v(float3(mx.x, mx.y, mn.z), n, float2(mx.x, mn.z), ao: aoTop, info: infoAll),
                      v(float3(mn.x, mx.y, mn.z), n, float2(mn.x, mn.z), ao: aoTop, info: infoAll))
             }
             if !skipBottom {
-                let n = float3(0, -1, 0)
+                let n = float3(0, -1, 0), infoAll = own ? info(.concrete, CityTint.lightConcrete) : infoAll
                 quad(&m, v(float3(mn.x, mn.y, mn.z), n, float2(mn.x, mn.z), ao: aoBottom, info: infoAll),
                      v(float3(mx.x, mn.y, mn.z), n, float2(mx.x, mn.z), ao: aoBottom, info: infoAll),
                      v(float3(mx.x, mn.y, mx.z), n, float2(mx.x, mx.z), ao: aoBottom, info: infoAll),

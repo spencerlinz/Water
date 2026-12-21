@@ -14,14 +14,23 @@ struct TowerLook {
     var design: Int
     /// 0...255: what varies from one tower of a design to the next.
     var seed: Int
-    /// What its piers, bands and parapet are made of.
+    /// What its piers, bands and parapet are made of: the pattern of a material, in one of `stones`.
     var mat: CityMat
     var tint: UInt8
 
     /// The face stands on the ground (a lobby at its foot); ends at a roof (plant behind louvres at its top); is a crown (a
     /// slope or a point of glass with nothing but light behind it).
     static let base = 1, cap = 2, crown = 4
+    /// Not a face but a piece of it: plain (a parapet, a fin, a canopy), or all louvres (a plant room).
+    static let plain = 5, louvres = 6
     static let mark: Float = 512
+
+    /// The colours of its stone, precast and brick, by `tint` (`towerStones` in Towers.msl).
+    enum Stone: UInt8 { case white, grey, limestone, granite, rose, brick, brownBrick, buffBrick, charcoal, silver, sand, terracotta }
+    static let stones: [float3] = [
+        float3(0.56, 0.55, 0.52), float3(0.40, 0.40, 0.39), float3(0.47, 0.42, 0.35), float3(0.23, 0.23, 0.235), float3(0.33, 0.24, 0.205), float3(0.25, 0.115, 0.08),
+        float3(0.12, 0.08, 0.065), float3(0.38, 0.30, 0.21), float3(0.065, 0.067, 0.072), float3(0.50, 0.51, 0.52), float3(0.43, 0.385, 0.32), float3(0.34, 0.18, 0.115),
+    ]
 
     func coded(halfWidth hw: Float, height h: Float, flags: Int) -> (fw: Float, fh: Float) {
         (hw + TowerLook.mark * Float(design * 8 + flags), h + TowerLook.mark * Float(1 + seed))
@@ -34,28 +43,28 @@ struct TowerLook {
     }
 
     /// The skyline's own towers, by the corner they were built from (`AustinMap.downtown`): design, material and tint.
-    private static let landmarks: [SIMD2<Int32>: (Int, CityMat, UInt8)] = [
-        SIMD2(-228, 68): (4, .concrete, 7),      // the stacked tower: white slab edges, clear glass
-        SIMD2(110, 70): (1, .concrete, 21),      // the slender tallest: aluminium fins
-        SIMD2(30, -104): (0, .concrete, 21),     // the pointed crown: silver-blue
-        SIMD2(-150, 150): (6, .concrete, 6),     // the sail: a sheer teal mirror
-        SIMD2(-312, -20): (8, .concrete, 7),     // the slanted flats: balconies
-        SIMD2(196, -30): (3, .dressed, 4),       // the stepped one: limestone piers
-        SIMD2(-60, 68): (1, .concrete, 22),      // the spire: fins over blue glass
-        SIMD2(110, 145): (5, .concrete, 6),      // on the water: dark bronze
-        SIMD2(30, 140): (7, .concrete, 7),       // on the water: a white frame
-        SIMD2(-60, -100): (3, .dressed, 5),      // granite piers, stepped
-        SIMD2(195, 60): (9, .concrete, 21),      // sunshades
-        SIMD2(-140, 60): (4, .concrete, 22),     // grey slab edges
-        SIMD2(355, 132): (8, .concrete, 7),
-        SIMD2(415, 132): (7, .concrete, 6),
+    private static let landmarks: [SIMD2<Int32>: (Int, CityMat, Stone)] = [
+        SIMD2(-228, 68): (4, .concrete, .white),       // the stacked tower: white slab edges, clear glass
+        SIMD2(110, 70): (1, .concrete, .silver),       // the slender tallest: aluminium fins
+        SIMD2(30, -104): (0, .concrete, .silver),      // the pointed crown: silver-blue
+        SIMD2(-150, 150): (6, .concrete, .grey),       // the sail: a sheer teal mirror
+        SIMD2(-312, -20): (8, .concrete, .white),      // the slanted flats: balconies
+        SIMD2(196, -30): (3, .dressed, .limestone),    // the stepped one: limestone piers
+        SIMD2(-60, 68): (1, .concrete, .silver),       // the spire: fins over blue glass
+        SIMD2(110, 145): (5, .concrete, .charcoal),    // on the water: dark bronze
+        SIMD2(30, 140): (7, .concrete, .white),        // on the water: a white frame
+        SIMD2(-60, -100): (3, .dressed, .rose),        // rose granite piers, stepped
+        SIMD2(195, 60): (9, .concrete, .silver),       // sunshades
+        SIMD2(-140, 60): (4, .concrete, .grey),        // grey slab edges
+        SIMD2(355, 132): (8, .concrete, .sand),
+        SIMD2(415, 132): (7, .concrete, .charcoal),
     ]
 
     static func of(_ b: StructureBuilding, facade: UInt8) -> TowerLook {
         let h = hash(b.x0, b.z0)
         let seed = Int((h >> 8) & 255)
         if let l = landmarks[SIMD2(Int32(b.x0.rounded()), Int32(b.z0.rounded()))] {
-            return TowerLook(design: l.0, seed: seed, mat: l.1, tint: l.2)
+            return TowerLook(design: l.0, seed: seed, mat: l.1, tint: l.2.rawValue)
         }
         let pick = Int((h >> 20) & 0xFFFF), shade = Int((h >> 40) & 0xFFFF)
         let designs: [Int]
@@ -67,17 +76,17 @@ struct TowerLook {
         default: designs = [11, 3, 2, 10]
         }
         let d = designs[pick % designs.count]
-        let panels: [(CityMat, UInt8)]
+        let panels: [(CityMat, Stone)]
         switch d {
-        case 2: panels = [(.concrete, 7), (.dressed, 4), (.concrete, 17), (.concrete, 22)]
-        case 3: panels = [(.dressed, 4), (.dressed, 16), (.dressed, 22), (.dressed, 5)]
-        case 4, 7, 8: panels = [(.concrete, 7), (.concrete, 16), (.concrete, 21), (.concrete, 22)]
-        case 10: panels = [(.brick, 0), (.sootbrick, 0), (.brick, 17), (.brick, 27)]
-        case 11: panels = [(.concrete, 7), (.dressed, 17), (.concrete, 17), (.dressed, 21)]
-        default: panels = [(.concrete, 21), (.concrete, 22), (.concrete, 6)]
+        case 2: panels = [(.concrete, .white), (.dressed, .limestone), (.concrete, .grey), (.dressed, .granite)]
+        case 3: panels = [(.dressed, .limestone), (.dressed, .granite), (.dressed, .white), (.dressed, .rose)]
+        case 4, 7, 8: panels = [(.concrete, .white), (.concrete, .grey), (.concrete, .sand), (.concrete, .charcoal)]
+        case 10: panels = [(.brick, .brick), (.sootbrick, .brownBrick), (.brick, .buffBrick), (.brick, .terracotta)]
+        case 11: panels = [(.concrete, .white), (.dressed, .sand), (.concrete, .grey), (.dressed, .limestone)]
+        default: panels = [(.concrete, .silver), (.concrete, .grey), (.concrete, .charcoal)]
         }
         let p = panels[shade % panels.count]
-        return TowerLook(design: d, seed: seed, mat: p.0, tint: p.1)
+        return TowerLook(design: d, seed: seed, mat: p.0, tint: p.1.rawValue)
     }
 
     /// What a design looks like in another tower's glass: the colour of what isn't glass, and how much of it is.
@@ -113,7 +122,7 @@ struct TowerLook {
                 let size = f.max - f.min
                 guard size.y > 6, size.x > 4, size.z > 4 else { continue }
                 top = Swift.max(top, f.max.y)
-                let c = colour * (look.design == 3 || look.design == 11 ? CityTint.palette[Int(look.tint)] : float3(repeating: 1))
+                let c = [2, 3, 4, 7, 8, 10, 11].contains(look.design) ? stones[Int(look.tint)] : colour
                 out.append((size.y * Swift.max(size.x, size.z),
                             Block(parts: parts, rows: [float4(f.min, 3.4 + Float(look.seed % 7) * 0.1), float4(f.max, glass), float4(c, Float(look.seed))])))
             }

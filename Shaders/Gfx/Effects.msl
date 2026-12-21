@@ -117,7 +117,10 @@ vertex FxSoftOut fx_soft_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.z = o.position.w;
     o.uv = float2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
 
-    float f = kind == FX_FLAME ? fract(s.look.y) * 64.0 : clamp(s.look.y, 0.0, 1.0) * 63.0;
+    // (A fireball's fire is all in the first two fifths of its book: they take more than half its life.)
+    float page = clamp(s.look.y, 0.0, 1.0);
+    if (kind == FX_FIREBALL) page = page < 0.58 ? 0.42 * pow(page / 0.58, 0.8) : mix(0.42, 1.0, (page - 0.58) / 0.42);
+    float f = kind == FX_FLAME ? fract(s.look.y) * 64.0 : page * 63.0;
     float f0 = floor(f), f1 = kind == FX_FLAME ? fmod(f0 + 1.0, 64.0) : min(f0 + 1.0, 63.0);
     f0 = min(f0, 63.0);
     o.cells = float4(fmod(f0, 8.0), floor(f0 / 8.0), fmod(f1, 8.0), floor(f1 / 8.0));

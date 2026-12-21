@@ -46,6 +46,43 @@ typedef struct {
     vector_float4 time;
 } HexRuinUniforms;
 
+// The insides of buildings (Engine/InteriorField.swift, read by Shaders/Gfx/Interiors.msl): what a point in a room needs to
+// know to be lit and finished as part of it. Heights and widths in metres; "local" is a along the building, b across it.
+typedef struct {
+    vector_float4 inner;    // the floor inside the outer walls: x0, z0, x1, z1
+    vector_float4 height;   // the ground floor, floor to floor, the top of the top floor's ceiling slab, storeys
+    vector_float4 window;   // spacing, width, sill, head
+    vector_float4 divider;  // the wall down the middle, local: its b, where it starts and ends, 1 if there is one
+    vector_float4 stairs;   // the stairwell, local: a0, a1, b0, b1 (a1 < a0 without one)
+    vector_float4 flight;   // a flight: where it starts along a, how long a tread, how high a step, 1 if against the b1 wall
+    vector_float4 doors;    // each wall's door (north, south, west, east): where along it, -1e6 for none
+    vector_float4 rows;     // windows either side of the middle one, in the north and south walls, then west and east (-1: no
+                            // windows); how much of the building has come down; how many floors have windows
+    vector_uint4 info;      // its first floor's place in the list; its dice; 1 if a runs along x; unused
+} RoomBuilding;
+
+typedef struct {
+    uint32_t cells;         // its first cell
+    uint32_t grid;          // cells along a, and across b << 16
+    uint32_t lamps;         // lamps along a, across b << 8, and which are on << 16: by day in the first half (b under the
+                            // divider's) and the second, then by night (a bit each)
+    uint32_t kind;          // `RoomKind`
+} RoomFloor;
+
+// About a square metre of a floor. Square roots, 0..255: how much of the light outside comes in to it by the windows of
+// each wall; what comes back off the room; the lamps of each half of the floor; and the sky down the stairwell.
+typedef struct { uint8_t north, south, west, east, bounce, lampsA, lampsB, well; } RoomCell;
+// The buildings over a square of the map, each one's place in the list and 1, 0 for none.
+typedef struct { uint16_t a, b, c, d; } RoomSquare;
+
+#ifdef __METAL_VERSION__
+#define ROOM_LIST(T) device const T *
+#define ROOM_PICTURES metal::texture2d_array<float>
+#else
+#define ROOM_LIST(T) uint64_t
+#define ROOM_PICTURES uint64_t
+#endif
+
 typedef struct {
     matrix_float4x4 viewProj;
     matrix_float4x4 view;
@@ -89,6 +126,15 @@ typedef struct {
     // The graphics slider's step in x, 0 (faster) to 4 (the full picture): shaders skip their costliest work under a step
     // (`GraphicsQuality.swift`). y, z, w: unused.
     vector_float4 gfx;
+    // The insides of buildings (Shaders/Gfx/Interiors.msl): x how many squares of the map across, 0 for none; y one over a
+    // square's size; z the map's corner; w unused.
+    vector_float4 rooms;
+    ROOM_LIST(RoomSquare) roomSquares;
+    ROOM_LIST(RoomBuilding) roomBuildings;
+    ROOM_LIST(RoomFloor) roomFloors;
+    ROOM_LIST(RoomCell) roomCells;
+    ROOM_PICTURES roomColour;   // the finishes (Assets/textures/rooms), and their slope and roughness
+    ROOM_PICTURES roomRelief;
 } FrameUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)

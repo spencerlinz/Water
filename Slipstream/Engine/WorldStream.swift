@@ -61,6 +61,8 @@ final class WorldStream {
     let device: MTLDevice
     let city: CityModel
     private let mesher: CityMesher
+    /// The light and the finishes of rooms.
+    private(set) var interiors: InteriorField?
 
     private var heightTex: MTLTexture!
     private var coverTex: MTLTexture!
@@ -251,6 +253,7 @@ final class WorldStream {
             print(String(format: "water mesh in %.2fs", Date().timeIntervalSince(tw)))
         }
         writeUniforms()
+        interiors = InteriorField(device: device, city: city)
         facades = FacadeStream(device: device, queue: queue, library: library, city: city)
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
         // Every region's far mesh straight away: they are small, and they are what is drawn until anything better is ready.
@@ -987,6 +990,7 @@ final class WorldStream {
         let st = damage.current
         damageRevision = st.revision
         syncHoles(st)
+        interiors?.sync(fallen: st.fallen, structure: city.structure)
         // Buildings that have changed: what they reach is built again.
         var changed: [AABB] = []
         // (A street light down is still in its chunk's mesh, and bent there: `syncLights`.)

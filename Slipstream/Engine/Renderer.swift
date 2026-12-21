@@ -997,6 +997,7 @@ final class Renderer {
         uniforms.ambient = environment.ambient * (1 + flash * 1.6)
         uniforms.weather = float4(environment.wet, environment.rain, environment.cityLights, flash)
         uniforms.gfx = float4(Float(quality.step), 0, 0, 0)
+        worldStream?.interiors?.apply(to: &uniforms)
         if !f.cityLamps.isEmpty {
             var pos = [float4](repeating: .zero, count: Int(CITY_LAMPS)), col = pos
             for (k, l) in f.cityLamps.prefix(Int(CITY_LAMPS)).enumerated() {
@@ -1172,6 +1173,7 @@ final class Renderer {
         rp.depthAttachment.storeAction = .store
         guard var enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
         enc.label = "scene"
+        worldStream?.interiors?.use(enc)
         enc.setFrontFacing(.counterClockwise)
         enc.setCullMode(.back)
         enc.setDepthStencilState(dsWrite)
@@ -1314,6 +1316,7 @@ final class Renderer {
                 guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
                 enc = next
                 enc.label = "water"
+                ws.interiors?.use(enc)
                 enc.setFrontFacing(.counterClockwise)
                 enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
                 enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1353,6 +1356,7 @@ final class Renderer {
             guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
             enc = next
             enc.label = "cloak"
+            worldStream?.interiors?.use(enc)
             enc.setFrontFacing(.counterClockwise)
             enc.setCullMode(.back)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1462,6 +1466,7 @@ final class Renderer {
                 guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
                 enc = next
                 enc.label = "view model"
+                worldStream?.interiors?.use(enc)
                 // The clouds over the scene, drawn at half size and smoothed back up.
                 enc.setRenderPipelineState(apply)
                 enc.setDepthStencilState(dsAlways)

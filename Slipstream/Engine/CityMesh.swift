@@ -80,10 +80,17 @@ struct CityMesher {
             }
             if let light, let l = structure?.lights.light(ofPart: PartID.id(b.part)).map({ structure!.lights.all[Int($0)] }) {
                 emitLight(b, l, light, into: &m, lod: lod)
+            } else if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, let kind = city.interiors?.blocks[Interiors.key(b.min)] {
+                // A plain block of furniture, as something that suits the room (`InteriorDressing.swift`).
+                var d = InteriorDressing(x0: 0, z0: 0, x1: 0, z1: 0)
+                swap(&d.m, &m)
+                d.furniture(b.min, b.max, metal: b.mat == .metal, kind)
+                swap(&d.m, &m)
             } else {
                 emit(b, into: &m, lod: lod)
             }
         }
+        if lod == .full { dressRooms(chunk: chunk, down: down, fallen: !fallen.isEmpty, into: &m) }
         if lod != .far {
             for i in c.beams {
                 let bm = city.beams[i]

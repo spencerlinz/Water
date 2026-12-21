@@ -391,6 +391,9 @@ static float3 torchLight(float3 world, float3 N, float3 V, float NoV, float roug
     return sum;
 }
 
+// The insides of buildings: `roomLight` for anything in one, `roomFinish` for its own floors, walls, ceilings and stairs.
+#include "Gfx/Interiors.msl"
+
 /// The anti-mech suit's glowing seams, at a point on the body as it was bound (x forward, y up, z right, in metres):
 /// a line down the outside of each leg, rings at the knees and the hips, and a band round each upper arm. How much of
 /// a seam is here, 0 to 1, soft at its edges.
@@ -629,6 +632,9 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
 
     float3 albedo = base.rgb;
     float sceneSpecular = draw.specular;
+    // Indoors: lit by the room (`room.k` how far in).
+    RoomLight room = roomLight(in.world, normalize(in.normal), N, V, rough, true, frame, sky);
+    in.light.a *= 1.0 - room.k;
     // Out in the rain: wet, and the map's own floors (drawn without a model's baked light) with puddles on them.
     if (frame.weather.x > 0.0 && draw.viewModel < 0.5) {
         rainSurface(albedo, rough, sceneSpecular, N, normalize(in.normal), in.world, in.light.a, camDist,
@@ -668,6 +674,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         ambient = mix(ambient, float3(ambientLum), 0.45);
     }
     color += diffuseColor * ambient * skyVis * ao;
+    color += diffuseColor * room.ambient * room.k * ao;
 
     // Cheap environment reflection (split-sum analytic approximation)
     float3 R = reflect(-V, N);
@@ -686,12 +693,14 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     // creases (the baked visibility counts twice).
     if (skin) env = float3(dot(env, float3(0.3, 0.6, 0.1))) * 0.6 * skyVis;
     color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * skyVis * ao;
+    color += room.env * (F0 * ab.x + ab.y * spec) * room.k * ao * (skin ? 0.4 : 1.0);
+    if (room.k > 0.0) color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.2), F0, float3(0.0), spec) * room.k * ao;
 
     // Baked interior lamps
     color += diffuseColor * in.light.rgb * ao;
 
     // The street lights at night.
-    if (frame.lampInfo.x > 0.0) color += cityLampLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao;
+    if (frame.lampInfo.x > 0.0) color += cityLampLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao * mix(1.0, room.open, room.k);
     // Gun lights.
     if (frame.torchInfo.x > 0.0) color += torchLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
 
@@ -1210,6 +1219,9 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float3 toCam = frame.cameraPos - world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
+    // Indoors: lit by the room, and out of the rain.
+    RoomLight room = roomLight(world, geomN, N, V, rough, false, frame, sky);
+    if (room.k > 0.0) skyVis = 0.0;
     if (frame.weather.x > 0.0) rainSurface(albedo, rough, specular, N, geomN, world, skyVis, camDist, true, frame);
     float NoV = clamp(dot(N, V), 1e-3, 1.0);
     float3 F0 = mix(float3(0.04 * specular), albedo, metal);
@@ -1217,7 +1229,7 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float spec = mix(specular, 1.0, metal);
     float shadow = shadowAt(world, geomN, frame.sunDir, camDist, frame, shadowMap);
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
-    if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl;
+    if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl * room.open;
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += diffuseColor * ambient * skyVis * occl;
@@ -1231,6 +1243,11 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float4 r = rough * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
     float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    if (room.k > 0.0) {
+        color += (diffuseColor * room.ambient + room.env * (F0 * ab.x + ab.y * spec)) * occl;
+        color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.16), F0, float3(0.0), spec) * occl;
+        return applyFog(color, world, camDist, frame);
+    }
     color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * max(skyVis, 0.35) * occl;
     return applyFog(color, world, camDist, frame);
 }
@@ -1595,6 +1612,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
 
     uint style = fac & 15u;
     float3 emit = float3(0.0);
+    if (style == 0u && roomFinish(in.world, Ng, in.uv, in.facade, mat, tint, frame, albedo, N, rough, metal, specular, occl, emit)) in.facade.x = 0.0;
     if (style == 15u && side) {
         // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
         uint mask = fac >> 4;

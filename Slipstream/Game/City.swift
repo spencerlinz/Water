@@ -394,6 +394,8 @@ final class CityModel {
     var shade: [UInt8]
     /// What was painted on `cover`, as asked for: the streets are drawn from it (`RoadPlan`).
     private(set) var strokes: [GroundStroke] = []
+    /// Grass the streets are drawn over, run on to meet each other (x0, x1, z0, z1): nothing grows there.
+    var roadGaps: [(Float, Float, Float, Float)] = []
 
     var waterLevel: Float = 4
     /// Pools above the river: rectangle in x/z and their surface.
@@ -490,7 +492,7 @@ final class CityModel {
     /// Paints a band `width` wide along a line through the points.
     func paintLine(_ pts: [float2], width: Float, _ type: GroundType, unless: ((GroundType) -> Bool)? = nil, skip: ((Float, Float) -> Bool)? = nil) {
         guard pts.count >= 2 else { return }
-        if type == .asphalt || type == .sidewalk || type == .dirt {
+        if type == .asphalt || type == .sidewalk || type == .dirt || type == .plaza {
             strokes.append(GroundStroke(points: pts, width: width, type: type, yielding: unless != nil))
         }
         let r = width * 0.5

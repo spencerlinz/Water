@@ -1535,7 +1535,7 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
-                        texture2d<float> waterLevels, float soot, constant RoadHead &roads, texture2d<float> roadWear);
+                        texture2d<float> waterLevels, float soot, constant RoadHead &roads, texture2d_array<float> roadWear);
 
 fragment float4 city_fs(CityOut in [[stage_in]],
                         constant FrameUniforms &frame [[buffer(1)]],
@@ -1547,7 +1547,7 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         depth2d_array<float> shadowMap [[texture(4)]],
                         texture2d_array<float> artArr [[texture(7)]],
                         texture2d<float> waterLevels [[texture(8)]],
-                        constant RoadHead &roads [[buffer(17)]], texture2d<float> roadWear [[texture(16)]]) {
+                        constant RoadHead &roads [[buffer(17)]], texture2d_array<float> roadWear [[texture(16)]]) {
     return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, 0.0, roads, roadWear);
 }
 
@@ -1565,7 +1565,7 @@ fragment float4 city_holes_fs(CityOut in [[stage_in]],
                               depth2d_array<float> shadowMap [[texture(4)]],
                               texture2d_array<float> artArr [[texture(7)]],
                               texture2d<float> waterLevels [[texture(8)]],
-                              constant RoadHead &roads [[buffer(17)]], texture2d<float> roadWear [[texture(16)]]) {
+                              constant RoadHead &roads [[buffer(17)]], texture2d_array<float> roadWear [[texture(16)]]) {
     float soot;
     if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) {
         if ((holeList[0] & HOLE_DARKEN) == 0u) discard_fragment();
@@ -1577,7 +1577,7 @@ fragment float4 city_holes_fs(CityOut in [[stage_in]],
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
-                        texture2d<float> waterLevels, float soot, constant RoadHead &roads, texture2d<float> roadWear) {
+                        texture2d<float> waterLevels, float soot, constant RoadHead &roads, texture2d_array<float> roadWear) {
     // Mech Royale: bombed flat, it is charred through, with embers in it.
     float burnt = hexRuin(in.world, frame);
     soot = max(soot, 0.94 * burnt);
@@ -1597,7 +1597,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     float metal = clamp(arm.b, 0.0, 1.0);
     float specular = mp.w;
     // The streets over bridges and I-35's decks (Gfx/Roads.msl).
-    if (fac == 0u && mat <= 1u && Ng.y > 0.9) roadDeck(in.world, Ng, mat, albedo, N, rough, occl, frame, roads, albedoArr, normalArr, roadWear);
+    if (fac == 0u && mat <= 1u && Ng.y > 0.9) roadDeck(in.world, Ng, mat, albedo, N, rough, occl, frame, roads, albedoArr, roadWear);
 
     uint style = fac & 15u;
     float3 emit = float3(0.0);
@@ -1762,7 +1762,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            depth2d_array<float> shadowMap [[texture(4)]],
                            texture2d<float> cover [[texture(6)]],
                            texture2d<float> waterLevels [[texture(8)]],
-                           constant RoadHead &roads [[buffer(17)]], texture2d<float> roadWear [[texture(16)]]) {
+                           constant RoadHead &roads [[buffer(17)]], texture2d_array<float> roadWear [[texture(16)]]) {
     float3 Ng = normalize(in.normal);
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
@@ -1810,7 +1810,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     }
     float2 roadTilt = 0.0;
     if (road.cover > 0.0) {
-        RoadSurface r = roadSurface(road, in.world, Ng, frame, roads, albedoArr, normalArr, roadWear);
+        RoadSurface r = roadSurface(road, in.world, Ng, frame, roads, albedoArr, roadWear);
         s.albedo = mix(s.albedo, r.albedo, road.cover);
         s.arm = mix(s.arm, float3(r.occl, r.rough, 0.0), road.cover);
         s.ts = mix(s.ts, r.ts, road.cover);

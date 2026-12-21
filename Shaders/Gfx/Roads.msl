@@ -168,6 +168,14 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
         // The kerb, seen in relief.
         float rise = 0.0;
         if (abs(f.D) < 4.0 && h.dist < 160.0) rise = roadKerbH * roadKerbAt(links[f.best], f.s) * smoothstep(160.0, 90.0, h.dist);
+        // Drives come down through it.
+        for (uint i = 0; i < count && rise > 0.0; ++i) {
+            constant RoadLink &l = links[list[i]];
+            if (int(l.d.w) != roadPath || l.f.x != 1.0) continue;
+            float2 q = world.xz - l.a.xy;
+            float s = dot(q, l.a.zw), v = q.y * l.a.z - q.x * l.a.w;
+            if (s > -2.0 && s < l.b.x + 2.0) rise *= smoothstep(l.b.y - 0.1, l.b.y + 0.6, abs(v));
+        }
         if (rise > 0.002) {
             float2 slide = toCam.xz / max(dot(toCam, Ng), 0.02 * h.dist) * rise;
             float len = length(slide);
@@ -197,9 +205,12 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
             if (kind == roadPit) {
                 if (max(abs(s), abs(v)) < 0.9) h.pit = int(list[i]);
             } else if (h.cover < 1.0) {
-                float dx = max(-s, s - l.b.x), dy = abs(v) - l.b.y, d = max(dx, dy);
+                bool dirt = kind == roadPath && l.f.x == 2.0;
+                float dx = max(-s - l.c.z, s - l.b.x - l.c.w), dy = abs(v) - l.b.y, d = max(dx, dy);
+                // Trodden, not laid: its edges wander.
+                if (dirt && abs(d) < 1.2) d += (weatherNoise(world.xz * 0.9) - 0.5) * 0.7 + (weatherNoise(world.xz * 4.3) - 0.5) * 0.3;
                 float2 g = dx > dy ? (s < l.b.x * 0.5 ? -l.a.zw : l.a.zw) : float2(-l.a.w, l.a.z) * (v < 0.0 ? -1.0 : 1.0);
-                float cov = saturate(0.5 - d / roadWidth(g, h.ax, h.ay));
+                float cov = saturate(0.5 - d / max(roadWidth(g, h.ax, h.ay), dirt ? 0.30 : 0.0));
                 if (cov > h.cover) {
                     h.cover = cov;
                     h.path = int(list[i]);
@@ -241,7 +252,7 @@ struct RoadLook {
 };
 
 // The carriageway at a point of a link.
-static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, texture2d<float> wearTex, constant FrameUniforms &frame) {
+static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, texture2d_array<float> wearTex, constant FrameUniforms &frame) {
     int kind = int(l.d.w);
     float s = h.f.s, v = h.f.v, av = abs(v), D = h.f.D;
     float2 dir = l.a.zw, right = float2(-dir.y, dir.x);
@@ -251,16 +262,16 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
 
     // Laid in lengths, each with its own age; blotched, cracked, sealed.
     float2 uv = float2(along, v + l.f.w * 61.0);
-    float4 wear = wearTex.sample(linearRepeat, uv / 24.0);
-    float4 wide = best ? wearTex.sample(linearRepeat, uv.yx / 67.0 + 0.37) : float4(wear.rgb, 1.0);
+    float4 wear = wearTex.sample(linearRepeat, uv / 24.0, 0);
+    float4 wide = best ? wearTex.sample(linearRepeat, uv.yx / 67.0 + 0.37, 0) : float4(wear.rgb, 1.0);
     float block = floor(along / 58.0 + l.f.w * 7.0), age = roadHash(float2(block, l.f.w * 131.0));
     RoadLook o;
     o.occl = 1.0;
     o.bump = 1.0;
     float old = 0.35 + 0.65 * age;                     // older asphalt has faded grey and cracked more
-    float3 fresh = float3(0.062, 0.061, 0.060), faded = float3(0.128, 0.124, 0.115);
-    float speck = grain * grain;
-    o.albedo = mix(fresh, faded, old) * mix(1.0, speck, 0.75);
+    float3 fresh = float3(0.074, 0.071, 0.066), faded = float3(0.156, 0.147, 0.129);
+    float speck = grain;
+    o.albedo = mix(fresh, faded, old) * mix(1.0, speck, 0.55 + 0.30 * old);
     o.albedo *= 0.76 + 0.28 * wear.b + 0.24 * wide.b;
     o.rough = 0.92;
 
@@ -295,6 +306,16 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
         drip *= 0.42 + 0.58 * exp(-max(stopping, 0.0) / 16.0);
         o.albedo *= 1.0 - 0.42 * drip;
         o.rough -= 0.10 * drip;
+        // Somebody braked late: two black streaks to the stop line.
+        float skid = roadHash(float2(floor(l.f.w * 97.0) + (toEnd ? 1.0 : 2.0) + floor(l.d.x / 9.0), floor(mid * 2.0)));
+        if (best && skid > 0.55 && stopping > 0.0 && stopping < 34.0 && fine < 0.4) {
+            float from = 4.0 + 9.0 * fract(skid * 37.0), len = 6.0 + 13.0 * fract(skid * 91.0);
+            float in = saturate((stopping - from) / 0.5) * saturate((from + len - stopping) / (0.6 * len));
+            float d = abs(abs(x + (fract(skid * 53.0) - 0.5) * 0.7 + stopping * (fract(skid * 17.0) - 0.5) * 0.05) - 0.76);
+            in *= roadBand(d, 0.09, wv) * (0.45 + 0.4 * wear.b);
+            o.albedo = mix(o.albedo, float3(0.024), in);
+            o.rough -= 0.12 * in;
+        }
     }
     // Out in the junction, everybody's tyres and drips together.
     o.albedo *= 1.0 - 0.10 * (1.0 - open);
@@ -317,7 +338,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
         // Tar poured along the cracks: darker and smoother; cracks nobody has got to: thin and deep.
         float tar = smoothstep(0.25, 0.75, wear.r) * near;
         o.albedo = mix(o.albedo, float3(0.030, 0.030, 0.031), tar * 0.86);
-        o.rough = mix(o.rough, 0.48, tar);
+        o.rough = mix(o.rough, 0.74, tar);
         o.bump *= 1.0 - 0.7 * tar;
         o.albedo *= 1.0 - 0.72 * wear.g * near * smoothstep(0.2, 0.7, old);
         // The joint between two passes of the paver, on the lane line, opening here and there.
@@ -409,7 +430,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
         else if (centre == 3u) {
             // A strip of concrete between the two halves of a highway, a yellow line on either side.
             float in = roadBand(v, 0.62, wv) * lines;
-            o.albedo = mix(o.albedo, float3(0.27, 0.262, 0.242) * mix(1.0, grain, 0.5) * (0.7 + 0.5 * wear.b), in);
+            o.albedo = mix(o.albedo, float3(0.27, 0.262, 0.242) * mix(1.0, grain, 0.25) * (0.7 + 0.5 * wear.b), in);
             yellow = max(yellow, lines * roadBand(av - 1.0, 0.075, wv));
         } else if (centre == 4u) white = max(white, lines * roadBand(v, 0.06, wv) * dashW);
         else if (centre == 5u) {
@@ -445,7 +466,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     o.albedo = mix(o.albedo, float3(0.68, 0.675, 0.65) * mix(1.0, grain, 0.25), saturate(white) * mix(keep, worn, bold));
     float paint = saturate(max(max(white, yellow), green)) * worn;
     o.rough = mix(o.rough, 0.62, paint);
-    o.bump *= 1.0 - 0.5 * paint;
+    o.bump *= 1.0 - 0.8 * paint;
 
     if (fine < 0.3 && best && kind != roadLot) {
         // Manholes, in the middle of a lane; a ring of newer asphalt round each.
@@ -475,7 +496,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     if (l.d.z > 0.5 && kind != roadLot && D > -1.6) {
         float wd = roadWidth(h.f.n, h.ax, h.ay);
         float in = saturate((D + roadGutterW) / wd + 0.5);
-        float3 pan = float3(0.235, 0.228, 0.208) * mix(1.0, grain, 0.55) * (0.62 + 0.55 * wear.b);
+        float3 pan = float3(0.235, 0.228, 0.208) * mix(1.0, grain, 0.25) * (0.62 + 0.55 * wear.b);
         pan *= 1.0 - 0.5 * roadDash(along + v, 3.05, 0.018, max(ws, wv)) * step(fine, 0.15);
         o.albedo = mix(o.albedo, pan, in);
         o.albedo *= 1.0 - 0.45 * roadBand(D + roadGutterW, 0.012, wd);
@@ -498,25 +519,25 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
 }
 
 // The kerb's top and the pavement behind it.
-static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, texture2d<float> wearTex, constant FrameUniforms &frame,
+static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, texture2d_array<float> wearTex, constant FrameUniforms &frame,
                              constant RoadHead &roads) {
     float s = h.f.s, v = h.f.v, D = h.f.D;
     float2 dir = l.a.zw, right = float2(-dir.y, dir.x);
     float ws = roadWidth(dir, h.ax, h.ay), wv = roadWidth(right, h.ax, h.ay), fine = max(ws, wv);
     float wd = roadWidth(h.f.n, h.ax, h.ay);
     float along = l.d.x + s;
-    float4 wear = wearTex.sample(linearRepeat, h.p / 17.0 + l.f.w);
+    float4 wear = wearTex.sample(linearRepeat, h.p / 17.0 + l.f.w, 0);
     float walk = v < 0.0 ? l.b.z : l.b.w;
     float out = abs(v) - l.b.y;                         // across the pavement, from the kerb
     RoadLook o;
-    o.occl = 1.0; o.bump = 0.8; o.rough = 0.88;
+    o.occl = 1.0; o.bump = 0.22; o.rough = 0.88;
     float near = smoothstep(0.30, 0.06, fine);
     float3 stone = float3(0.335, 0.322, 0.292);
     // Slabs a metre and a half square, each poured and patched in its own year.
     float slab = 1.5;
     float2 g = float2(along, out - roadKerbW) / slab, id = floor(g);
     float tone = roadHash(id + l.f.w * 19.0);
-    float3 c = stone * (0.80 + 0.30 * mix(0.5, tone, 0.75)) * mix(1.0, grain, 0.7);
+    float3 c = stone * (0.80 + 0.30 * mix(0.5, tone, 0.75)) * mix(1.0, grain, 0.22);
     if (tone > 0.93) c *= float3(1.16, 1.15, 1.12);
     c *= 0.66 + 0.62 * wear.b;
     float2 q = min(fract(g), 1.0 - fract(g)) * slab;
@@ -545,8 +566,8 @@ static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, textu
             float2 b = float2(along / 0.2, (out - roadKerbW) / 0.1);
             b.x += 0.5 * fmod(floor(b.y) + 64.0, 2.0);
             float bt = roadHash(floor(b));
-            float3 brick = mix(float3(0.205, 0.090, 0.060), float3(0.270, 0.135, 0.092), mix(0.5, bt, smoothstep(0.08, 0.02, fine)));
-            brick *= mix(1.0, grain, 0.7) * (0.62 + 0.7 * wear.b);
+            float3 brick = mix(float3(0.175, 0.092, 0.068), float3(0.238, 0.142, 0.106), mix(0.5, bt, smoothstep(0.08, 0.02, fine)));
+            brick *= mix(1.0, grain, 0.3) * (0.62 + 0.7 * wear.b);
             float2 e = min(fract(b), 1.0 - fract(b)) * float2(0.2, 0.1);
             float mortar = max(roadBand(e.x, 0.005, ws), roadBand(e.y, 0.005, wv));
             brick = mix(brick, float3(0.15, 0.135, 0.115), saturate(mortar) * 0.75);
@@ -575,7 +596,7 @@ static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, textu
     float ramp = 1.0 - roadKerbAt(l, s);
     if (l.d.z > 0.5) {
         float edge = saturate((roadKerbW - D) / wd + 0.5);
-        float3 kerb = float3(0.330, 0.320, 0.292) * mix(1.0, grain, 0.6) * (0.72 + 0.42 * wear.b);
+        float3 kerb = float3(0.330, 0.320, 0.292) * mix(1.0, grain, 0.22) * (0.72 + 0.42 * wear.b);
         kerb *= 1.0 - 0.6 * roadDash(along, 3.05, 0.016, ws) * near;
         // Painted red here and there: no stopping.
         if (kind == roadTown && ramp < 0.5) {
@@ -605,18 +626,32 @@ static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, textu
 }
 
 // Drives and front paths, and the slope under a bridge.
-static RoadLook roadSlab(RoadHit h, constant RoadLink &l, float grain, texture2d<float> wearTex) {
+static RoadLook roadSlab(RoadHit h, constant RoadLink &l, float grain, texture2d_array<float> albedoArr, texture2d_array<float> wearTex) {
     float2 dir = l.a.zw, right = float2(-dir.y, dir.x);
     float ws = roadWidth(dir, h.ax, h.ay), wv = roadWidth(right, h.ax, h.ay), fine = max(ws, wv);
     float s = h.f.s, v = h.f.v;
-    float4 wear = wearTex.sample(linearRepeat, h.p / 13.0 + l.f.w);
-    bool bank = int(l.d.w) == roadBank, drive = l.f.x > 0.5;
+    float4 wear = wearTex.sample(linearRepeat, h.p / 13.0 + l.f.w, 0);
+    bool bank = int(l.d.w) == roadBank, drive = l.f.x == 1.0;
+    if (!bank && l.f.x == 2.0) {
+        // Crushed limestone and dust, pale where it is trodden, with wheel ruts and a weedy crown on the wide ones.
+        RoadLook t;
+        t.occl = 1.0; t.bump = 1.4; t.rough = 0.95;
+        float4 blot = wearTex.sample(linearRepeat, h.p / 7.0, 0);
+        float3 stone = albedoArr.sample(linearRepeat, h.p / 3.1, 27).rgb;
+        float trod = l.b.y > 2.2 ? exp(-pow((abs(v) - 0.95) / 0.42, 2.0)) : exp(-pow(v / (l.b.y * 0.62), 2.0));
+        t.albedo = stone * mix(1.0, grain, 0.45) * (0.62 + 0.42 * wear.b + 0.26 * blot.b) * (0.80 + 0.30 * trod);
+        float crown = l.b.y > 2.2 ? exp(-pow(v / 0.34, 2.0)) : 0.0;
+        float side = smoothstep(-0.9, 0.0, h.f.D);
+        t.albedo = mix(t.albedo, float3(0.120, 0.112, 0.055) * (0.6 + 0.8 * blot.b) * mix(1.0, grain, 0.6),
+                       saturate(max(crown * 0.75, side * 0.6) * smoothstep(0.30, 0.62, blot.b + (grain - 1.0) * 0.15)));
+        return t;
+    }
     float len = bank ? 4.0 : (drive ? 2.6 : 1.3);
     float2 g = float2(s / len, bank ? v / 4.0 + 0.5 : (drive ? v / (l.b.y * 2.0) + 0.5 : 0.5));
     float tone = roadHash(floor(g + float2(0, 0.001)) + l.f.w * 83.0);
     RoadLook o;
-    o.occl = 1.0; o.bump = 0.8; o.rough = 0.88;
-    float3 c = float3(0.315, 0.300, 0.268) * (0.78 + 0.22 * l.f.w + 0.16 * tone) * mix(1.0, grain, 0.7) * (0.60 + 0.70 * wear.b);
+    o.occl = 1.0; o.bump = 0.22; o.rough = 0.88;
+    float3 c = float3(0.315, 0.300, 0.268) * (0.78 + 0.22 * l.f.w + 0.16 * tone) * mix(1.0, grain, 0.24) * (0.60 + 0.70 * wear.b);
     float2 q = min(fract(g), 1.0 - fract(g)) * float2(len, bank ? 4.0 : 9.0);
     float joint = roadBand(q.x, 0.012, ws);
     if (bank) joint = max(joint, roadBand(q.y, 0.012, wv));
@@ -641,21 +676,21 @@ struct RoadSurface {
 };
 
 static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant FrameUniforms &frame, constant RoadHead &roads,
-                               texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d<float> wearTex) {
+                               texture2d_array<float> albedoArr, texture2d_array<float> wearTex) {
     constant uint *w = (constant uint *)&roads;
     constant RoadLink *links = (constant RoadLink *)(w + roads.links);
     float fine = max(length(h.ax), length(h.ay));
-    // Fine stone (`gravel`, the first of the asphalts), its own colour taken out.
-    float2 uv = h.p / 2.3;
-    float3 tex = albedoArr.sample(linearRepeat, uv, 1).rgb;
-    float grain = dot(tex, float3(0.3, 0.6, 0.1)) / 0.2266;
-    grain = mix(grain, 1.0, 0.75 * smoothstep(0.02, 0.12, fine));
+    // The stone in it (`road_grain`), 1 on average, and how it leans.
+    float3 tex = wearTex.sample(linearRepeat, h.p / 2.6, 1).rgb;
+    // Gone before the tile can be seen to repeat.
+    float close = smoothstep(0.045, 0.010, fine);
+    float grain = mix(1.0, tex.r * 2.0, close);
     RoadSurface o;
-    o.ts = normalArr.sample(linearRepeat, uv, 1).xyz * 2.0 - 1.0;
+    o.ts = float3((tex.gb * 2.0 - 1.0) * (0.42 * close), 1.0);
     o.tilt = 0.0;
     RoadLook a;
     if (h.path >= 0) {
-        a = roadSlab(h, links[h.path], grain, wearTex);
+        a = roadSlab(h, links[h.path], grain, albedoArr, wearTex);
         o.albedo = a.albedo; o.rough = a.rough; o.occl = a.occl; o.ts.xy *= a.bump;
         return o;
     }
@@ -670,7 +705,7 @@ static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant Fram
         if (h.rise > 0.0) o.tilt -= h.f.n * (0.55 * h.top * smoothstep(0.045, 0.0, h.f.D));
     }
     if (h.face > 0.0) {
-        float3 c = float3(0.285, 0.275, 0.250) * mix(1.0, grain, 0.6);
+        float3 c = float3(0.285, 0.275, 0.250) * mix(1.0, grain, 0.22);
         c *= mix(0.55, 1.0, smoothstep(0.0, 0.7, h.faceY));
         albedo += c * h.face; rough += 0.88 * h.face; occl += mix(0.55, 0.95, h.faceY) * h.face; bump += 0.6 * h.face;
         o.tilt -= h.f.n * h.face;
@@ -703,10 +738,10 @@ static float3 roadNormal(float3 N, float3 Ng, float2 tilt) {
 // The top of a bridge or of one of I-35's decks (city_fs): the same streets, by the deck's height.
 static void roadDeck(float3 world, float3 Ng, uint mat, thread float3 &albedo, thread float3 &N, thread float &rough, thread float &occl,
                      constant FrameUniforms &frame, constant RoadHead &roads, texture2d_array<float> albedoArr,
-                     texture2d_array<float> normalArr, texture2d<float> wearTex) {
+                     texture2d_array<float> wearTex) {
     RoadHit h = roadFind(world, Ng, world.y, frame, roads);
     if (h.cover <= 0.0 || mat > 1u) return;
-    RoadSurface r = roadSurface(h, world, Ng, frame, roads, albedoArr, normalArr, wearTex);
+    RoadSurface r = roadSurface(h, world, Ng, frame, roads, albedoArr, wearTex);
     float3 ts = normalize(r.ts);
     float3 n = roadNormal(normalize(float3(ts.x * 0.8, 1.0, ts.y * 0.8)), Ng, r.tilt);
     albedo = mix(albedo, r.albedo, h.cover);

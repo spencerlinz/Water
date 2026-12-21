@@ -64,7 +64,7 @@ final class WorldStream {
 
     private var heightTex: MTLTexture!
     private var coverTex: MTLTexture!
-    /// The streets, and the tile of wear they are drawn with (`Shaders/Gfx/Roads.msl`).
+    /// The streets, and what they are drawn with (`Shaders/Gfx/Roads.msl`): a tile of wear, and one of asphalt close to.
     private var roads: RoadPlan!
     private var roadWear: MTLTexture?
     private var albedoArr: MTLTexture!
@@ -233,10 +233,7 @@ final class WorldStream {
         let t0 = Date()
         uploadGround()
         roads = RoadPlan(device: device, city: city)
-        roadWear = try? MTKTextureLoader(device: device).newTexture(URL: AssetPath.root.appendingPathComponent("textures/road_wear.jpg"), options: [
-            .SRGB: false, .generateMipmaps: true, .allocateMipmaps: true, .origin: MTKTextureLoader.Origin.topLeft,
-            .textureUsage: MTLTextureUsage.shaderRead.rawValue, .textureStorageMode: MTLStorageMode.private.rawValue,
-        ])
+        roadWear = RoadPlan.wearTexture(device: device, queue: queue)
         let t1 = Date()
         buildMaterialArrays(queue: queue, library: library)
         let t2 = Date()

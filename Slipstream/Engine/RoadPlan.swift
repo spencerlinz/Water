@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import MetalKit
 import simd
 
 /// What was painted on the ground, kept as it was asked for (`CityModel.paint`, `paintLine`) rather than as the metre
@@ -104,6 +105,7 @@ final class RoadPlan {
         RoadPlan.interstate(S, &streets, &lots, city)
 
         // Side streets were laid to the edges of their district, some metres short of the avenue there: run on to it.
+        var joins: [(street: Int, end: Int, from: float2, to: float2)] = []
         for i in streets.indices where streets[i].kind == .side {
             for end in 0..<2 {
                 let n = streets[i].points.count
@@ -126,8 +128,71 @@ final class RoadPlan {
                     if ![.grass, .dryGrass, .forest, .dirt, .sidewalk, .asphalt, .parking].contains(g) { clear = false }
                     d += 1
                 }
-                if !clear { continue }
-                if end == 0 { streets[i].points[0] = p + out * best } else { streets[i].points[n - 1] = p + out * best }
+                if clear { joins.append((i, end, p, p + out * best)) }
+            }
+        }
+        // Drives and front paths, too, stop short of the street here and there.
+        var small: [(a: float2, b: float2, half: Float, drive: Bool)] = []
+        for s in S where s.width == 0 && (s.type == .parking || s.type == .sidewalk) {
+            let a = s.points[0], b = s.points[1]
+            let w = b.x - a.x, d = b.y - a.y, c = (a + b) * 0.5
+            guard Swift.min(w, d) > 0.8, Swift.min(w, d) <= 4.2 else { continue }
+            let g = city.groundType(c.x, c.y)
+            guard g == .parking || g == .asphalt || g == .sidewalk else { continue }
+            var p = w > d ? float2(a.x, c.y) : float2(c.x, a.y), q = w > d ? float2(b.x, c.y) : float2(c.x, b.y)
+            let dir = simd_normalize(q - p)
+            for t in stride(from: Float(0.5), through: 3.5, by: 0.5) {
+                if city.groundType(p.x - dir.x * t, p.y - dir.y * t) == .asphalt { p -= dir * (t + 0.3); break }
+                if city.groundType(q.x + dir.x * t, q.y + dir.y * t) == .asphalt { q += dir * (t + 0.3); break }
+            }
+            small.append((p, q, Swift.min(w, d) * 0.5, s.type == .parking))
+        }
+        // Unless something stands in the way.
+        do {
+            let n = Int(half * 2 / 16) + 1
+            var near = [[Int32]](repeating: [], count: n * n)
+            var blocked = [Bool](repeating: false, count: joins.count)
+            func box(_ j: Int) -> (float2, float2) {
+                let h = streets[joins[j].street].width * 0.5
+                let a = joins[j].from, b = joins[j].to
+                let side = abs(b.x - a.x) > abs(b.y - a.y) ? float2(0, h) : float2(h, 0)
+                return (simd_min(a, b) - side, simd_max(a, b) + side)
+            }
+            for j in joins.indices {
+                let (lo, hi) = box(j)
+                for z in Swift.max(0, Int((lo.y + half) / 16))...Swift.max(0, Swift.min(n - 1, Int((hi.y + half) / 16))) {
+                    for x in Swift.max(0, Int((lo.x + half) / 16))...Swift.max(0, Swift.min(n - 1, Int((hi.x + half) / 16))) { near[z * n + x].append(Int32(j)) }
+                }
+            }
+            func check(_ x: Float, _ z: Float, _ r: Float) {
+                let i = Int((x + half) / 16), k = Int((z + half) / 16)
+                guard i >= 0, k >= 0, i < n, k < n else { return }
+                for j in near[k * n + i] {
+                    let (lo, hi) = box(Int(j))
+                    // Off the avenue's own pavement: its lamps and signs may stand at the corner.
+                    if x > lo.x + 1 - r, x < hi.x - 1 + r, z > lo.y + 1 - r, z < hi.y - 1 + r, city.groundType(x, z) != .sidewalk, city.groundType(x, z) != .asphalt {
+                        blocked[Int(j)] = true
+                    }
+                }
+            }
+            for t in city.trees { check(t.position.x, t.position.z, 0) }
+            for p in city.props { check(p.position.x, p.position.z, 0) }
+            for b in city.boxes where b.flags & CityBox.solid != 0 {
+                let c = b.center
+                let i = Int((c.x + half) / 16), k = Int((c.z + half) / 16)
+                guard i >= 0, k >= 0, i < n, k < n, !near[k * n + i].isEmpty else { continue }
+                let g = city.heightAt(c.x, c.z)
+                if b.min.y < g + 1, b.max.y > g + 0.2 { check(c.x, c.z, Swift.min(b.max.x - b.min.x, b.max.z - b.min.z) * 0.5) }
+            }
+            for (j, e) in joins.enumerated() where !blocked[j] {
+                if e.end == 0 { streets[e.street].points[0] = e.to } else { streets[e.street].points[streets[e.street].points.count - 1] = e.to }
+                let (lo, hi) = box(j)
+                city.roadGaps.append((lo.x, hi.x, lo.y, hi.y))
+            }
+            for s in small {
+                let lo = simd_min(s.a, s.b), hi = simd_max(s.a, s.b), h = s.half * 0.9
+                let alongX = hi.x - lo.x > hi.y - lo.y
+                city.roadGaps.append((lo.x - (alongX ? 0 : h), hi.x + (alongX ? 0 : h), lo.y - (alongX ? h : 0), hi.y + (alongX ? h : 0)))
             }
         }
 
@@ -309,6 +374,41 @@ final class RoadPlan {
         }
         out += lots
         RoadPlan.yards(S, city, &out)
+        for s in small {
+            var l = Link(a: s.a, dir: simd_normalize(s.b - s.a), length: simd_distance(s.a, s.b), half: s.half)
+            l.kind = .path
+            l.rank = -1
+            l.styles.0 = s.drive ? 1 : 0
+            l.seed = Noise.hash(Int32(s.a.x * 2), Int32(s.a.y * 2), 9) * 0.5 + 0.5
+            out.append(l)
+        }
+        // Trails and dirt roads, and the paved walks across the squares.
+        for s in S where s.width > 0 && (s.type == .dirt || s.type == .plaza) {
+            if s.type == .dirt && under[key(s)] != nil && streets.contains(where: { same($0.points, s.points) }) { continue }
+            for k in 0..<(s.points.count - 1) {
+                let a = s.points[k], b = s.points[k + 1], len = simd_distance(a, b)
+                if len < 0.5 { continue }
+                let dir = (b - a) / len
+                // As far as it is still there.
+                var from: Float?, last: Float = 0
+                func add(_ f: Float, _ t: Float) {
+                    var l = Link(a: a + dir * f, dir: dir, length: t - f, half: s.width * 0.5)
+                    l.kind = .path
+                    l.rank = -1
+                    l.styles.0 = s.type == .dirt ? 2 : 0
+                    l.seed = 0.4
+                    l.phase = f
+                    let turn = s.type == .dirt ? s.width * 0.18 : 0
+                    l.ext = (f <= 0.1 && k > 0 ? turn : 0, t >= len - 0.1 && k < s.points.count - 2 ? turn : 0)
+                    out.append(l)
+                }
+                for i in 0...Int(len) {
+                    let t = Float(i), p = a + dir * t
+                    if city.groundType(p.x, p.y) == s.type { if from == nil { from = i == 0 ? 0 : t - 0.5 }; last = t } else if let f = from, t - last > 1.5 { add(f, last + 0.5); from = nil }
+                }
+                if let f = from { add(f, last > len - 1.5 ? len : last + 0.5) }
+            }
+        }
         // Tree pits in the pavements.
         for t in city.trees where city.groundType(t.position.x, t.position.z) == .sidewalk {
             let p = float2(t.position.x, t.position.z)
@@ -334,7 +434,7 @@ final class RoadPlan {
             let reach: Float
             switch l.kind {
             case .pit: reach = 0.4
-            case .path: reach = 0.6
+            case .path: reach = 1.6
             case .bank: reach = 0
             default: reach = l.half + Swift.max(l.walkL, l.walkR) + 5
             }
@@ -397,6 +497,44 @@ final class RoadPlan {
         }
         buffer = device.makeBuffer(bytes: words, length: words.count * 4, options: .storageModeShared)
         print(String(format: "roads: %d links, %d decks, %d KB in %.2fs", links.count, decks.count, words.count / 256, Date().timeIntervalSince(t0)))
+    }
+
+    /// The streets' two textures as one array (slice 0 `road_wear`, 24 m of it; slice 1 `road_grain`, four tiles of 1.3 m).
+    static func wearTexture(device: MTLDevice, queue: MTLCommandQueue) -> MTLTexture? {
+        let loader = MTKTextureLoader(device: device), dir = AssetPath.root.appendingPathComponent("textures")
+        func load(_ name: String) -> MTLTexture? {
+            try? loader.newTexture(URL: dir.appendingPathComponent(name), options: [
+                .SRGB: false, .origin: MTKTextureLoader.Origin.topLeft,
+                .textureUsage: MTLTextureUsage.shaderRead.rawValue, .textureStorageMode: MTLStorageMode.private.rawValue,
+            ])
+        }
+        let size = 2048
+        let d = MTLTextureDescriptor()
+        d.textureType = .type2DArray
+        d.pixelFormat = .rgba8Unorm
+        d.width = size
+        d.height = size
+        d.arrayLength = 2
+        d.mipmapLevelCount = 12
+        d.usage = [.shaderRead, .renderTarget]
+        d.storageMode = .private
+        guard let wear = load("road_wear.jpg"), let grain = load("road_grain.jpg"), wear.pixelFormat == .rgba8Unorm || wear.pixelFormat == .bgra8Unorm,
+              let t = device.makeTexture(descriptor: { d.pixelFormat = wear.pixelFormat; return d }()),
+              let cb = queue.makeCommandBuffer(), let blit = cb.makeBlitCommandEncoder() else {
+            print("roads: no wear textures")
+            return nil
+        }
+        blit.copy(from: wear, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: size, height: size, depth: 1),
+                  to: t, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        for k in 0..<4 {
+            blit.copy(from: grain, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                      sourceSize: MTLSize(width: size / 2, height: size / 2, depth: 1), to: t, destinationSlice: 1, destinationLevel: 0,
+                      destinationOrigin: MTLOrigin(x: k % 2 * size / 2, y: k / 2 * size / 2, z: 0))
+        }
+        blit.generateMipmaps(for: t)
+        blit.endEncoding()
+        cb.commit()
+        return t
     }
 
     /// Where a ray from `p` along `dir` crosses the line from `a` to `b`: how far along each, and the line's length.
@@ -527,33 +665,27 @@ final class RoadPlan {
             let w = b.x - a.x, d = b.y - a.y
             let c = (a + b) * 0.5
             guard Swift.min(w, d) > 0.8 else { continue }
-            let small = Swift.min(w, d) <= 4.2
-            if s.type == .sidewalk && !small { continue }
+            if s.type == .sidewalk || Swift.min(w, d) <= 4.2 { continue }
             let g = city.groundType(c.x, c.y)
             guard g == .parking || g == .asphalt || g == .sidewalk else { continue }
             let alongX = w > d
             var l = Link(a: alongX ? float2(a.x, c.y) : float2(c.x, a.y), dir: alongX ? float2(1, 0) : float2(0, 1),
                          length: Swift.max(w, d), half: Swift.min(w, d) * 0.5)
             l.seed = Noise.hash(Int32(c.x * 2), Int32(c.y * 2), 9) * 0.5 + 0.5
-            if small {
-                l.kind = .path
-                l.rank = -1
-                l.styles.0 = s.type == .parking ? 1 : 0
-            } else {
-                l.kind = .lot
-                l.rank = 0
-                // A yard round a building has no stalls.
-                var built = false
-                for dx in -1...1 { for dz in -1...1 {
-                    for i in grid[k(c.x + Float(dx) * 64, c.y + Float(dz) * 64)] ?? [] {
-                        let q = buildings[i]
-                        if q.x0 < b.x - 1 && q.x1 > a.x + 1 && q.z0 < b.y - 1 && q.z1 > a.y + 1 { built = true }
-                    }
-                } }
-                l.styles.0 = !built && l.half > 7 ? 1 : 0
-                l.kerb = !built
-                RoadPlan.stalls(&l)
-            }
+            l.kind = .lot
+            l.rank = 0
+            // A yard round a building has no stalls.
+            var built: Float = 0
+            for dx in -1...1 { for dz in -1...1 {
+                for i in grid[k(c.x + Float(dx) * 64, c.y + Float(dz) * 64)] ?? [] {
+                    let q = buildings[i]
+                    built += Swift.max(0, Swift.min(q.x1, b.x) - Swift.max(q.x0, a.x)) * Swift.max(0, Swift.min(q.z1, b.y) - Swift.max(q.z0, a.y))
+                }
+            } }
+            let yard = built > 0.25 * w * d
+            l.styles.0 = !yard && l.half > 7 ? 1 : 0
+            l.kerb = !yard
+            RoadPlan.stalls(&l)
             out.append(l)
         }
     }

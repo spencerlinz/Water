@@ -252,6 +252,16 @@ the pilot's head, so they're seen on the way in rather than from the seat. Looki
 looking down the white chest below the window. The glass is not drawn for its own pilot. Spear, jab, shield and bubble all work from the
 seat as before.
 
+Its window is a slit with the eye close behind it, so the helm moving against the eye moves its frame a long way
+across the view. With the shield up the torso turns 17° into its guard and leans 6° behind it, and the brace drops the
+hips, which the eye follows a little of. The view stays on the aim, so the visor's sill rose over the view and
+jumped with every step (from the seat, the cab covered 26–79% of the screen while walking behind the shield). So for its
+own pilot the helm is drawn kept round their eye (`Game.gabrielSeatTorso`): turned back by the guard about the seat's
+eye, and moved with the eye as it rides the steps. The cab stays still and the world moves past; held up, the shield's
+back fills the lower middle of the view, steady. Others see the helm as posed. `--gabriel-shield-shots <dir>` films
+every frame from the seat with the shield up (held, turning, walking, rounds striking it; `SHIELD_DOWN=1` for the same
+with it down, `SHIELD_OUTSIDE=1` from outside).
+
 Its panel (`MechHUDStyle.cleric`, `HUDMechStyle.swift`) matches the cab. The labels and ready bars are the cyan of
 its displays, and the backing is its dark steel with a little blue in it. The armour bar and the corner brackets are
 the gold of its trim. It has no stripes, because the overhead release handle is the only striped thing in the cab.

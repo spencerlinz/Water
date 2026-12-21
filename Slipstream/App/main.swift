@@ -190,6 +190,10 @@ if let i = arguments.firstIndex(of: "--gabriel-cockpit-shots"), i + 1 < argument
     CockpitShotsGabriel.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--gabriel-shield-shots"), i + 1 < arguments.count {
+    ShieldShotsGabriel.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--phasm-hud-shots"), i + 1 < arguments.count {
     PhasmHudShots.run(directory: arguments[i + 1])
     exit(0)

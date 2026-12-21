@@ -101,6 +101,27 @@ extension Game {
         p.torso * float4x4(translation: Mech.gabrielHinge * Mech.size) * float4x4(rotationX: -angle)
     }
 
+    /// GABRIEL's helm as its pilot sees it from the seat, kept square round their eye. Its window is a slit and their eye
+    /// is close behind it, so the helm moving against the eye moves its frame across the view a long way: with the shield
+    /// up the torso turns into its guard and leans behind it (`clericUpperBody`, `guardTurn`, `guardLean`) while the
+    /// view stays on the aim, and the brace drops the hips, which the eye follows a little of (`mechFeel`), so the
+    /// visor's sill rose over the view and jumped with every step. For them the helm is turned back by the guard about
+    /// the seat's eye, and moved with the eye (`eye`, where the view is from) as it rides the steps: steady round them,
+    /// the world moving past. (From outside nobody sees the helm's inside, and it is drawn as posed.)
+    static func gabrielSeatTorso(_ p: Mech.Pose, _ m: Mech, eye: float3?) -> float4x4 {
+        var t = p.torso
+        let seat = t.transformPoint(m.spec.cockpit)
+        let g = m.guardEase
+        if g > 0 {
+            let unturn = simd_quatf(angle: Mech.guardTurn * g, axis: float3(0, 1, 0))
+            let right = normalize(unturn.act(t.transformDir(float3(1, 0, 0))))
+            let back = float4x4(simd_quatf(angle: Mech.guardLean * g, axis: right) * unturn)
+            t = float4x4(translation: seat) * back * float4x4(translation: -seat) * t
+        }
+        if let eye, length(eye - seat) < Mech.size * 0.5 { t = float4x4(translation: eye - seat) * t }
+        return t
+    }
+
     /// The right fist's palm at the wrist, bent by `wrist`, from its forearm.
     static func gabrielPalm(_ fore: float4x4, wrist: Float) -> float4x4 {
         fore * float4x4(translation: Mech.gabrielWrist * Mech.size) * float4x4(rotationX: wrist)
@@ -333,21 +354,24 @@ extension Presenter {
     /// GABRIEL's cab and boarding gear (`MechBoardingCleric.swift`): the visor on its chin hinge and its window (not drawn
     /// for the one looking out through it), the two rams that swing it, and its right fist's fingers and thumb, shut or
     /// open.
-    func addGabrielCab(_ look: MechLook, _ m: Mech, _ p: Mech.Pose, _ put: (Model, float4x4) -> Void) {
+    func addGabrielCab(_ look: MechLook, _ m: Mech, _ p: Mech.Pose, eye: float3, _ put: (Model, float4x4) -> Void) {
         guard let visorPart = look.parts["visor"] else { return }
         let k = Mech.size
         let boarding = Game.boarding(m) ? game.boardingState(m, game.pose(of: m, boarding: false)).boarding : nil
-        let visor = Game.gabrielVisorFrame(p, angle: Game.gabrielVisorAngle(m))
+        // Seen from the seat, steady round the pilot's eye whatever the shield and the steps do (`gabrielSeatTorso`).
+        var helm = p
+        if glassHidden == m.id { helm.torso = Game.gabrielSeatTorso(p, m, eye: boarding == nil ? eye : nil) }
+        let visor = Game.gabrielVisorFrame(helm, angle: Game.gabrielVisorAngle(m))
         addPiece(look, m, "visor", visor, put)
         // The saddle, the grips and the instruments (`Tools/build_mech_cleric.py`, `cockpit`), fixed in the helm.
-        addPiece(look, m, "cockpit", p.torso, put)
+        addPiece(look, m, "cockpit", helm.torso, put)
         if glassHidden != m.id { addPiece(look, m, "visor_glass", visor, put) }
         if let base = look.parts["torso"]?.points, let body = look.parts["ram_body"], let rod = look.parts["ram_rod"] {
             let lugs = visorPart.points
-            let up = p.torso.transformDir(float3(0, 1, 0))
+            let up = helm.torso.transformDir(float3(0, 1, 0))
             for key in ["R", "L"] {
                 guard let b0 = base["ram" + key], let lug = lugs["lug" + key] else { continue }
-                let a = p.torso.transformPoint(b0 * k), b = visor.transformPoint(lug * k)
+                let a = helm.torso.transformPoint(b0 * k), b = visor.transformPoint(lug * k)
                 put(body.model, body.matrix(Game.pointing(from: a, to: b, up: up)))
                 put(rod.model, rod.matrix(Game.pointing(from: b, to: a, up: up)))
             }

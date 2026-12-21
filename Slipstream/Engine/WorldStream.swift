@@ -64,6 +64,9 @@ final class WorldStream {
 
     private var heightTex: MTLTexture!
     private var coverTex: MTLTexture!
+    /// The streets, and the tile of wear they are drawn with (`Shaders/Gfx/Roads.msl`).
+    private var roads: RoadPlan!
+    private var roadWear: MTLTexture?
     private var albedoArr: MTLTexture!
     /// The wall art (`CityArt`), one picture per layer.
     private var artArr: MTLTexture!
@@ -229,6 +232,11 @@ final class WorldStream {
         guard buildPipelines(library) else { return nil }
         let t0 = Date()
         uploadGround()
+        roads = RoadPlan(device: device, city: city)
+        roadWear = try? MTKTextureLoader(device: device).newTexture(URL: AssetPath.root.appendingPathComponent("textures/road_wear.jpg"), options: [
+            .SRGB: false, .generateMipmaps: true, .allocateMipmaps: true, .origin: MTKTextureLoader.Origin.topLeft,
+            .textureUsage: MTLTextureUsage.shaderRead.rawValue, .textureStorageMode: MTLStorageMode.private.rawValue,
+        ])
         let t1 = Date()
         buildMaterialArrays(queue: queue, library: library)
         let t2 = Date()
@@ -1280,6 +1288,8 @@ final class WorldStream {
         enc.setFragmentTexture(normalArr, index: 1)
         enc.setFragmentTexture(armArr, index: 2)
         enc.setFragmentTexture(artArr, index: 7)
+        enc.setFragmentBuffer(roads.buffer, offset: 0, index: 17)
+        enc.setFragmentTexture(roadWear, index: 16)
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
             enc.setRenderPipelineState(pTerrain)
             enc.setCullMode(.none)

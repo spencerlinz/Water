@@ -377,7 +377,7 @@ struct CollapseHeap {
         }
         out.field = field
         out.boxes = collision(field)
-        out.mesh = drawn(field, s, building: bi, down: ids.filter(isDown), ownBoxes: ownBoxes, city: city)
+        out.mesh = drawn(field, s, building: bi, down: ids.filter(isDown), ownBoxes: ownBoxes, boxesOf: boxesOf, city: city)
         return out
     }
 
@@ -428,7 +428,7 @@ struct CollapseHeap {
     /// with their faces still on. Each lump is placed by its cell and each slab by its part, so they stay put as the heap
     /// grows round them.
     private static func drawn(_ f: HeapField, _ s: CityStructure, building bi: Int32, down: [UInt32], ownBoxes: (UInt32) -> [AABB],
-                              city: CityModel) -> HoleMesh {
+                              boxesOf: [UInt32: [Int32]], city: CityModel) -> HoleMesh {
         var mesh = HoleMesh()
         let b = s.buildings[Int(bi)]
         let cell = HeapField.cell
@@ -505,7 +505,30 @@ struct CollapseHeap {
             let face = UInt32(mat.rawValue) | UInt32(pi.kind.isWall ? CityTint.lightConcrete : 0) << 8
             let boxes = ownBoxes(id)
             switch pi.kind {
-            case .slab, .roof:
+            case .roof:
+                // A pitched roof's slopes, down in big slabs either side of where its ridge was, tiles up, lying nearly
+                // flat on the heap: the roof as it fell (`Game.roofSlabs`), not a scatter of tiles.
+                guard let box = (boxesOf[id] ?? []).lazy.map({ city.boxes[Int($0)] }).first(where: { $0.part == id }) else { continue }
+                let alongX = box.shape == .gableX
+                let a0 = alongX ? r.min.x : r.min.z, a1 = alongX ? r.max.x : r.max.z
+                let midB = alongX ? (r.min.z + r.max.z) * 0.5 : (r.min.x + r.max.x) * 0.5
+                let across = (alongX ? box.max.z - box.min.z : box.max.x - box.min.x) * 0.5
+                let tiles = UInt32(box.mat.rawValue) | UInt32(box.tint) << 8
+                let along = Swift.max(1, Int(((a1 - a0) / 2.8).rounded()))
+                for side in [Float(-1), 1] {
+                    for i in 0..<along {
+                        let ac = a0 + (a1 - a0) * (Float(i) + 0.5) / Float(along) + rng.range(-0.3, 0.3)
+                        let bc = midB + side * across * rng.range(0.4, 0.6)
+                        let at = alongX ? float2(ac, bc) : float2(bc, ac)
+                        guard let y = surface(f, at) else { continue }
+                        let hA = (a1 - a0) / Float(along) * 0.5 * rng.range(0.8, 0.95), hB = across * 0.5 * rng.range(0.75, 0.95)
+                        let size = alongX ? float3(hA, 0.11, hB) : float3(hB, 0.11, hA)
+                        let m = float4x4(translation: float3(at.x, y + 0.06 + (side > 0 ? 0.12 : 0), at.y)) * float4x4(rotationY: rng.range(-0.15, 0.15))
+                            * float4x4(rotationX: rng.range(-0.14, 0.14)) * float4x4(rotationZ: rng.range(-0.14, 0.14))
+                        plate(&mesh, m, size, top: tiles, core: UInt32(CityMat.wood.rawValue))
+                    }
+                }
+            case .slab:
                 let count = Swift.min(4, 1 + Int((r.max.x - r.min.x) * (r.max.z - r.min.z) / 18))
                 for _ in 0..<count {
                     let at = float2(rng.range(r.min.x, r.max.x), rng.range(r.min.z, r.max.z))

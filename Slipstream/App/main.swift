@@ -289,6 +289,10 @@ if let i = arguments.firstIndex(of: "--collapse-shots"), i + 1 < arguments.count
     CollapseShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--house-shots"), i + 1 < arguments.count {
+    HouseShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--pieces-shots"), i + 1 < arguments.count {
     PiecesShots.run(directory: arguments[i + 1])
     exit(0)

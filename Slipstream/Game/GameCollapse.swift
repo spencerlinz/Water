@@ -68,6 +68,26 @@ struct DebrisChunk {
     /// How long it lies once it has landed before it fades: a building's a moment (its heap is what stays), a piece's
     /// out in the open longer (it leaves none, `GamePieces.swift`).
     var linger: Float = 2.6
+    /// A slab of a pitched roof (`roofSlabs`): thin (its own y), and big. Where it comes down on something it doesn't
+    /// tumble or fly apart: it tips over flat onto it, pivoting on its low edge, cracks in two if it lands hard, and
+    /// sinks into the heap at the end rather than shrinking.
+    var slab = false
+    /// How fast a slab is tipping over flat, once it lies on something; and how far over what is under it it lies (one
+    /// side of a roof comes down on the other).
+    var tip: Float = 0
+    var lift: Float = 0
+    /// What it turns about as it falls, from its middle in its own frame (zero: its middle). A slab of roof turns about
+    /// its eaves' edge, its ridge edge going down, as a roof does when its walls go from under it.
+    var pivot = float3.zero
+
+    /// How low a slab's lowest corner comes: while it is still steep, a little into what it lands on (its eaves into the
+    /// top of the wall, so it doesn't jump up as it starts to fall), and flat on it, or on the other side's, once over.
+    var slabRest: Float {
+        var n = rot.act(float3(0, 1, 0))
+        if n.y < 0 { n = -n }
+        let lean = acos(Swift.min(1, n.y))
+        return floor + lift * simd_clamp(1 - lean / 0.4, 0, 1) - 0.22 * simd_clamp(lean / 0.35, 0, 1)
+    }
 }
 
 /// What the game keeps of buildings coming down (`Game.collapse`).
@@ -899,6 +919,16 @@ extension Game {
                 guard made < perPart else { break }
                 let size = box.max - box.min
                 guard size.x > 0.02, size.y > 0.02, size.z > 0.02 else { continue }
+                // A pitched roof keeps its shape: its slopes break into a few big slabs, not a block of pieces filling
+                // the box round it (whose corners stood up over the slopes, higher than the roof had been).
+                if box.shape == .gableX || box.shape == .gableZ {
+                    let slabs = roofSlabs(box, hub: hub, rng: &rng)
+                    collapse.debris += slabs
+                    made += slabs.count
+                    // (It folds in and tips flat as it comes down: that takes it a little longer to settle.)
+                    longest = Swift.max(longest, (2 * Swift.max(0, r.min.y - floor) / 9.8).squareRoot() + 0.9)
+                    continue
+                }
                 var n = SIMD3<Int>(Swift.max(1, Int((size.x / piece).rounded(.up))), Swift.max(1, Int((size.y / piece).rounded(.up))),
                                    Swift.max(1, Int((size.z / piece).rounded(.up))))
                 while n.x * n.y * n.z > perPart - made && (n.x > 1 || n.y > 1 || n.z > 1) {
@@ -1056,9 +1086,11 @@ extension Game {
             c.age += dt
             if c.rest > 0 {
                 c.rest += dt
-                // Lying a while, then gone into the heap and the dust.
-                if c.rest > c.linger { c.scale -= dt / 1.2 }
-                if c.scale <= 0 || c.age > c.linger + 6.4 {
+                // Lying a while, then gone into the heap and the dust; a slab of roof sinks into it.
+                if c.rest > c.linger {
+                    if c.slab { c.pos.y -= dt * 0.35 } else { c.scale -= dt / 1.2 }
+                }
+                if c.scale <= 0 || c.age > c.linger + 6.4 || (c.slab && c.rest > c.linger + 1.6) {
                     collapse.debris.swapAt(i, collapse.debris.count - 1)
                     collapse.debris.removeLast()
                     continue
@@ -1067,14 +1099,29 @@ extension Game {
                 c.vel.y -= 9.8 * dt
                 c.pos += c.vel * dt
                 let w = length(c.spin)
-                if w > 1e-4 { c.rot = simd_normalize(simd_quatf(angle: w * dt, axis: c.spin / w) * c.rot) }
+                if w > 1e-4 {
+                    let at = c.pos + c.rot.act(c.pivot)
+                    c.rot = simd_normalize(simd_quatf(angle: w * dt, axis: c.spin / w) * c.rot)
+                    c.pos = at - c.rot.act(c.pivot)
+                }
                 if length(float2(c.pos.x, c.pos.z) - c.sampledAt) > 0.6 {
                     c.floor = world.groundHeight(at: c.pos, radius: 0.2)
                     c.sampledAt = float2(c.pos.x, c.pos.z)
                 }
                 let ax = c.rot.act(float3(1, 0, 0)), ay = c.rot.act(float3(0, 1, 0)), az = c.rot.act(float3(0, 0, 1))
                 let low = (abs(ax.y) * c.half.x + abs(ay.y) * c.half.y + abs(az.y) * c.half.z) * c.scale
-                if c.pos.y - low < c.floor {
+                if c.slab {
+                    // (What it lies on may go from under it: a floor giving way under the roof that came down on it. Once
+                    // down, it doesn't climb onto the heap landing round it.)
+                    if Int(c.age * 4) != Int((c.age - dt) * 4) {
+                        let g = world.groundHeight(at: c.pos, radius: 0.2)
+                        c.floor = c.tip > 0 ? Swift.min(c.floor, g) : g
+                    }
+                    if c.tip > 0 && c.pos.y - low > c.slabRest + 0.05 { c.tip = 0 }
+                    if c.tip > 0 || c.pos.y - low < c.slabRest {
+                        tipOver(&c, dt: dt, into: &born)
+                    }
+                } else if c.pos.y - low < c.floor {
                     c.pos.y = c.floor + low
                     if !c.broke && c.vel.y < -3.5 {
                         c.broke = true
@@ -1094,6 +1141,155 @@ extension Game {
             }
             collapse.debris[i] = c
             i += 1
+        }
+    }
+
+    /// The slabs a section of pitched roof (`box`, `.gableX` or `.gableZ`) breaks into: each slope in one or two along
+    /// the ridge (and in two down the slope on a big roof), lying just where the slope was, tiles up. As they drop they
+    /// fold in, turning about their eaves so the ridge goes down first, the eaves spreading out a little over the walls
+    /// going from under them, as a roof does when its walls give way; where they come down they tip over flat
+    /// (`tipOver`). So they stay on the slope or under it all the way.
+    private func roofSlabs(_ box: CityBox, hub: float2, rng: inout SplitMix) -> [DebrisChunk] {
+        let alongX = box.shape == .gableX
+        let mid = (box.min + box.max) * 0.5
+        let a = (alongX ? box.max.z - box.min.z : box.max.x - box.min.x) * 0.5
+        let h = box.max.y - box.min.y
+        let length = alongX ? box.max.x - box.min.x : box.max.z - box.min.z
+        guard a > 0.2, h > 0.05, length > 0.2 else { return [] }
+        let slope = (a * a + h * h).squareRoot()
+        let pitch = atan2(h, a)
+        let thick: Float = 0.22
+        let tiles = UInt32(box.mat.rawValue) | UInt32(box.tint) << 8
+        // Under the tiles, and where it broke: the timbers.
+        let timber = UInt32(CityMat.wood.rawValue)
+        let along = Swift.max(1, Int((length / 2.8).rounded()))
+        let down = slope > 5.5 ? 2 : 1
+        let ridgeDir: float3 = alongX ? float3(1, 0, 0) : float3(0, 0, 1)
+        let start = alongX ? box.min.x : box.min.z
+        // One side comes down on top of the other.
+        let over: Float = rng.chance(0.5) ? 1 : -1
+        var out: [DebrisChunk] = []
+        for side in [Float(-1), 1] {
+            // Turned about the ridge: tiles up, its own z (x, for a ridge along z) down the slope and out on the +z (+x)
+            // side, up it toward the ridge on the other.
+            let turn = alongX ? simd_quatf(angle: side * pitch, axis: float3(1, 0, 0)) : simd_quatf(angle: -side * pitch, axis: float3(0, 0, 1))
+            let normal = turn.act(float3(0, 1, 0))
+            let downSlope = turn.act(alongX ? float3(0, 0, 1) : float3(1, 0, 0)) * side
+            let outward: float3 = alongX ? float3(0, 0, side) : float3(side, 0, 0)
+            // Folding in: turning back toward flat, the ridge edge going down first.
+            let fold: float3 = alongX ? float3(-side, 0, 0) : float3(0, 0, side)
+            for i in 0..<along {
+                let a0 = start + length * Float(i) / Float(along), a1 = start + length * Float(i + 1) / Float(along)
+                for j in 0..<down {
+                    let u0 = slope * Float(j) / Float(down), u1 = slope * Float(j + 1) / Float(down)
+                    let ridge = float3(alongX ? (a0 + a1) * 0.5 : mid.x, box.max.y, alongX ? mid.z : (a0 + a1) * 0.5)
+                    let c = ridge + downSlope * ((u0 + u1) * 0.5) - normal * (thick * 0.5)
+                    let hAlong = (a1 - a0) * 0.5 * rng.range(0.975, 0.995), hDown = (u1 - u0) * 0.5 * rng.range(0.975, 0.995)
+                    let half = alongX ? float3(hAlong, thick * 0.5, hDown) : float3(hDown, thick * 0.5, hAlong)
+                    // Tiles on top, and on the eaves' edge and the gable ends; timber under it and where it broke.
+                    var outer: UInt8 = 8
+                    if j == down - 1 { outer |= side > 0 ? (alongX ? 32 : 2) : (alongX ? 16 : 1) }
+                    if i == 0 { outer |= alongX ? 1 : 16 }
+                    if i == along - 1 { outer |= alongX ? 2 : 32 }
+                    let floor = world.groundHeight(at: c, radius: 0.2)
+                    // Folded about flat by the time it is down, some a little past it, sagging into a V.
+                    let fall = (2 * Swift.max(0.3, c.y - floor) / 9.8).squareRoot()
+                    let w = pitch / fall * rng.range(0.8, 1.25)
+                    let vel = outward * rng.range(0.15, 0.45) + ridgeDir * rng.range(-0.05, 0.05) + float3(0, rng.range(-0.25, 0), 0)
+                    let spin = fold * w + float3(rng.range(-0.03, 0.03), rng.range(-0.02, 0.02), rng.range(-0.03, 0.03))
+                    var chunk = DebrisChunk(pos: c, half: half, vel: vel, rot: turn, spin: spin, origin: c, info: tiles, core: timber, outer: outer,
+                                            floor: floor, sampledAt: float2(c.x, c.z), hub: hub)
+                    chunk.slab = true
+                    chunk.pivot = alongX ? float3(0, -half.y, side * half.z) : float3(side * half.x, -half.y, 0)
+                    chunk.linger = 3.2
+                    chunk.lift = (side == over ? thick : 0) + rng.range(0, 0.03)
+                    out.append(chunk)
+                }
+            }
+        }
+        return out
+    }
+
+    /// A slab of roof (`roofSlabs`) on what it came down on: it cracks in two if it came down hard, then tips over flat
+    /// onto it, faster and faster, about its low edge, and lies there.
+    private func tipOver(_ c: inout DebrisChunk, dt: Float, into born: inout [DebrisChunk]) {
+        let hit = -c.vel.y
+        if !c.broke && hit > 3.5 {
+            c.broke = true
+            crack(&c, hit: hit, into: &born)
+        }
+        let keep = exp(-5 * dt)
+        c.vel = float3(c.vel.x * keep, 0, c.vel.z * keep)
+        c.tip = Swift.min(3, Swift.max(c.tip, length(c.spin), 0.4) + 7 * dt)
+        c.spin = .zero
+        var n = c.rot.act(float3(0, 1, 0))
+        if n.y < 0 { n = -n }
+        let lean = acos(Swift.min(1, n.y))
+        if lean > 0.02 {
+            // About its lowest corner: that edge stays where it came down (on the wall top, the floor), the rest going
+            // over onto it, into the house.
+            var low = c.pos
+            for k in 0..<8 {
+                let h = c.half * c.scale
+                let p = c.pos + c.rot.act(float3(k & 1 == 0 ? -h.x : h.x, k & 2 == 0 ? -h.y : h.y, k & 4 == 0 ? -h.z : h.z))
+                if p.y < low.y || k == 0 { low = p }
+            }
+            let q = simd_quatf(angle: Swift.min(lean, c.tip * dt), axis: normalize(cross(n, float3(0, 1, 0))))
+            c.rot = simd_normalize(q * c.rot)
+            c.pos = low + q.act(c.pos - low)
+        }
+        // Down on what it lies on as it now lies.
+        let ax = c.rot.act(float3(1, 0, 0)), ay = c.rot.act(float3(0, 1, 0)), az = c.rot.act(float3(0, 0, 1))
+        let now = (abs(ax.y) * c.half.x + abs(ay.y) * c.half.y + abs(az.y) * c.half.z) * c.scale
+        c.pos.y = c.slabRest + now
+        if lean <= 0.02 && length(float2(c.vel.x, c.vel.z)) < 0.15 {
+            c.vel = .zero
+            c.tip = 0
+            c.rest = 0.001
+        }
+    }
+
+    /// A slab of roof landing hard breaks in two across its length, the halves a little apart and askew, and dust
+    /// bursts out from under it.
+    private func crack(_ c: inout DebrisChunk, hit: Float, into born: inout [DebrisChunk]) {
+        var rng = SplitMix(UInt64(c.origin.x.bitPattern) &* 0x9E37_79B9_7F4A_7C15 ^ UInt64(c.origin.z.bitPattern) << 21
+                           ^ UInt64(c.origin.y.bitPattern) &* 0xBF58_476D_1CE4_E5B9)
+        let k = c.half.x >= c.half.z ? 0 : 2
+        guard c.half[k] > 0.7 else { return }
+        let axis: float3 = k == 0 ? float3(1, 0, 0) : float3(0, 0, 1)
+        let across: float3 = k == 0 ? float3(0, 0, 1) : float3(1, 0, 0)
+        let full = c.half[k]
+        let ha = full * rng.range(0.4, 0.6), hb = full - ha
+        let worldAxis = c.rot.act(axis)
+        c.pivot = .zero
+        var b = c
+        c.half[k] = ha * 0.985
+        c.pos -= worldAxis * (full - ha)
+        c.origin -= axis * (full - ha)
+        c.outer &= ~UInt8(k == 0 ? 2 : 32)
+        b.half[k] = hb * 0.985
+        b.pos += worldAxis * (full - hb)
+        b.origin += axis * (full - hb)
+        b.outer &= ~UInt8(k == 0 ? 1 : 16)
+        // Apart a little, along the ground, and each askew.
+        let flat = float3(worldAxis.x, 0, worldAxis.z)
+        let apart = length(flat) > 0.1 ? normalize(flat) : float3(1, 0, 0)
+        c.vel += -apart * rng.range(0.2, 0.5)
+        b.vel += apart * rng.range(0.2, 0.5)
+        c.rot = simd_normalize(simd_quatf(angle: rng.range(-0.12, 0.12), axis: c.rot.act(across)) * c.rot)
+        b.rot = simd_normalize(simd_quatf(angle: rng.range(-0.12, 0.12), axis: b.rot.act(across)) * b.rot)
+        born.append(b)
+        // Dust out from under it, along the ground.
+        let dust = Game.dustColor(CityMat(rawValue: UInt8(c.core & 0xFF)) ?? .concrete)
+        for _ in 0..<(2 + rng.int(2)) {
+            let a = rng.range(0.18, 0.32)
+            let life = rng.range(3, 6)
+            let dir = float2(cos(rng.range(0, 2 * .pi)), sin(rng.range(0, 2 * .pi)))
+            let out = rng.range(1.5, 2 + hit * 0.4)
+            effects.add(Effects.Particle(pos: float3(c.pos.x + dir.x * 1.2, c.floor + rng.range(0.2, 0.8), c.pos.z + dir.y * 1.2),
+                                         vel: float3(dir.x * out, rng.range(0.3, 1.4), dir.y * out),
+                                         life: life, maxLife: 6, size: rng.range(1.2, 2.4), growth: 1.8,
+                                         color: float4(dust.x * a, dust.y * a, dust.z * a, a), gravity: -0.06, drag: 1.3, floor: c.floor + 0.1))
         }
     }
 

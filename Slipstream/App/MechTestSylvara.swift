@@ -136,7 +136,7 @@ extension MechTest {
               owned.filter { $0.item.mechFeature != nil }.map(\.name) == ["SPECIAL ROUNDS", "SYLVARA RIFLE MK II", "SYLVARA WINGS MK II", "SYLVARA ARMOR MK II"] && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true }
                 && !game.royaleBuy(RoyaleShopItem.mechArmor.rawValue, me),
               owned.filter { $0.item.mechKind != nil || $0.item.mechFeature != nil }.map(\.name).joined(separator: ", "))
-        step(Mech.dropTime + 0.3)
+        step(game.dropWait + 0.3)
 
         // MARK: climbing in
 

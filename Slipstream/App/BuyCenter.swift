@@ -11,6 +11,8 @@ import simd
 struct BuyCenterState {
     enum Tab { case supplies, gunsmith }
     var tab = Tab.supplies
+    /// Downpour's supplies come in pages: the weapons, the gear, the mech (`Game.downpourPage`).
+    var page = 0
     /// The gun being worked on: 0 the main gun, 1 the sidearm.
     var slot = 0
     var part = GunPart.sight
@@ -162,6 +164,7 @@ final class BuyCenter {
                 gun(15, .autoShotgun, "Automatic 12-gauge from an 8-round box. 60% of the pump a shot, four a second."),
             ]
         case .royale:
+            if game.downpourMode { return downpourRows(p) }
             // A mech's upgrades are bought on the mech itself, in the panel (`drawMechDetail`), not from the grid.
             var rows = game.royaleShop(for: p).filter { $0.item.mechFeature == nil }.map {
                 BuyRow(code: $0.code, title: $0.name, note: $0.note, price: $0.available ? $0.price : nil,
@@ -208,6 +211,24 @@ final class BuyCenter {
         }
     }
 
+    /// Downpour's page of supplies (`DownpourShop.swift`): the guns sold whole, the gear, or the garage's kinds (the
+    /// one picked shows its upgrades in the panel) and calling it down.
+    private func downpourRows(_ p: Soldier) -> [BuyRow] {
+        let pick = game.downpourPick(p)
+        let picks = Killstreak.pickCode..<(Killstreak.pickCode + Killstreak.kinds.count)
+        return game.royaleShop(for: p).filter { $0.item.mechFeature == nil && Game.downpourPage($0.item) == state.page }.map { r in
+            if picks.contains(r.code) {
+                let kind = Killstreak.pick(r.code - Killstreak.pickCode)
+                return BuyRow(code: r.code, title: r.name, note: r.note, price: nil, status: kind == pick ? "IN GARAGE" : "PICK", enabled: true,
+                              royaleItem: r.item)
+            }
+            let gun = r.item == .gun ? WeaponKind(rawValue: r.code - Downpour.gunCode) : nil
+            let owned = gun.map { g in p.primary == g || (p.hasSidearm && p.sidearm == g) } ?? false
+            return BuyRow(code: r.code, title: r.name, note: r.note, price: r.available ? r.price : nil,
+                          status: owned ? "OWNED" : r.available ? nil : "-", enabled: r.available && p.money >= r.price, gun: gun, royaleItem: r.item)
+        }
+    }
+
     // MARK: opening and closing
 
     /// Follows the menu opening and closing. Says when it has just opened or closed, for the pointer to be freed to use it
@@ -230,6 +251,21 @@ final class BuyCenter {
                 state.slot = game.mode == .territory ? 0 : (p.slot == 1 || !p.hasPrimary ? 1 : 0)
                 // The start of a territory match is for choosing a class.
                 if game.mode == .territory && game.phase == .freeze || game.killstreakMode { state.tab = .supplies }
+                // Downpour: straight to what they'd most want, with no clicks on the way: in a mech, the garage's
+                // upgrades; with a main gun, the gunsmith on it; else the guns.
+                if game.downpourMode {
+                    if game.mech(piloting: p) != nil {
+                        state.tab = .supplies
+                        state.page = 2
+                    } else if p.primary != nil && !p.kit.suit {
+                        state.tab = .gunsmith
+                        state.slot = 0
+                    } else {
+                        state.tab = .supplies
+                        state.page = p.kit.suit ? 2 : 0
+                    }
+                    state.detail = nil
+                }
                 focus = 0
                 // On their own mech, where they have one: its upgrades to click on at once, with no tile to point at first.
                 state.openMouse = nil
@@ -304,7 +340,7 @@ final class BuyCenter {
                 want("buy mech \(kind.rawValue)", kind, Mech.Loadout(features: own.features, marks: own.marks), tide: own.tide)
             } else {
                 var l = Mech.Loadout(features: Mech.startingFeatures(kind))
-                if let b = game.royale?.killstreak?.bought[game.player.id]?[kind] { l = Mech.Loadout(features: l.features.union(b.features), marks: b.marks) }
+                if let b = game.royale?.killstreak?.bought[game.player.id]?[kind] ?? game.royale?.downpour?.bought[game.player.id]?[kind] { l = Mech.Loadout(features: l.features.union(b.features), marks: b.marks) }
                 want("buy mech \(kind.rawValue)", kind, l, tide: own?.tide ?? false && game.killstreakGarage(game.player) != nil)
             }
         }
@@ -366,8 +402,30 @@ final class BuyCenter {
         }
     }
 
+    /// Downpour's pages, in the order shown.
+    private static let downpourTabs: [(tab: BuyCenterState.Tab, page: Int, label: String)] =
+        [(.gunsmith, 0, "GUNSMITH"), (.supplies, 0, "WEAPONS"), (.supplies, 1, "GEAR"), (.supplies, 2, "MECH")]
+
+    private func downpourTabOn(_ t: (tab: BuyCenterState.Tab, page: Int, label: String)) -> Bool {
+        state.tab == t.tab && (t.tab == .gunsmith || state.page == t.page)
+    }
+
+    private func showDownpourTab(_ i: Int) {
+        let t = BuyCenter.downpourTabs[i]
+        state.tab = t.tab
+        state.page = t.page
+        state.hover = nil
+        state.detail = nil
+        focus = 0
+    }
+
     private func switchBuyTab() {
         guard !game.killstreakMode else { return }
+        if game.downpourMode {
+            let i = BuyCenter.downpourTabs.firstIndex { downpourTabOn($0) } ?? 0
+            showDownpourTab((i + 1) % BuyCenter.downpourTabs.count)
+            return
+        }
         state.tab = state.tab == .supplies ? .gunsmith : .supplies
         state.hover = nil
         focus = 0
@@ -379,13 +437,18 @@ final class BuyCenter {
             state.detail = row.code
             return
         }
+        // Downpour's garage: a kind picked shows its upgrades.
+        if game.downpourMode, row.status == "PICK" || row.status == "IN GARAGE" {
+            if game.buy(row.code) { state.detail = row.code }
+            return
+        }
         // Out in Mech Killstreak, its tiles pick the mech to come back in, whose upgrades then show.
         if game.killstreakGarage(game.player) != nil {
             if game.buy(row.code) { state.detail = row.code }
             return
         }
         // A mech while one of theirs still stands: only on asking twice, so that going to its upgrades doesn't buy one.
-        if let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin].contains(item), game.ownMech(game.player) != nil {
+        if !game.downpourMode, let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin].contains(item), game.ownMech(game.player) != nil {
             if state.confirmCode != row.code || state.time - state.confirmAt > 3 {
                 state.confirmCode = row.code
                 state.confirmAt = state.time
@@ -462,7 +525,8 @@ final class BuyCenter {
         ui.rect(0, 0, W, H, float4(0.015, 0.02, 0.028, 0.9))
         ui.gradient(0, 0, W, 120, top: float4(0, 0, 0, 0.5), bottom: float4(0, 0, 0, 0))
 
-        let title = game.killstreakGarage(p) != nil ? "GARAGE" : game.mode == .royale ? "BUY STATION" : game.mode == .territory ? "LOADOUT" : "ARMORY"
+        let title = game.killstreakGarage(p) != nil ? "GARAGE" : game.downpourMode ? "\(Downpour.side(p.squad)) STATION"
+            : game.mode == .royale ? "BUY STATION" : game.mode == .territory ? "LOADOUT" : "ARMORY"
         ui.text(title, 48, 30, size: 34)
         ui.text("$\(p.money)", W - 48, 32, size: 32, color: money, align: .right)
         if game.mode == .territory {
@@ -472,18 +536,22 @@ final class BuyCenter {
         }
         // The two pages.
         // Mech Killstreak: everyone is in a mech, with no gun to work on.
-        let tabs: [(BuyCenterState.Tab, String)] = game.killstreakMode ? [(.supplies, "MECH")]
-            : [(.supplies, game.mode == .territory ? "CLASSES" : "SUPPLIES"), (.gunsmith, "GUNSMITH")]
-        let tw: Float = 210, th: Float = 46
+        // Downpour: four, the gunsmith first.
+        let tabs: [(tab: BuyCenterState.Tab, page: Int, label: String)] = game.killstreakMode ? [(.supplies, 0, "MECH")]
+            : game.downpourMode ? BuyCenter.downpourTabs
+            : [(.supplies, 0, game.mode == .territory ? "CLASSES" : "SUPPLIES"), (.gunsmith, 0, "GUNSMITH")]
+        let tw: Float = game.downpourMode ? 168 : 210, th: Float = 46
         // Centred, however many there are (one in Mech Killstreak).
         var tx = W * 0.5 - (Float(tabs.count) * tw + Float(tabs.count - 1) * 12) * 0.5
-        for (tab, label) in tabs {
-            let h = hit(tx, 26, tw, th, name: "tab " + label)
-            let on = state.tab == tab
+        for (i, t) in tabs.enumerated() {
+            let h = hit(tx, 26, tw, th, name: "tab " + t.label)
+            let on = game.downpourMode ? downpourTabOn(t) : state.tab == t.tab
             ui.rect(tx, 26, tw, th, on ? float4(0.9, 0.6, 0.18, 0.95) : h.hover ? float4(1, 1, 1, 0.2) : float4(1, 1, 1, 0.08))
             if h.focused { ui.frame(tx - 2, 24, tw + 4, th + 4, 2.5, float4(1, 1, 1, 0.95)) }
-            ui.text(label, tx + tw * 0.5, 37, size: 21, align: .center)
-            if h.chosen && !on { switchBuyTab() }
+            ui.text(t.label, tx + tw * 0.5, 37, size: 21, align: .center)
+            if h.chosen && !on {
+                if game.downpourMode { showDownpourTab(i) } else { switchBuyTab() }
+            }
             tx += tw + 12
         }
         ui.rect(48, 90, W - 96, 1.5, float4(1, 1, 1, 0.14))
@@ -580,6 +648,9 @@ final class BuyCenter {
         } else if game.killstreakMode {
             ui.text("Every enemy mech your squad wrecks pays each of you $1000, and the one who wrecked it $1000 more, $100 more again for each since they last died. What you buy for a mech comes back with that kind.",
                     W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
+        } else if game.downpourMode {
+            ui.text("What you buy is yours each time you come back in: your guns and the gunsmith's work, your plate, grenades, the suit, your garage.",
+                    W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
         } else if game.mode == .royale {
             ui.text("Kills, knockdowns and squad wipes pay. The gunsmith works on the gun itself: dropped, the work goes with it.",
                     W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
@@ -651,6 +722,7 @@ final class BuyCenter {
         // its width tall) drawn so the mech fills the space, the empty sides of it past the panel.
         let list = Mech.tracks(m.kind)
         let garage = game.killstreakGarage(p) != nil
+        let downpour = game.downpourMode
         // Two lines of what each does, where there is the height for it.
         let noteLines = h > 640 ? 2 : 1
         let rowH: Float = noteLines == 2 ? 54 : 40
@@ -703,7 +775,7 @@ final class BuyCenter {
 
         // Its armour as it is.
         var ty = y + 24 + areaH
-        ui.text(garage ? "COMING BACK IN: \(sp.name)" : "YOUR \(sp.name)", x + 20, ty, size: 24)
+        ui.text(downpour ? "IN YOUR GARAGE: \(sp.name)" : garage ? "COMING BACK IN: \(sp.name)" : "YOUR \(sp.name)", x + 20, ty, size: 24)
         if m.tide { ui.text("ON THE TIDE: +1 MARK", x + w - 20, ty + 8, size: 14, color: HUD.tideBlue, align: .right) }
         ty += 34
         ui.text("ARMOR", x + 20, ty, size: 13, color: float4(1, 1, 1, 0.6))
@@ -768,9 +840,27 @@ final class BuyCenter {
             }
         }
 
-        // Another of the kind, as the tile buys it.
+        // Another of the kind, as the tile buys it. Downpour: the garage's mech called down, from here.
         let by = y + h - 50
-        if let price = row.price {
+        if downpour {
+            let price = sp.price
+            let bw = w - 40
+            let hb = hit(x + 20, by - 4, bw, 40, name: "call down")
+            let can = p.money >= price
+            ui.rect(x + 20, by - 4, bw, 40, can ? float4(0.9, 0.6, 0.18, hb.hover || hb.focused ? 1 : 0.85) : float4(1, 1, 1, 0.08))
+            if hb.focused { ui.frame(x + 18, by - 6, bw + 4, 44, 2.5, float4(1, 1, 1, 0.95)) }
+            ui.text("CALL IT DOWN  $\(price)", x + w * 0.5, by + 5, size: 20, color: can ? float4(1, 1, 1, 1) : float4(1, 0.45, 0.4, 0.95), align: .center)
+            if hb.chosen {
+                if !can {
+                    refuse("Not enough money.")
+                } else if game.buy(RoyaleShopItem.callMech.rawValue) {
+                    // Off to watch it fall.
+                    hud.showBuy = false
+                } else {
+                    refuse("No open sky in front of this station to drop it.")
+                }
+            }
+        } else if let price = row.price {
             ui.text("ANOTHER  $\(price)", x + 20, by + 4, size: 20, color: p.money >= price ? money : float4(1, 0.45, 0.4, 0.95))
             let how = usingController ? "\(InputCode.padName(.a)) ON ITS TILE, TWICE" : key.isEmpty ? "CLICK ITS TILE TWICE" : "PRESS \(key) TWICE"
             ui.text(how, x + w - 20, by + 10, size: 13, color: float4(1, 1, 1, 0.6), align: .right)
@@ -929,6 +1019,8 @@ final class BuyCenter {
             case .seeker, .seekerGrasp, .seekerClaw, .seekerFist, .seekerArmor: return .mech(.seeker)
             case .raijin, .raijinCore, .raijinCombo, .raijinBlade, .raijinArmor: return .mech(.raijin)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
+            case .gun: return row.gun.map { .gun($0) }
+            case .callMech: return .mech(game.downpourPick(p))
             }
         }
         if let g = row.gun { return .gun(g) }

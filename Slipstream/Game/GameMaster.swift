@@ -32,7 +32,7 @@ enum GameKind: Int, CaseIterable {
         case .mechRoyale: return "Big Austin in 19 walled hexes. Survive each one or be bombed."
         case .zombies: return "One squad of up to 15 against waves of the dead, all night long."
         case .mechKillstreak: return "Pick a mech, fight other squads. First to 20 kills without all dying wins."
-        case .downpour: return "Two sides grind it out. Call your mech down from the sky."
+        case .downpour: return "Two sides grind through their lives. Buy a mech and it drops from the sky."
         }
     }
 
@@ -92,7 +92,7 @@ struct GameMaster {
                 let squads = squadSize == 1 ? "solo" : squadSize == 2 ? "duos" : "trios"
                 return "Mechs only  -  \(squads)  -  first squad to a streak of \(Killstreak.goal)"
             case .downpour:
-                return "\(squadSize) v \(squadSize)  -  hired guns  -  first side to \(Downpour.goal)"
+                return "\(squadSize) v \(squadSize)  -  hired guns  -  \(Downpour.livesPerPlayer) lives a player"
             }
         }
     }

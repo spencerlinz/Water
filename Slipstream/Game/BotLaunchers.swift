@@ -242,7 +242,7 @@ extension BotBrain {
         } else {
             return nil
         }
-        let st = r.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 300 }
+        let st = r.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 300 && (!g.downpourMode || g.stationSide($0) == me.squad) }
             .min { length($0.pos - me.pos) < length($1.pos - me.pos) }
         return st.map { ($0, code) }
     }

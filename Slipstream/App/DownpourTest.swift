@@ -1,13 +1,16 @@
 import Foundation
 import simd
 
-/// `--downpour-test`: Downpour without a window, on downtown Austin (`Downpour.swift`). The map and the mode; two sides
-/// on foot at their own ends, armed, a dozen hired guns each walking up their streets; who is an enemy of whom; the
-/// quick legs; points for a hired gun, a pilot and a mech; the cloudburst filling by itself, with kills and with damage;
-/// the mech called down where the player aims, crushing the other side's and sparing its own, boarded with Use, and none
-/// called again while it stands; a pick made while out; a jump at an enemy mech's hull to fight for it; a wreck throwing
-/// its pilot clear; coming back in; the fight won, the river, someone making it and someone caught; the snapshot's part
-/// there and back; and bots left to it, scoring both ways, calling their mechs down and climbing in. Saves nothing.
+/// `--downpour-test`: Downpour without a window, on downtown Austin (`Downpour.swift`, `DownpourShop.swift`). The map and
+/// the mode; two sides on foot at their own ends with a sidearm (the P9 or the HOWDAH, never the Deagle), a dozen hired
+/// guns each; who is an enemy of whom; the quick legs; kills paying and lives lost; seven stations a side, the other
+/// side's refused; a gun, its gunsmith's work, a plate and grenades bought and kept through a death; coming back in at
+/// the side's station nearest the fight but clear of it; mobile stations at twice the last one's price, planted as the
+/// side's; the garage: a kind picked, upgraded while it stands nowhere, and called down for its price, out of the sky:
+/// held over the skyline in a hidden bubble of 100,000 that a shot shows and enough breaks, then falling at 200 mph,
+/// crushing the other side's under it and sparing its own, and called out; the time up, the river, someone making it and
+/// someone caught; the snapshot's part there and back; and bots left to it, buying, calling their mechs down and climbing
+/// in, through to the end. Saves nothing.
 enum DownpourTest {
     static func run() -> Bool {
         var failures = 0
@@ -20,7 +23,7 @@ enum DownpourTest {
         check("Downpour is downtown Austin's own entry, last on the wire, the maps before it where they were",
               MapID.austinDownpour.kind == .downpour && MapID.allCases.last == .austinDownpour
                 && MapID.allCases.firstIndex(of: .austinKillstreak) == 9 && MapID.allCases.firstIndex(of: .austin) == 5)
-        check("it is built on the royale, with mechs, no stations and none of the map's own people",
+        check("it is built on the royale, with mechs, its own stations and none of the map's own people",
               GameKind.downpour.isRoyale && RoyaleRules.of(.austinDownpour).mechs && RoyaleRules.of(.austinDownpour).npcGroups == 0
                 && RoyaleRules.of(.austinDownpour).stationSpacing == 0)
         check("its name and pitch say nothing of any other game", GameKind.downpour.title == "DOWNPOUR" && !GameKind.downpour.pitch.lowercased().contains("titan"))
@@ -40,10 +43,9 @@ enum DownpourTest {
             check("settings with Downpour's decode", false)
         }
 
-        // Four a side, the player on MIDLAND, calling GABRIEL.
+        // Four a side, the player on MIDLAND.
         let map = GameMap(id: .austinDownpour)
         let game = Game(map: map)
-        game.settings.killstreakMech = Killstreak.index(of: .cleric)
         let t0 = Date()
         game.setupRoyale(player: CharacterRoster.fallback, size: 4, players: 8, seed: 41, skill: 0.7)
         guard let r = game.royale, let d = r.downpour, let me = game.player else {
@@ -53,10 +55,15 @@ enum DownpourTest {
         print(String(format: "set up in %.1f s", Date().timeIntervalSince(t0)))
         let people = game.soldiers.filter { !$0.npc }
         let grunts = game.soldiers.filter(\.npc)
-        check("it is on at once, no loot, no stations, the storm's ground as the ring",
-              game.downpourMode && r.phase == .live && r.loot.isEmpty && r.stations.isEmpty && r.killstreak == nil && r.hexes == nil
+        check("it is on at once, no loot, the storm's ground as the ring",
+              game.downpourMode && r.phase == .live && r.loot.isEmpty && r.killstreak == nil && r.hexes == nil
                 && r.radius == Downpour.radius && r.center == Downpour.center && r.damage > 0 && d.phase == .fight)
+        check("seven stations a side, each in its own half", r.stations.count == 14 && game.sideStations(0).count == 7 && game.sideStations(1).count == 7
+              && game.sideStations(0).allSatisfy { $0.pos.x < -40 } && game.sideStations(1).allSatisfy { $0.pos.x > 40 },
+              "\(r.stations.count): \(r.stations.map { String(format: "%.0f", $0.pos.x) }.joined(separator: " "))")
         check("eight pilots in two sides of four", people.count == 8 && r.squadCount == 2 && (0..<2).allSatisfy { sq in people.filter { $0.squad == sq }.count == 4 })
+        check("each side has \(Downpour.livesPerPlayer) lives a pilot, at least \(Downpour.minLives)",
+              d.lives == [80, 80] && d.livesStart == d.lives && Downpour.timeLimit == 15 * 60, "\(d.lives)")
         check("a dozen hired guns a side, after the pilots", grunts.count == 2 * Downpour.gruntsPerSide
               && (0..<2).allSatisfy { sq in grunts.filter { $0.squad == sq }.count == Downpour.gruntsPerSide }
               && game.soldiers.firstIndex { $0.npc } == people.count)
@@ -65,10 +72,11 @@ enum DownpourTest {
                 && grunts.allSatisfy { $0.alive && ($0.squad == 0 ? $0.pos.x < -150 : $0.pos.x > 150) },
               people.map { String(format: "%.0f", $0.pos.x) }.joined(separator: " "))
         check("standing on the ground, not in a wall or the air", people.allSatisfy { abs($0.pos.y - game.world.groundHeight(at: $0.pos + float3(0, 1, 0), radius: 0.2)) < 0.6 })
-        check("armed: a rifle, a pistol, a rocket launcher with rockets, and rounds",
-              people.allSatisfy { $0.primary == .rifle && $0.hasSidearm && $0.launcher == .rocketLauncher && $0.kit.bag.count(.rockets) >= 3 && $0.kit.bag.count(.heavyAmmo) >= 100 })
-        check("the player will call down the mech they picked", d.picks[me.id] == .cleric)
-        check("the bots in all sorts", Set(people.filter { $0 !== me }.compactMap { d.picks[$0.id] }).count >= 3)
+        check("a sidearm and nothing else: the P9 or the HOWDAH, never the Deagle, and its rounds",
+              people.allSatisfy { $0.primary == nil && $0.launcher == nil && $0.hasSidearm && Downpour.sidearms.contains($0.sidearm) }
+                && people.contains { $0.sidearm == .pistol } && people.contains { $0.sidearm == .pistolShotgun } && me.kit.bag.count(.lightAmmo) > 0)
+        check("and their money", people.allSatisfy { $0.money == Downpour.startMoney })
+        check("the lobby's HOWDAH: swapped in at once", game.buy(Downpour.sidearmCode + 1) && me.sidearm == .pistolShotgun && me.hasSidearm)
         let gruntA = grunts.first { $0.squad == 0 }!, gruntB = grunts.first { $0.squad == 1 }!
         let foe = people.first { $0.squad == 1 }!, mate = people.first { $0.squad == 0 && $0 !== me }!
         check("the sides' hired guns are each other's enemies, and their own side's friends",
@@ -124,110 +132,184 @@ enum DownpourTest {
         for _ in 0..<60 { game.update(dt: dt, playerCmd: still) }
         for (s, p) in parked where s.alive { s.pos = p; s.vel = .zero }
 
-        // Points: a hired gun, a pilot, a mech; and the meter with them.
-        d.meter[me.id] = 0
-        let before = d.score
+        // Kills pay; a pilot down costs their side a life.
+        var wallet = me.money
         game.kill(gruntB, by: me, weapon: "Rifle", headshot: false)
-        check("a hired gun of theirs down: 1 to MIDLAND, the meter up", d.score[0] == before[0] + Downpour.gruntPoints && d.score[1] == before[1]
-              && abs(d.meter(of: me.id) - Downpour.meterGrunt) < 0.001, "\(d.score), meter \(d.meter(of: me.id))")
-        game.kill(gruntA, by: foe, weapon: "Rifle", headshot: false)
-        check("one of ours down by them: 1 to BRAZOS", d.score[1] == before[1] + 1)
+        check("a hired gun of theirs down: $\(Downpour.gruntPay), no life", me.money == wallet + Downpour.gruntPay && d.lives == [80, 80], "$\(me.money - wallet)")
         let mateGrunt = grunts.first { $0.squad == 0 && $0.alive }!
+        wallet = me.money
         game.kill(mateGrunt, by: me, weapon: "Rifle", headshot: false)
-        check("one of our own: nothing", d.score[0] == before[0] + 1)
+        check("one of our own: nothing", me.money == wallet)
         check("the hired guns down wait to come back", d.gruntBack[gruntB.id] != nil && d.gruntBack[mateGrunt.id] != nil)
-        let meterBefore = d.meter(of: me.id)
+        wallet = me.money
         game.kill(foe, by: me, weapon: "Rifle", headshot: false)
-        check("a pilot of theirs: \(Downpour.pilotPoints), the meter up again", d.score[0] == before[0] + 1 + Downpour.pilotPoints
-              && abs(d.meter(of: me.id) - meterBefore - Downpour.meterPilot) < 0.001)
+        check("a pilot of theirs: $\(Downpour.pilotPay), and a life off BRAZOS", me.money == wallet + Downpour.pilotPay && d.lives == [80, 79] && d.lostAt[1] == d.clock)
         check("they're out, back in \(Int(Downpour.respawnTime)) s", !foe.alive && abs((d.back[foe.id] ?? 0) - Downpour.respawnTime) < 0.01)
-
-        // The meter by itself.
-        d.meter[me.id] = 0
-        for _ in 0..<600 { game.update(dt: dt, playerCmd: still) }
-        let tenSeconds = d.meter(of: me.id)
-        check("the cloudburst fills by itself", abs(tenSeconds - 10 / Downpour.fillSeconds(at: d.clock)) < 0.01,
-              String(format: "%.3f in 10 s (%.0f s to fill now)", tenSeconds, Downpour.fillSeconds(at: d.clock)))
-        check("faster the longer the match goes", Downpour.fillSeconds(at: Downpour.meterRampTime) < Downpour.fillSeconds(at: 0) * 0.6)
-        check("the one who fell is back in, at their own end, armed", foe.alive && foe.pos.x > 150 && foe.primary == .rifle && foe.launcher == .rocketLauncher && d.back[foe.id] == nil,
+        let wait5 = Int((Downpour.respawnTime + 0.5) / dt)
+        for _ in 0..<wait5 { game.update(dt: dt, playerCmd: still) }
+        let gruntWait = Int((Downpour.gruntRespawn - Downpour.respawnTime) / dt) + 30
+        check("back in at one of their own stations, with their sidearm", foe.alive && game.sideStations(1).contains { length($0.pos - foe.pos) < 14 } && foe.hasSidearm,
               String(format: "x %.0f", foe.pos.x))
-        check("and the hired guns down are back too, at their end", gruntB.alive && gruntB.pos.x > 150 && d.gruntBack[gruntB.id] == nil)
-        check("not full, no mech to call", !game.downpourCanCall(me) && !game.buy(Downpour.callCode))
+        for _ in 0..<gruntWait { game.update(dt: dt, playerCmd: still) }
+        check("and the hired guns down are back too, at their end, \(Int(Downpour.gruntRespawn)) s on", gruntB.alive && gruntB.pos.x > 150 && d.gruntBack[gruntB.id] == nil)
 
-        // The call: where the player aims, falling, crushing the other side's under it and sparing their own.
-        d.meter[me.id] = 1
-        check("full: the player can call it down", game.downpourCanCall(me))
-        me.pitch = -0.35
-        let aimed = game.world.raycast(origin: me.eye, dir: viewForward(yaw: me.yaw, pitch: me.pitch), maxT: Downpour.callRange)?.position
+        // The stations: their own side's only.
+        func standAt(_ st: BuyStation) {
+            let front = float2(sin(st.yaw), cos(st.yaw))
+            let q = float2(st.pos.x, st.pos.z) + front * 1.9
+            me.pos = float3(q.x, game.world.groundHeight(at: float3(q.x, st.pos.y + 2, q.y), radius: 0.2), q.y)
+            me.vel = .zero
+            me.onGround = true
+            me.yaw = atan2(front.x, front.y)
+        }
+        let home = game.sideStations(0).min { length(float2($0.pos.x, $0.pos.z) - Downpour.center) < length(float2($1.pos.x, $1.pos.z) - Downpour.center) }!
+        let theirStation = game.sideStations(1)[0]
+        me.money = 60_000
+        standAt(theirStation)
+        check("at the other side's station: nothing to buy", game.buyStation(near: me) == nil && !game.canBuy(me)
+              && !game.buy(Downpour.gunCode + WeaponKind.smg.rawValue) && me.primary == nil)
+        standAt(home)
+        check("at their own: the shop", game.buyStation(near: me) != nil && game.canBuy(me))
+        let rows = game.royaleShop(for: me)
+        check("it sells every gun but the HOWDAH in hand, the gear, the suit, buy stations and the garage",
+              Downpour.guns.allSatisfy { g in rows.contains { $0.code == Downpour.gunCode + g.rawValue && $0.available == (g != .pistolShotgun) } }
+                && [RoyaleShopItem.betterPlate, .frag, .flash, .smoke, .antiMechSuit, .mobileStation, .rocketLauncher, .callMech].allSatisfy { i in rows.contains { $0.item == i } }
+                && Killstreak.kinds.indices.allSatisfy { i in rows.contains { $0.code == Killstreak.pickCode + i } })
+
+        // Bought: a carbine and work on it, two plates, two frags.
+        wallet = me.money
+        check("a carbine, whole, with its rounds", game.buy(Downpour.gunCode + WeaponKind.carbine.rawValue) && me.primary == .carbine
+              && me.money == wallet - WeaponDef.def(.carbine).price && me.kit.bag.count(AmmoType.of(.carbine).item) > 0)
+        check("the gunsmith's bigger magazine on it", game.buy(Game.modCode(slot: 0, part: .magazine, value: 1)) && me.mods[0].magazine == 1)
+        check("two plates and two frags", game.buy(RoyaleShopItem.betterPlate.rawValue) && game.buy(RoyaleShopItem.betterPlate.rawValue)
+              && game.buy(RoyaleShopItem.frag.rawValue) && game.buy(RoyaleShopItem.frag.rawValue) && me.kit.plate == 2 && me.kit.bag.count(.frag) == 2)
+        // A buy station: then another at twice the price, once the first is planted.
+        wallet = me.money
+        check("a buy station for $\(Downpour.stationPrice)", game.buy(RoyaleShopItem.mobileStation.rawValue) && me.kit.mobileStation && me.money == wallet - Downpour.stationPrice)
+        let before = r.stations.count
+        let out = float2(sin(home.yaw), cos(home.yaw))
+        var planted = false
+        for k in 0..<40 where !planted {
+            let a = Float(k) * 2.39996, q = float2(home.pos.x, home.pos.z) + out * 14 + float2(cos(a), sin(a)) * Float(k) * 0.8
+            me.pos = float3(q.x, game.world.groundHeight(at: float3(q.x, home.pos.y + 3, q.y), radius: 0.2), q.y)
+            me.yaw = Float(k)
+            me.onGround = true
+            planted = game.plantSpot(for: me) != nil && game.buy(RoyaleShopItem.plantStation.rawValue)
+        }
+        check("planted, it is MIDLAND's: a station and a place to come back in", planted && r.stations.count == before + 1
+              && game.stationSide(r.stations.last!) == 0 && game.sideStations(0).count == 8)
+        standAt(home)
+        check("the next costs twice as much", game.royaleShop(for: me).first { $0.item == .mobileStation }?.price == 2 * Downpour.stationPrice)
+
+        // The garage: SYLVARA picked, its rifle's next mark bought while it stands nowhere.
+        check("the garage holds the first mech till they pick", game.downpourGarage(me)?.kind == .standard && game.ownMech(me) == nil)
+        check("SYLVARA picked", game.buy(Killstreak.pickCode + Killstreak.index(of: .sylvara)) && game.downpourGarage(me)?.kind == .sylvara && game.ownMech(me) == nil)
+        wallet = me.money
+        check("its rifle's Mk II bought, on the mech in the garage", game.buy(RoyaleShopItem.sylvaraRifle.rawValue) && game.downpourGarage(me)?.mark(.cannon) == 2
+              && me.money < wallet && game.mechs.isEmpty)
+        check("the store opens on the garage's own upgrades for it", game.shopMech(me)?.kind == .sylvara)
+
+        // Died: everything bought comes back with them, at the station nearest the fight, clear of it.
+        let theirPilots = people.filter { $0.squad == 1 }
+        func gather(_ spots: [float2]) {
+            for (i, s) in theirPilots.enumerated() where s.alive {
+                let q = spots[i % spots.count]
+                s.pos = float3(q.x, game.world.groundHeight(at: float3(q.x, 40, q.y), radius: 0.2), q.y)
+                s.vel = .zero
+            }
+        }
+        game.mechs.removeAll()
+        let fight = float2(60, -45)
+        gather([fight])
+        game.kill(me, by: foe, weapon: "Rifle", headshot: false)
+        check("down: a life off MIDLAND", d.lives[0] == 79)
+        var waited: Float = 0
+        while !me.alive && waited < 8 {
+            gather([fight])
+            game.update(dt: dt, playerCmd: still)
+            waited += dt
+        }
+        check("back in \(Int(Downpour.respawnTime)) s", me.alive && abs(waited - Downpour.respawnTime) < 0.3, String(format: "%.1f s", waited))
+        check("with the carbine and its magazine, the HOWDAH, two plates' shield and two frags",
+              me.primary == .carbine && me.mods[0].magazine == 1 && me.sidearm == .pistolShotgun && me.kit.plate == 2 && me.kit.shield == me.kit.maxShield
+                && me.kit.bag.count(.frag) == 2 && me.kit.bag.count(AmmoType.of(.carbine).item) > 0)
+        check("and its garage: SYLVARA, Mk II", game.downpourGarage(me)?.kind == .sylvara && game.downpourGarage(me)?.mark(.cannon) == 2)
+        let nearest = theirPilots.filter(\.alive).map { length(float2($0.pos.x, $0.pos.z) - float2(me.pos.x, me.pos.z)) }.min() ?? 0
+        check("at their station nearest the fight, up the middle, not at their far end", me.pos.x > -115 && game.sideStations(0).contains { length($0.pos - me.pos) < 14 }
+              && nearest >= Downpour.spawnClear - 5, String(format: "x %.0f, %.0f m from the nearest enemy", me.pos.x, nearest))
+        // The fight on top of those: the next one back, clear of it.
+        let crowded = game.sideStations(0).filter { abs($0.pos.x + 70) < 25 }.map { float2($0.pos.x + 8, $0.pos.z) }
+        gather(crowded.isEmpty ? [fight] : crowded)
+        game.kill(me, by: foe, weapon: "Rifle", headshot: false)
+        waited = 0
+        while !me.alive && waited < 8 {
+            gather(crowded.isEmpty ? [fight] : crowded)
+            game.update(dt: dt, playerCmd: still)
+            waited += dt
+        }
+        let clear = theirPilots.filter(\.alive).map { length(float2($0.pos.x, $0.pos.z) - float2(me.pos.x, me.pos.z)) }.min() ?? 0
+        check("with the enemy on the stations up the middle: the next back, clear of them", me.alive && clear >= Downpour.spawnClear - 5 && me.pos.x < -110,
+              String(format: "x %.0f, %.0f m from the nearest enemy", me.pos.x, clear))
+
+        // Called down, out of the sky.
+        standAt(home)
+        me.money = 40_000
+        wallet = me.money
         let mechsBefore = game.mechs.count
-        check("the inventory key's call goes", game.buy(Downpour.callCode))
+        check("CALL IT DOWN", game.buy(RoyaleShopItem.callMech.rawValue))
         guard let called = game.ownMech(me) else {
             check("a mech of the player's, called down", false)
             return false
         }
-        check("a GABRIEL of the player's, coming down out of the sky", game.mechs.count == mechsBefore + 1 && called.kind == .cleric && called.owner == me.id
-              && called.squad == me.squad && called.pilot == nil && !called.landed && called.dropT > 1)
-        check("with everything its kind can have, there being nowhere to buy it", Mech.trackFeatures(.cleric).isSubset(of: called.features)
-              && called.has(.armor) && called.health == called.maxHealth && called.maxHealth >= called.spec.maxHealth,
-              "\(called.features.rawValue)")
-        if let aimed {
-            check("where they aimed", length(float2(called.pos.x - aimed.x, called.pos.z - aimed.z)) < 30,
-                  String(format: "%.0f m from the aim", length(float2(called.pos.x - aimed.x, called.pos.z - aimed.z))))
-        }
-        check("the meter spent", d.meter(of: me.id) == 0 && !game.downpourCanCall(me))
-        // One of theirs and one of ours where it will land.
-        let under = called.pos
-        let victim = grunts.first { $0.squad == 1 && $0.alive }!, spared = grunts.first { $0.squad == 0 && $0.alive }!
-        let (victimWas, sparedWas) = (victim.pos, spared.pos)
-        victim.pos = under + float3(0.5, 0, 0)
-        spared.pos = under + float3(-0.5, 0, 0)
-        let scoreBefore = d.score[0]
-        game.directedCommand = { s in s === victim || s === spared ? UserCmd(yaw: s.yaw, pitch: s.pitch) : nil }
-        while !called.landed { game.update(dt: dt, playerCmd: still) }
         game.update(dt: dt, playerCmd: still)
-        check("it lands: theirs under it crushed, for a point", !victim.alive && d.score[0] >= scoreBefore + 1)
+        check("their SYLVARA, its Mk II rifle, for its price", game.mechs.count == mechsBefore + 1 && called.kind == .sylvara && called.mark(.cannon) == 2
+              && called.owner == me.id && called.pilot == nil && me.money == wallet - Mech.Spec.sylvara.price, "$\(wallet - me.money)")
+        let skyline = game.world.tallest()
+        check("it hangs over the tallest building in the city, in a bubble of 100,000",
+              called.skyH > 0 && called.pos.y + called.skyH >= skyline + Mech.skyClearance - 1 && called.skyShield == Mech.skyShieldHealth && !called.landed,
+              String(format: "%.0f m up, the skyline %.0f m", called.pos.y + called.skyH, skyline))
+        check("called out, to everyone", game.skyCallouts.contains { $0.mech == called.id && $0.kind == .sylvara && !$0.enemy })
+        while called.dropT > called.skyFallTime + 1 { game.update(dt: dt, playerCmd: still) }
+        check("held up there, the bubble round it", called.skyHeld && !called.skyFalling && called.dropLift > called.skyH - 5,
+              String(format: "%.0f m up", called.dropLift))
+        _ = game.strikeSkyBubble(called, 60_000, at: game.skyBubbleCenter(called))
+        check("shot: the bubble shows, and holds", called.skyHeld && called.skyShield == 40_000)
+        // One of theirs and one of ours where it will land.
+        let victim = grunts.first { $0.squad == 1 && $0.alive }!, spared = grunts.first { $0.squad == 0 && $0.alive }!
+        let sparedWas = spared.pos
+        victim.pos = called.pos + float3(0.5, 0, 0)
+        spared.pos = called.pos + float3(-0.5, 0, 0)
+        game.directedCommand = { s in s === me ? nil : UserCmd(yaw: s.yaw, pitch: s.pitch) }
+        _ = game.strikeSkyBubble(called, 50_000, at: game.skyBubbleCenter(called))
+        check("broken: it falls at once", !called.skyHeld && called.skyFalling && called.skyShield == 0)
+        var lift = called.dropLift, fastest: Float = 0, fell: Float = 0
+        while !called.landed && fell < 10 {
+            game.update(dt: dt, playerCmd: still)
+            fell += dt
+            fastest = Swift.max(fastest, (lift - called.dropLift) / dt)
+            lift = called.dropLift
+            victim.pos = called.pos + float3(0.5, 0, 0)
+            spared.pos = called.pos + float3(-0.5, 0, 0)
+        }
+        check("at 200 mph as it hits", called.landed && abs(fastest - Mech.skyFallSpeed) < 9, String(format: "%.0f m/s (%.0f mph), %.1f s down", fastest, fastest * 2.237, fell))
+        game.update(dt: dt, playerCmd: still)
+        check("it lands: theirs under it crushed", !victim.alive)
         check("ours under it spared", spared.alive)
         spared.pos = sparedWas
-        _ = victimWas
-        game.directedCommand = nil
-        d.meter[me.id] = 1
-        check("while it stands, no other is called, however full", !game.downpourCanCall(me) && game.downpourCall(me) == nil)
-        // In with Use, beside it.
-        me.pos = called.pos + float3(called.spec.radius + 1.2, 0, 0)
-        me.pos.y = game.world.groundHeight(at: me.pos + float3(0, 2, 0), radius: 0.2)
-        var use = UserCmd(yaw: me.yaw, pitch: 0)
-        use.use = true
-        for i in 0..<6 {
-            use.use = i % 2 == 0
-            game.update(dt: dt, playerCmd: use)
-        }
-        check("beside it, Use: in", me.mechID == called.id && called.pilot == me.id, game.mechToBoard(me) == nil ? "(none to board)" : "")
-        check("in it, no meter fills", { d.meter[me.id] = 0; for _ in 0..<120 { game.update(dt: dt, playerCmd: still) }; return d.meter(of: me.id) == 0 }())
-
-        // Their mech, wrecked by us: 8; ours wrecked by them: the pilot thrown clear, alive.
+        // A mech of theirs wrecked pays.
         let theirs = Mech(id: game.freshMechID(), owner: foe.id, squad: foe.squad, at: called.pos + float3(40, 0, 0), yaw: 0, kind: .standard)
         theirs.dropT = 0
         theirs.pos.y = game.mechGround(theirs.pos + float3(0, 5, 0))
         game.mechs.append(theirs)
-        let mechScore = d.score[0]
+        wallet = me.money
         game.wreckMech(theirs, by: me)
-        check("a mech of theirs wrecked: \(Downpour.mechPoints)", d.score[0] == mechScore + Downpour.mechPoints)
-        let theirsScore = d.score[1]
-        game.wreckMech(called, by: foe)
-        check("ours wrecked: \(Downpour.mechPoints) to them, and the pilot thrown clear, alive", d.score[1] == theirsScore + Downpour.mechPoints && me.alive && me.mechID == nil)
-        for _ in 0..<Int(Mech.wreckTime / dt) + 30 { game.update(dt: dt, playerCmd: still) }
-        check("then the meter fills again", d.meter(of: me.id) > 0 && !game.downpourHasMech(me))
+        check("a mech of theirs wrecked: $\(Downpour.mechPay)", me.money >= wallet + Downpour.mechPay, "$\(me.money - wallet)")
 
-        // Damage to their mech fills it.
+        // A jump at its hull: a fight for it.
         let target = Mech(id: game.freshMechID(), owner: foe.id, squad: foe.squad, at: me.pos + float3(30, 0, 0), yaw: 0, kind: .anvil)
         target.dropT = 0
         target.pos.y = game.mechGround(target.pos + float3(0, 5, 0))
         game.mechs.append(target)
-        d.meter[me.id] = 0
-        game.damageMech(target, 2000, by: me, at: target.pos + float3(0, target.spec.hipHeight, 0), field: true)
-        check("damage to their mech fills the cloudburst", abs(d.meter(of: me.id) - 2 * Downpour.meterMechDamage) < 0.002, String(format: "%.3f", d.meter(of: me.id)))
-
-        // A jump at its hull: a fight for it.
         target.pilot = foe.id
         foe.mechID = target.id
         foe.pos = target.pos
@@ -237,29 +319,9 @@ enum DownpourTest {
         me.vel = float3(0, 1, 0)
         me.motion.state = .air
         check("a jump at an enemy mech's hull, on foot: there to fight for", game.hatchToFight(me) === target)
-        me.pos.y -= 1.6
-        me.onGround = true
-        me.motion.state = .ground
-        check("from the street, standing: not", game.hatchToFight(me) == nil || me.eye.y >= target.pos.y + target.spec.hipHeight)
         game.leaveMech(foe, target, ejected: false)
         game.mechs.removeAll { $0 === target }
-
-        // Out, the player picks another; the next call brings it.
-        game.kill(me, by: foe, weapon: "Rifle", headshot: false)
-        check("down, they can pick", !me.alive && game.downpourChoosing(me))
-        check("a number key's pick: the ANVIL", game.buy(Killstreak.pickCode + Killstreak.index(of: .anvil)) && d.picks[me.id] == .anvil)
-        var waited: Float = 0
-        while !me.alive && waited < 8 {
-            game.update(dt: dt, playerCmd: still)
-            waited += dt
-        }
-        check("back in \(Int(Downpour.respawnTime)) s, at their own end", me.alive && me.pos.x < -150 && abs(waited - Downpour.respawnTime) < 0.3, String(format: "%.1f s", waited))
-        d.meter[me.id] = 1
-        if let m = game.downpourCall(me, ahead: true) {
-            check("and the next call is the ANVIL", m.kind == .anvil)
-        } else {
-            check("a second call", false)
-        }
+        game.directedCommand = nil
 
         // The snapshot's part, there and back.
         d.escaped = [foe.id]
@@ -278,15 +340,16 @@ enum DownpourTest {
         check("its snapshot part comes back the same, after the rest of the royale's", all.downpour == net && rd.ok && all.killstreak == nil && all.zombies == nil)
         let other = DownpourState()
         game.applyDownpourNet(all.downpour ?? DownpourNet(), other)
-        check("and gives a client the same score, meters, picks and river", other.score == d.score && other.tally == d.tally && other.escaped == d.escaped
-              && people.allSatisfy { other.picks[$0.id] == d.picks[$0.id] && abs(other.meter(of: $0.id) - d.meter(of: $0.id)) < 0.005 })
+        check("and gives a client the same lives, garages, stations bought and river", other.lives == d.lives && other.livesStart == d.livesStart && other.tally == d.tally
+              && other.escaped == d.escaped && other.picks[me.id] == .sylvara && other.bought[me.id]?[.sylvara] == d.bought[me.id]?[.sylvara]
+              && other.stationsBought[me.id] == 1)
         d.escaped = []
 
         // The time up, MIDLAND ahead: the river for BRAZOS.
-        d.score = [120, 80]
+        d.lives = [50, 30]
         d.clock = Downpour.timeLimit - 0.01
         game.update(dt: dt, playerCmd: still)
-        check("time up: the side ahead has the storm, and the river begins", d.phase == .river && d.winner == 0 && d.loser == 1 && d.riverLeft > Downpour.escapeTime - 0.5
+        check("time up: the side with more lives has the storm, and the river begins", d.phase == .river && d.winner == 0 && d.loser == 1 && d.riverLeft > Downpour.escapeTime - 0.5
               && game.royaleNotice?.title == "MIDLAND HAS THE STORM", "\"\(game.royaleNotice?.title ?? "-")\"")
         check("nobody comes back now", d.back.isEmpty && d.gruntBack.isEmpty)
         let runners = people.filter { $0.squad == 1 && $0.alive }
@@ -308,9 +371,9 @@ enum DownpourTest {
         }
         game.kill(caught, by: me, weapon: "Rifle", headshot: false)
         check("shot short of it: caught, and not back", d.caught.contains(caught.id) && d.back[caught.id] == nil)
-        let scoreFrozen = d.score
+        let livesFrozen = d.lives
         game.kill(grunts.first { $0.squad == 1 && $0.alive }!, by: me, weapon: "Rifle", headshot: false)
-        check("the score stands once the fight is won", d.score == scoreFrozen)
+        check("the lives stand once the fight is won", d.lives == livesFrozen)
         // The rest out of time.
         d.riverLeft = 0.01
         game.update(dt: dt, playerCmd: still)
@@ -319,8 +382,7 @@ enum DownpourTest {
         check("the banner says so", game.banner == "MIDLAND HAS THE STORM" && game.bannerSub.contains("made the river"), "\(game.banner): \(game.bannerSub)")
         for line in d.log { print("  \(line)") }
 
-        // A side that never gets to the river: the whole side down, it's over at once.
-        // Bots left to it: they fight up the streets, score both ways, call their mechs down and climb in.
+        // Bots left to it: they buy guns, fight up the streets, call their mechs down out of the sky and climb in.
         let botGame = Game(map: map)
         botGame.playerAutopilot = true
         botGame.setupRoyale(player: CharacterRoster.fallback, size: 5, players: 10, seed: 7, skill: 0.7)
@@ -330,43 +392,50 @@ enum DownpourTest {
         }
         let start = Date()
         var simT: Float = 0
-        var callers = Set<Int>(), boarded = Set<Int>(), respawned = 0
+        var callers = Set<Int>(), boarded = Set<Int>(), landed = Set<Int>(), respawned = 0, armed = Set<Int>()
         var wasAlive = Dictionary(uniqueKeysWithValues: botGame.soldiers.map { ($0.id, $0.alive) })
         let gruntX0 = botGame.soldiers.filter { $0.npc && $0.squad == 0 }.map(\.pos.x).reduce(0, +) / Float(Downpour.gruntsPerSide)
         var gruntX20: Float = gruntX0
-        while simT < 300 && bd.phase == .fight && Date().timeIntervalSince(start) < 300 {
+        while simT < 420 && bd.phase == .fight && Date().timeIntervalSince(start) < 400 {
             botGame.update(dt: dt, playerCmd: nil)
             simT += dt
-            for m in botGame.mechs { callers.insert(m.owner); if let p = m.pilot { boarded.insert(p) } }
+            for m in botGame.mechs {
+                callers.insert(m.owner)
+                if m.landed { landed.insert(m.id) }
+                if let p = m.pilot { boarded.insert(p) }
+            }
             for s in botGame.soldiers where !s.npc {
                 if s.alive && wasAlive[s.id] == false { respawned += 1 }
                 wasAlive[s.id] = s.alive
+                if s.primary != nil { armed.insert(s.id) }
             }
             if abs(simT - 20) < dt * 0.5 {
                 gruntX20 = botGame.soldiers.filter { $0.npc && $0.squad == 0 && $0.alive }.map(\.pos.x).reduce(0, +)
                     / Float(Swift.max(botGame.soldiers.filter { $0.npc && $0.squad == 0 && $0.alive }.count, 1))
             }
             if Int(simT * 60) % 1800 == 0 {
-                print(String(format: "  %3.0fs: %@ %d - %d %@  (hired guns %d/%d, pilots %d/%d, mechs %d/%d)  %d mechs standing", simT, Downpour.side(0), bd.score[0], bd.score[1], Downpour.side(1),
-                             bd.tally[0][0], bd.tally[1][0], bd.tally[0][1], bd.tally[1][1], bd.tally[0][2], bd.tally[1][2], botGame.mechs.filter { !$0.wrecked }.count))
+                print(String(format: "  %3.0fs: %@ %d - %d %@ lives  (hired guns %d/%d, pilots %d/%d, mechs %d/%d)  %d mechs standing, %d armed", simT, Downpour.side(0), bd.lives[0], bd.lives[1], Downpour.side(1),
+                             bd.tally[0][0], bd.tally[1][0], bd.tally[0][1], bd.tally[1][1], bd.tally[0][2], bd.tally[1][2], botGame.mechs.filter { !$0.wrecked }.count, armed.count))
             }
         }
-        print(String(format: "bots: %.0f s played in %.0f s, %d - %d", simT, Date().timeIntervalSince(start), bd.score[0], bd.score[1]))
+        print(String(format: "bots: %.0f s played in %.0f s, lives %d - %d", simT, Date().timeIntervalSince(start), bd.lives[0], bd.lives[1]))
         check("the hired guns walk up their streets", gruntX20 > gruntX0 + 15, String(format: "MIDLAND's from x %.0f to %.0f in 20 s", gruntX0, gruntX20))
-        check("both sides score", bd.score[0] > 10 && bd.score[1] > 10, "\(bd.score)")
+        check("bots buy main guns", armed.count >= 6, "\(armed.count) of 10")
+        check("both sides lose lives", bd.lives[0] < bd.livesStart[0] && bd.lives[1] < bd.livesStart[1], "\(bd.lives)")
         check("hired guns and pilots both fall", bd.tally[0][0] + bd.tally[1][0] > 5 && bd.tally[0][1] + bd.tally[1][1] > 2, "\(bd.tally)")
         check("pilots come back in", respawned > 2, "\(respawned)")
-        check("bots call their mechs down", callers.count >= 3, "\(callers.count) called")
-        check("and climb into them", boarded.count >= 2, "\(boarded.count) boarded")
+        check("bots call their mechs down", callers.count >= 2, "\(callers.count) called")
+        check("out of the sky, to land", !landed.isEmpty, "\(landed.count) landed")
+        check("and climb into them", !boarded.isEmpty, "\(boarded.count) boarded")
         check("nobody of either side stands outside the storm for long", botGame.soldiers.filter { $0.alive && br.outside($0.pos) }.count <= 2)
-        // On to the end: the goal near, then bots to it.
-        bd.score = [Downpour.goal - 3, Downpour.goal - 3]
+        // On to the end: two lives a side, then bots to it.
+        bd.lives = [2, 2]
         var endT: Float = 0
         while bd.phase != .over && endT < 240 {
             botGame.update(dt: dt, playerCmd: nil)
             endT += dt
         }
-        check("bots play it out: the goal, the river and the end", bd.phase == .over && botGame.matchOver, String(format: "%.0f s more; %d made the river, %d caught", endT, bd.escaped.count, bd.caught.count))
+        check("bots play it out: a side out of lives, the river and the end", bd.phase == .over && botGame.matchOver, String(format: "%.0f s more; %d made the river, %d caught", endT, bd.escaped.count, bd.caught.count))
         for line in bd.log { print("  \(line)") }
         print(failures == 0 ? "downpour test: all passed" : "downpour test: \(failures) failed")
         return failures == 0

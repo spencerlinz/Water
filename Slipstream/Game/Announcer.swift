@@ -23,10 +23,27 @@ enum AnnouncerLine: String, CaseIterable {
     // (`AnnouncerWatch`). The fallen coming back share the battle royale's `backIn` and `mateBack`.
     case nightFalls = "night_falls", waveComing = "wave_coming", waveCleared = "wave_cleared"
     case runners, brutes, lurkers, bruteLeads = "brute_leads", lastStanding = "last_standing", nightLost = "night_lost"
-    // Downpour (`Downpour.swift`): the welcome, the player's cloudburst full, their side taking the lead or losing it,
-    // the river begun for either side, the player away down it, and the match.
+    // Downpour (`Downpour.swift`): the welcome, the player's mech paid for, their side taking the lead or losing it,
+    // their side's lives running low, the river begun for either side, the player away down it, and the match.
     case downpourWelcome = "downpour_welcome", cloudburstReady = "cloudburst_ready"
     case leadTaken = "lead_taken", leadLost = "lead_lost", riverRun = "river_run", riverHunt = "river_hunt", madeRiver = "made_river"
+    case livesLow = "lives_low"
+    // Every royale (`SkyDrop.swift`): a mech coming down out of the sky, by its kind.
+    case mechEnters = "mech_enters", anvilEnters = "anvil_enters", sylvaraEnters = "sylvara_enters", gabrielEnters = "gabriel_enters"
+    case phasmEnters = "phasm_enters", seekerEnters = "seeker_enters", raijinEnters = "raijin_enters"
+
+    /// "<Its name> enters the battlefield."
+    static func enters(_ kind: Mech.Kind) -> AnnouncerLine {
+        switch kind {
+        case .standard: return .mechEnters
+        case .anvil: return .anvilEnters
+        case .sylvara: return .sylvaraEnters
+        case .cleric: return .gabrielEnters
+        case .phasm: return .phasmEnters
+        case .seeker: return .seekerEnters
+        case .raijin: return .raijinEnters
+        }
+    }
 
     /// Seconds left before she says it, for the sound it comes with to be heard first: a wave put down's two-note tone
     /// (`ZombieAudio.waveClearedTone`), whose second note would land on her first word. A wave's horn swells up low,
@@ -76,6 +93,9 @@ struct AnnouncerWatch {
     private var ready = false
     private var downpourPhase = DownpourState.Phase.fight
     private var away = false
+    private var lowLives = false
+    // A mech out of the sky: the last one told of.
+    private var skyLast = -1
 
     mutating func observe(_ g: Game) -> [AnnouncerLine] {
         guard let me = g.player else { return [] }
@@ -188,8 +208,8 @@ struct AnnouncerWatch {
 
     // MARK: Downpour
 
-    /// Downpour's own: the player's cloudburst full, the lead changing hands (not more than every 20 s), the river
-    /// begun, the player away down it, and the match. Nobody is told of everyone coming back, all match long.
+    /// Downpour's own: the player with the money for their garage's mech and none out (`cloudburstReady`), the lead in
+    /// lives changing hands (not more than every 20 s), their side down to `Downpour.livesLow`, the river begun, the player away down it, and the match. Nobody is told of everyone coming back, all match long.
     private mutating func downpourLines(_ g: Game, _ me: Soldier, _ d: DownpourState, _ said: inout [AnnouncerLine]) {
         defer {
             downpourPhase = d.phase
@@ -205,9 +225,15 @@ struct AnnouncerWatch {
             return
         }
         guard d.phase == .fight else { return }
-        let full = me.alive && me.mechID == nil && g.downpourCanCall(me)
+        // Enough money for the mech in their garage, with none of theirs standing: once, until it is spent.
+        let full = me.alive && me.mechID == nil && g.ownMech(me) == nil && me.money >= g.downpourPick(me).spec.price
         if full && !ready { said.append(.cloudburstReady) }
         ready = full
+        // Their side's lives running low: once.
+        let side = Swift.min(Swift.max(me.squad, 0), 1)
+        let low = d.lives[side] <= Downpour.livesLow && d.lives[side] > 0
+        if low && !lowLives { said.append(.livesLow) }
+        lowLives = low
         // A lead that changes hands again within 20 s is said when the 20 s are up, if it still stands.
         if let now = d.leader, now != lead, g.time - leadSaidAt > 20 {
             said.append(now == me.squad ? .leadTaken : .leadLost)
@@ -239,12 +265,19 @@ struct AnnouncerWatch {
             if let d = r.downpour {
                 lead = d.leader
                 leadSaidAt = g.time
-                ready = d.meter(of: me.id) >= 1
+                ready = me.money >= g.downpourPick(me).spec.price
+                lowLives = false
                 downpourPhase = d.phase
                 away = d.escaped.contains(me.id)
                 if d.phase == .fight { said.append(.downpourWelcome) }
             }
+            skyLast = g.skyCallouts.last?.mech ?? -1
             return
+        }
+        // A mech out of the sky (`Game.noteSkyArrivals`): its name, while it is news.
+        if let c = g.skyCallouts.last, c.mech != skyLast {
+            skyLast = c.mech
+            if g.time - c.at < 1.5 { said.append(.enters(c.kind)) }
         }
         if let d = r.downpour {
             downpourLines(g, me, d, &said)

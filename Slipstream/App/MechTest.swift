@@ -194,7 +194,7 @@ enum MechTest {
         put(victim, mech.pos)
         victim.alive = true
         victim.health = 100
-        step(Mech.dropTime + 0.3)
+        step(game.dropWait + 0.3)
         check("it falls from the sky and lands where it was called, crushing whoever was under it", mech.landed && !victim.alive,
               String(format: "%.1f m from the station", length(mech.pos - station.pos)))
 

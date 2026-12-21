@@ -76,7 +76,7 @@ extension Game {
             var normal: float3?
             var struck: Mech?
             if let h = world.shotCast(origin: p, dir: dir, maxT: t) { (t, normal) = (h.t, h.normal) }
-            if let b = bubbleWall(p, dir, maxT: t, squad: squad) { (t, normal) = (b.t, normalize(p + dir * b.t - b.cleric.pos)) }
+            if let b = bubbleWall(p, dir, maxT: t, squad: squad) { (t, normal) = (b.t, normalize(p + dir * b.t - b.center)) }
             if mechs, let (m, at) = mechInWay(p, dir, maxT: t, squad: squad) { (t, normal, struck) = (at, -dir, m) }
             if let normal {
                 path?(p + dir * t)

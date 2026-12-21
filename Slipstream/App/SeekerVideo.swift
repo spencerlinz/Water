@@ -158,7 +158,7 @@ enum SeekerVideo {
         put(me, station.pos + face * 1.5)
         me.money = Game.maxMoney
         guard game.royaleBuy(RoyaleShopItem.seeker.rawValue, me), let m = game.mechs.first(where: { $0.isSeeker }) else { print("no SEEKER"); return }
-        for _ in 0..<Int((Mech.dropTime + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
+        for _ in 0..<Int((game.dropWait + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
         me.money = Game.maxMoney
         if !game.royaleBuy(RoyaleShopItem.seekerGrasp.rawValue, me) { print("the grasp wasn't sold") }
         let ways = (0..<16).map { Float($0) * .pi / 8 }

@@ -883,24 +883,32 @@ host runs them; a client sees them in the snapshots like anyone else, and the wa
 BRAZOS from the east (water blue), 2 to 12 people a side (6 by default, filled with bots), and a dozen hired guns a
 side walking the east-west streets toward the other side's base.
 
-- **The score.** A hired gun is worth 1, a pilot 4, a mech 8. The first side to 200, or the side ahead after 12
-  minutes, has the storm. Everyone comes back 5 s after dying, on foot at their side's base with a rifle, a pistol, a
-  rocket launcher with three rockets and a frag; the hired guns come back after 9 s.
+- **Lives.** Each side has one count of lives, 20 for each one on it (never fewer than 40), shown big across the top.
+  Each of theirs who goes down costs one; the hired guns cost none. The side out of lives, or the side with fewer
+  after 15 minutes, has lost the storm. At five left the announcer says so.
+- **Money.** Everyone starts with $5,000 and keeps it from life to life: a pilot down pays $2,000, an enemy hired gun
+  $300, a mech wrecked $3,000, and the storm pays everyone standing $100 every 5 s.
+- **Buy stations.** Seven in each side's half, and only a side's own sell to it. Their store (`DownpourShop.swift`,
+  `App/BuyCenter.swift`) has four pages: the gunsmith, weapons (every gun, the rocket launcher, rockets, ammo),
+  gear (plate, healing, grenades, the anti-mech suit, and a mobile buy station at $2,000, twice the last for each
+  one after) and the mech garage. It opens on the gunsmith for the gun in hand, or piloting on the mech's own marks.
+  Everything bought is kept: they come back with it.
+- **Coming back.** Everyone starts with the sidearm they chose in the lobby, the P9 or the HOWDAH (bots by lot), and
+  comes back 5 s after dying at their side's station nearest the fight that no enemy is within 50 m of.
+- **The garage.** Pick a mech kind and buy its marks while it is not out, then pay its price to call it down. It
+  hangs over the tallest tower in a 100,000-point bubble no one sees until they shoot it (5 s), then falls at
+  200 mph and lands with a crash and a cloud of smoke, crushing what of the other side is under it
+  (`SkyDrop.swift`). "SYLVARA ENTERS THE BATTLEFIELD": everyone sees it across the top and hears it, as in every
+  battle royale where a mech is bought.
 - **The storm's ground** is a fixed ring over downtown (340 m about the middle); outside it burns, "OUT OF THE STORM".
-  No loot, no stations, no money.
 - **Quick legs.** On foot everyone moves a quarter faster, jumps higher, slides further, and has one jump in the air.
   A leap onto a manned enemy mech's back (higher than its feet) reaches its hatch, to fight the pilot for it
   (`Commandeer.swift`).
-- **The cloudburst.** A meter that fills by itself (3½ minutes, down to 100 s by the ninth) and faster with kills and
-  damage to enemy mechs. Full, Tab calls the player's mech (the same pick as Mech Killstreak, number keys while dead)
-  down where they aim; it falls from the sky and crushes what is under it of the other side, then Use beside it climbs
-  in. It comes with everything its kind can have, at Mk I, there being nowhere to buy it. No meter while one's mech
-  stands.
 - **The river.** When the storm is won, the losing side has 50 s to make Lady Bird Lake: nobody comes back, anyone
   who reaches the water gets away, and the winners hunt them. Then the result.
 
-Host-authoritative online: the side scores, timers, meters, picks and who got away go in `DownpourNet` with every
-snapshot; a client's call and pick go to the host as buys.
+Host-authoritative online: the lives, clock, timers, garages, stations bought and who got away go in `DownpourNet`
+with every snapshot; a client's buys, picks and sidearm go to the host as buys.
 
 ### The announcer
 
@@ -910,12 +918,13 @@ Audio Drama 3, both run on this Mac; every line was checked with whisper, then g
 and squelch. Built with Fish Audio (see `CREDITS.md`).
 
 `Tools/announcer/make.sh <set> [line ids]` makes her lines again, the same to the byte as the game has them:
-`voice.json` holds her written brief, the seeds and every line with its cue (`mech_royale`, `matches`, `zombies`, `downpour`);
+`voice.json` holds her written brief, the seeds and every line with its cue (`mech_royale`, `matches`, `zombies`, `downpour`, `sky`);
 `design.py` makes her designed take, `perform.py` performs the lines from it, `heard.py` has whisper check every word,
 and `radio.py` gives them the radio. `<id>@<k>` makes take k of a line beside the first. `compare.py` measures new
 lines against hers (level, spectrum, pitch, pace) and writes a preview to listen to. It needs the models and their
 venv in `~/Library/Application Support/LOTRGameMaker/tts` and whisper.cpp in `~/whisper.cpp`. A new line goes at the
-end of a set (the others keep their seeds); zombie mode's nine and Downpour's seven were made this way, after the first 38.
+end of a set (the others keep their seeds); zombie mode's nine, Downpour's eight and the sky drops' seven were made
+this way, after the first 38.
 
 - **Charge:** the welcome, each round going live, the charge planted (hold the site, or find it and defuse it),
   defused, rounds won and lost, match point for either side, the player the last of their side, the match won or lost.
@@ -929,9 +938,12 @@ end of a set (the others keep their seeds); zombie mode's nine and Downpour's se
   runners, brutes or lurkers among them the first wave they come, a brute leading them in every fifth wave after,
   each wave put down (`Game.zombieTell`); the player the last of the squad standing in a wave, the fallen back at the
   lodge (them or a squadmate), and the night lost. None of the battle royale's or Mech Royale's.
-- **Downpour:** the welcome ("Two districts. One storm. Every kill counts."), the player's cloudburst full, the player's
-  side taking or losing the lead (not more than every 20 s), the river for either side (run for it, or stop them), the
-  player away down it, and the match won or lost.
+- **Downpour:** the welcome ("Two districts. One storm. Every kill counts."), the player with the money for their
+  garage's mech and none out, the player's side taking or losing the lead in lives (not more than every 20 s), five
+  lives left ("Five lives left. Make them count."), the river for either side (run for it, or stop them), the player
+  away down it, and the match won or lost.
+- **A mech out of the sky,** in Downpour and every battle royale: "Sylvara enters the battlefield." (or Anvil,
+  Gabriel, PHASM, the Seeker, Raijin, or "A mech") as it is called down.
 
 Mech Royale's moments and zombie mode's night and waves are called as they happen; the rest come from
 `AnnouncerWatch`, which compares the match with the frame before once a frame, so a host, a client and someone
@@ -1147,8 +1159,8 @@ None of these opens a window.
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, prediction (mean correction about 0.01 m), a building the host brings down coming down the same for the joiner and the late one (the same parts, the same rubble) with no more upload than before, two towers brought down whole (one before the late one joins, one after) the same for both, with no more upload than in the 4 s before each, a stretch of the overpass brought down (its upper deck onto the lower) the same for both, and nothing the host sends too big for one Wi-Fi frame |
 | `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 at the lodge with only a pistol each and the pool of 48 dead; no guns lying about; what the dead leave by grade (the table, then four hundred first rotters, brutes as they come and brutes late in the night put down, and what each left), and into the inventory (heals and frags walked over, rounds with Use, a gun in its slot fed by its box, a .50 loaded); their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, what the dead left and the squad taking up their guns, the fallen coming back, few of the dead stuck; with the props colliding as in the game (the cabins' pitched roofs and eaves), the dead climbing to someone up on a roof or a rock, and to someone on the top of each of six cabins' roofs: round outside to a wall with no door, up it like spiders, round the eave and over it, and up the roof; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); what the radio says (the night falling, each wave and who is new in it, each put down, in order); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
 | `Slipstream --net-zombies` | Zombie mode online: a host, a joiner played by a bot brain, and a third who joins in the first breather, in one process over UDP on loopback (port 0) with 30 ms of delay and 5% loss each way, a squad of 15. Checks the same night (the squad, the pool of the dead, every one of their looks), the wave and its count, who of the dead is up and where, the claws, the one joining part way taking over one of the squad, the end reaching everyone, and nothing the host sends too big for one Wi-Fi frame |
-| `Slipstream --downpour-test` | Downpour without a window: the entry and settings, two sides of four and their hired guns on their streets, the quick legs (sprint, jump, the air jump), scoring by kind, the respawn kit, the meter and a call landing where aimed (crushing the other side, sparing its own), boarding, a leap onto an enemy mech's back, the river (escape and caught), then a bots match of five a side played out to the end |
-| `Slipstream --net-downpour` | Downpour online: a host and a joiner (30 ms each way, 3% lost) three a side, the same grunts on both, score and meter reaching the client, its call landing and boarded on both, a wreck ejecting its pilot, a respawn with a new pick, the river and the lake escape on both, the result banner, back to the lobby |
+| `Slipstream --downpour-test` | Downpour without a window: the entry and settings, two sides of four and their hired guns, the lobby's sidearm, lives and pay, each side's seven stations (the other side's sell nothing), guns, the gunsmith, plate and grenades kept through death, mobile stations doubling in price, the garage and its marks, coming back at the station nearest the fight but clear of it, a call down: the hold over the skyline, the bubble, the 200 mph fall, the crash crushing the other side and sparing its own, the callout; boarding, a leap onto an enemy mech's back, time up, the river; then a bots match of five a side played out to the end |
+| `Slipstream --net-downpour` | Downpour online: a host and a joiner (30 ms each way, 3% lost) three a side, the same grunts on both, the joiner's HOWDAH, lives reaching the client, a carbine bought at a station, a garage pick and mark, its call down out of the sky, the bubble broken, boarded on both, a respawn with the carbine kept, the river and the lake escape on both, the result banner, back to the lobby |
 | `Slipstream --zombie-sound <dir> [--seconds n] [--map id] [--samples] [--levels]` | A zombie night's sound rendered offline where the player is, as the game plays it, to `<dir>/zombies.wav`, with how loud each second is and the count of each kind of sound. `--samples` writes each of zombie mode's sounds by itself to `<dir>/samples/`; `--levels` prints how loud each is at set distances beside gunfire and footsteps |
 | `Slipstream --zombie-shots <dir> [--seed n] [--looks]` | Zombie mode at night with the HUD (the breather, a wave coming, up close, between waves, a later wave, the end), then the dead in rows at night and in daylight, faces close up, a lost arm, and frame strips (`strip_*`) of each kind walking, a limp, a lost arm and a swipe, a climb, and a spider climb up a cabin's wall, round its eave and onto its roof (`strip_roof_climb_*`, and close on its arms and legs, `strip_roof_climb_close_*`); each look printed. `--looks` skips the match |
 

@@ -845,6 +845,8 @@ extension Game {
     /// its light, and down) when it has taken all `bubbleHealth`. What it couldn't hold goes on. On the host.
     @discardableResult
     func strikeBubble(_ c: Mech, _ amount: Float, at p: float3) -> Float {
+        // A mech hanging over the skyline in its hidden bubble (`SkyDrop.swift`).
+        if c.skyHeld { return strikeSkyBubble(c, amount, at: p) }
         let held = Swift.min(amount, c.bubbleHP)
         c.bubbleHP -= held
         bubbleStruck(c, at: p)
@@ -858,7 +860,7 @@ extension Game {
     /// Something has struck a cleric's bubble at `p` on its face: as a hex wall does (`hexWallStruck`), it lights up there,
     /// a ring of light spreading over it from the spot (`Presenter.addBubble`), and pings. On the host it is passed on.
     func bubbleStruck(_ c: Mech, at p: float3, sendOn: Bool = true) {
-        let off = p - c.pos
+        let off = p - (c.skyH > 0 && !c.landed ? skyBubbleCenter(c) : c.pos)
         let dir = length(off) > 0.1 ? normalize(off) : float3(0, 1, 0)
         c.bubblePings.removeAll { time - $0.born > Mech.bubblePingTime }
         // Several at once on one spot (a burst of pellets, a blast that reaches two in it) ring once.

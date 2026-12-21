@@ -1978,6 +1978,12 @@ extension Game {
                 projectiles.remove(at: k)
             }
         case let .mechLanded(id, pos):
+            // Bought and dropped from over the skyline: the big crash (`SkyDrop.swift`).
+            if let m = mechs.first(where: { $0.id & 255 == Int(id) }), m.skyH > 0 {
+                skyCrashEffects(m, at: pos)
+                m.dropT = 0
+                break
+            }
             effects.addGrenadeBlast(at: pos + float3(0, 0.3, 0))
             onSound?(.explosion(pos))
             onSound?(.mechLand(pos, kind: mechs.first { $0.id & 255 == Int(id) }?.kind ?? .standard, strength: 1, own: false))
@@ -2062,7 +2068,7 @@ extension Game {
         case let .wallPing(pos):
             hexWallStruck(at: pos, sendOn: false)
         case let .bubblePing(id, pos):
-            if let c = mechs.first(where: { $0.id & 255 == Int(id) && $0.isCleric }) { bubbleStruck(c, at: pos, sendOn: false) }
+            if let c = mechs.first(where: { $0.id & 255 == Int(id) && ($0.isCleric || $0.skyHeld) }) { bubbleStruck(c, at: pos, sendOn: false) }
         case let .hexBomb(pos):
             presentHexBomb(at: pos)
         case let .melee(id, swing):

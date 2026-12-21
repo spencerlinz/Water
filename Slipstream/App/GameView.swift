@@ -381,6 +381,11 @@ final class GameView: MTKView, MTKViewDelegate {
     /// A match is starting (or being returned to): only the chosen hands play it from here.
     private func enterPlay() {
         if controls.playWithValue == nil { pickInput(chosenInput) }
+        // Downpour: the sidearm chosen in the lobby, told once a match (`DownpourShop.swift`).
+        if game.downpourMode, let d = game.royale?.downpour, downpourSidearmSent !== d {
+            downpourSidearmSent = d
+            _ = game.buy(Downpour.sidearmCode + settings.downpourSidearm)
+        }
         let pad = chosenInput == .controller
         usingController = pad
         held = held.filter { InputCode.isPad($0) == pad }
@@ -407,6 +412,8 @@ final class GameView: MTKView, MTKViewDelegate {
         let action = controls.action(for: code)
         return action == .chat || action == .talk
     }
+    /// The Downpour match the lobby's sidearm has been told to (`enterPlay`).
+    private weak var downpourSidearmSent: DownpourState?
     /// How the last match in this lobby ended, for the host or someone playing alone. Clients hear it from the host.
     private var lastResult: (text: String, winner: Team?) = ("", nil)
     /// Seconds since a royale ended, and the squad on show then.
@@ -776,11 +783,6 @@ final class GameView: MTKView, MTKViewDelegate {
             openChat(key: code)
             return
         }
-        // Downpour: the cloudburst full, the inventory key calls the mech down where they aim (`Downpour.swift`).
-        if action == .inventory, game.downpourMode, !inventoryScreen.isOpen, let p = game.player, game.downpourCanCall(p) {
-            game.buy(Downpour.callCode)
-            return
-        }
         // The inventory: its screen in a battle royale; in a team match, what Buy does.
         if action == .inventory && game.hasInventory {
             if inventoryScreen.isOpen {
@@ -834,8 +836,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         // Mech Killstreak, at the start or while out: the number keys pick the mech (1 to 6, one for each in
         // `Killstreak.kinds`), the weapon key the next one along.
-        // (Downpour too, while they wait to come back: the mech they'll call down next.)
-        if let p = game.player, game.killstreakChoosing(p) || game.downpourChoosing(p) {
+        if let p = game.player, game.killstreakChoosing(p) {
             if let n = GameView.killstreakPickKeys.firstIndex(of: Int(code)) {
                 pickKillstreakMech(n)
                 return
@@ -986,16 +987,6 @@ final class GameView: MTKView, MTKViewDelegate {
     /// a pick again until it has it (two picks in one tick, only the last goes).
     private func sendKillstreakPick() {
         guard game.role == .client, let p = game.player, game.pendingBuy == 0 else { return }
-        // Downpour's picks go the same way (`Downpour.swift`).
-        if let d = game.royale?.downpour, d.phase == .fight {
-            if killstreakPickSent != ObjectIdentifier(d) {
-                killstreakPickSent = ObjectIdentifier(d)
-                game.buy(Killstreak.pickCode + settings.killstreakMech)
-            } else if let want = d.pendingPick, d.picks[p.id] != want, game.time - d.pendingSentAt > 0.6 {
-                game.buy(Killstreak.pickCode + Killstreak.index(of: want))
-            }
-            return
-        }
         guard let k = game.royale?.killstreak, k.winner == nil else { return }
         if killstreakPickSent != ObjectIdentifier(k) {
             killstreakPickSent = ObjectIdentifier(k)
@@ -6063,20 +6054,25 @@ final class GameView: MTKView, MTKViewDelegate {
                 }
             }
             ry += 42
-            ui.text("YOUR MECH", rightX, ry + 8, size: 15, color: label)
-            let bw: Float = (rightW - 100) / Float(Killstreak.kinds.count) - 4
-            for (i, k) in Killstreak.kinds.enumerated() {
-                if button(ui, k.spec.name, x: rightX + 100 + Float(i) * (bw + 4), y: ry, w: bw, h: 34, selected: settings.killstreakMech == i, size: 12) {
-                    settings.killstreakMech = i
+            // Each one's own: the sidearm they start with.
+            ui.text("START WITH", rightX, ry + 8, size: 15, color: label)
+            for (i, gun) in Downpour.sidearms.enumerated() {
+                let on = settings.downpourSidearm == i
+                let name = gun == .pistol ? "P9" : "HOWDAH"
+                if button(ui, name, x: rightX + rightW - 220 + Float(i) * 112, y: ry, w: 104, h: 34, selected: on, size: 16) {
+                    settings.downpourSidearm = i
                     saveSettings()
+                    if game.downpourMode, game.royale?.downpour != nil { _ = game.buy(Downpour.sidearmCode + i) }
                 }
             }
             ry += 42
             ui.text("\(Downpour.side(0)) from the west, \(Downpour.side(1)) from the east, \(Downpour.gruntsPerSide) hired guns each.", rightX, ry, size: 13, color: faint)
             ry += 18
-            ui.text("A hired gun is \(Downpour.gruntPoints), a pilot \(Downpour.pilotPoints), a mech \(Downpour.mechPoints). First to \(Downpour.goal), or ahead at \(Int(Downpour.timeLimit / 60)) minutes.", rightX, ry, size: 13, color: faint)
+            ui.text("Each side has \(Downpour.livesPerPlayer) lives a player. Out of lives, or fewer at \(Int(Downpour.timeLimit / 60)) minutes, and the storm is lost.", rightX, ry, size: 13, color: faint)
             ry += 18
-            ui.text("Fill the cloudburst, then \(hud.inputName(.inventory)) calls your mech down where you aim.", rightX, ry, size: 13, color: faint)
+            ui.text("Kills pay. Buy guns, gear and your mech at your side's stations, and keep them when you fall.", rightX, ry, size: 13, color: faint)
+            ry += 18
+            ui.text("Your mech drops out of the sky. You come back at the station nearest the fight.", rightX, ry, size: 13, color: faint)
             ry += 18
             ui.text("Jump at an enemy mech and Use to fight for it. The losers run for the river.", rightX, ry, size: 13, color: faint)
         case .royale, .mechRoyale, .mechKillstreak:
@@ -8033,7 +8029,7 @@ extension GameView {
             me.yaw = station.yaw
             me.money = 30000
             guard game.buy(item.rawValue), let m = game.ownMech(me) else { return nil }
-            seconds(Mech.dropTime + 0.5)
+            seconds(game.dropWait + 0.5)
             for x in extras {
                 me.money = 30000
                 if !game.buy(x.rawValue) { print("could not buy \(x)") }
@@ -8565,11 +8561,14 @@ extension GameView {
 // MARK: - Downpour's keys
 
 extension GameView {
-    /// `--downpour-keys DIR`: Downpour played offscreen with the real keys (`Downpour.swift`), with pictures from real
-    /// play in `directory`. The lobby; the match opening on foot; a minute of it with a bot at the player's hands; the
-    /// cloudburst full and the inventory key calling the mech down where the player aims; it falling and landing; Use
-    /// beside it climbing in; wrecked and thrown clear; out, a number key picking the next mech; the river run for
-    /// Lady Bird Lake and the player away down it; the result. Saves nothing of the player's.
+    /// `--downpour-keys DIR`: Downpour played offscreen with the real keys (`Downpour.swift`, `DownpourShop.swift`), with
+    /// pictures from real play in `directory`. The lobby and its sidearm; the match opening on foot with the lives large
+    /// at the top; a minute and a half of it with a bot at the player's hands; Reload's tap at their own station opening
+    /// on the guns, a carbine clicked, then opening again on the gunsmith; the pages turned to the garage, SYLVARA
+    /// picked, its rifle upgraded and CALL IT DOWN clicked; it hanging over the skyline, called out, its bubble shown by a
+    /// shot and broken, falling and crashing down; Use beside it climbing in; wrecked and thrown clear; out, and back in
+    /// with the carbine; the lives running low; the river run for Lady Bird Lake and the player away down it; the result.
+    /// Saves nothing of the player's.
     func downpourKeysTest(directory: String) -> Bool {
         var failures = 0
         func check(_ name: String, _ ok: Bool, _ detail: String = "") {
@@ -8586,7 +8585,6 @@ extension GameView {
         settings = MatchSettings()
         settings.map = .austinDownpour
         settings.downpourSide = 5
-        settings.killstreakMech = Killstreak.index(of: .anvil)
         loadMap(.austinDownpour)
         game.settings = settings
 
@@ -8622,12 +8620,23 @@ extension GameView {
             frame(2)
         }
 
-        // The lobby.
+        /// Clicks what was drawn last under `name`: a lobby button, or one of the buy center's.
+        func clickAt(_ r: float4?) -> Bool {
+            guard let r else { return false }
+            mouseUI = float2(r.x + r.z * 0.5, r.y + r.w * 0.5) / renderer.ui.size
+            frame(1)
+            clicked = true
+            frame(2)
+            return true
+        }
+
+        // The lobby: the sidearm to start with.
         openSoloLobby()
         pickKind(.downpour)
         frame(2)
         check("the lobby has Downpour, on Austin", settings.map == .austinDownpour && buttonRects["DOWNPOUR"] != nil)
-        check("and the mech to call down, all six", Killstreak.kinds.allSatisfy { buttonRects[$0.spec.name] != nil })
+        check("and the sidearm to start with: the P9 or the HOWDAH", buttonRects["P9"] != nil && buttonRects["HOWDAH"] != nil)
+        check("the HOWDAH clicked", clickAt(buttonRects["HOWDAH"]) && settings.downpourSidearm == 1)
         shot("downpour_lobby")
         pickInput(.keyboardMouse)
         startFromLobby()
@@ -8639,107 +8648,166 @@ extension GameView {
         let people = game.soldiers.filter { !$0.npc }
         check("the match starts: five a side and their hired guns", game.downpourMode && people.count == 10
                 && game.soldiers.filter(\.npc).count == 2 * Downpour.gruntsPerSide, "\(people.count) people")
-        check("the player on foot at their own end", me.alive && me.mechID == nil && (me.squad == 0 ? me.pos.x < -150 : me.pos.x > 150))
+        check("the player on foot at their own end, the HOWDAH in hand", me.alive && me.mechID == nil && (me.squad == 0 ? me.pos.x < -150 : me.pos.x > 150)
+              && me.sidearm == .pistolShotgun && me.primary == nil)
         shot("downpour_opening")
 
         // A minute and a half of real play, the player's hands a bot's.
         play(90)
-        check("both sides score", d.score[0] > 0 && d.score[1] > 0, "\(d.score)")
+        check("both sides lose lives", d.lives[0] < d.livesStart[0] && d.lives[1] < d.livesStart[1], "\(d.lives)")
         shot("downpour_fight")
         play(30) { me.alive && game.soldiers.contains { $0.npc && $0.alive && game.isEnemy(me, $0) && length($0.pos - me.pos) < 60 } }
         shot("downpour_street")
 
-        // The cloudburst: full, the inventory key calls the mech down where the player aims.
-        play(12) { me.alive && me.mechID == nil && !game.downpourHasMech(me) }
-        check("on their feet, no mech of theirs standing", me.alive && me.mechID == nil && !game.downpourHasMech(me))
-        // Out in the open at their own end, looking up the street at the other side, the cloudburst full.
-        me.pos = game.downpourFirstSpot(me)
+        // At their own station: the Buy key, the guns, a carbine.
+        play(12) { me.alive && me.mechID == nil }
+        let us = me.squad
+        let home = game.sideStations(us).min { length(float2($0.pos.x, $0.pos.z) - Downpour.center) < length(float2($1.pos.x, $1.pos.z) - Downpour.center) }!
+        let front = float2(sin(home.yaw), cos(home.yaw))
+        let stand = float2(home.pos.x, home.pos.z) + front * 1.9
+        me.pos = float3(stand.x, game.world.groundHeight(at: float3(stand.x, home.pos.y + 2, stand.y), radius: 0.2), stand.y)
         me.vel = .zero
-        me.yaw = me.squad == 0 ? -.pi / 2 : .pi / 2
-        d.meter[me.id] = 1
+        me.yaw = atan2(front.x, front.y)
+        me.pitch = 0
+        me.primary = nil
+        if me.slot == 0 { me.slot = 1 }
+        me.money = 60_000
+        // Nothing else there to use instead: no mech of theirs, nor one standing empty by the station.
+        for m in game.mechs where m.owner == me.id || length(float2(m.pos.x - home.pos.x, m.pos.z - home.pos.z)) < 40 {
+            if let pilot = m.pilot.flatMap({ game.soldier($0) }) { game.leaveMech(pilot, m, ejected: false) }
+        }
+        game.mechs.removeAll { $0.owner == me.id || length(float2($0.pos.x - home.pos.x, $0.pos.z - home.pos.z)) < 40 }
         frame(3)
-        check("the cloudburst full: they can call", game.downpourCanCall(me))
-        shot("downpour_cloudburst_full")
-        // Aim at the street some way ahead.
-        me.pitch = -0.06
+        // Reload's tap uses what is in front of them: the station.
+        let buy = controls.keyboard["reload"] ?? kVK_ANSI_R
+        tap(buy)
+        check("Reload's tap at their own station: the shop, on the guns", hud.showBuy && buyCenter.isOpen && buyCenter.state.tab == .supplies && buyCenter.state.page == 0,
+              "open \(hud.showBuy), can buy \(game.canBuy(me)), in a mech \(me.mechID != nil), alive \(me.alive), tab \(buyCenter.state.tab) page \(buyCenter.state.page)")
+        shot("downpour_store_weapons")
+        check("a carbine clicked: theirs", clickAt(buyCenter.rects["supply \(Downpour.gunCode + WeaponKind.carbine.rawValue)"]) && me.primary == .carbine)
+        tap(kVK_Escape)
+        check("Esc shuts it", !hud.showBuy)
+        tap(buy)
+        check("open again: straight to the gunsmith, on the carbine", buyCenter.isOpen && buyCenter.state.tab == .gunsmith && buyCenter.state.slot == 0)
+        shot("downpour_store_gunsmith")
+        // The weapon's key turns the page (a tap of it waits to see it isn't the first of two).
+        let swap = controls.keyboard["swap"] ?? kVK_ANSI_Q
+        for _ in 0..<3 {
+            tap(swap)
+            frame(30)
+        }
+        check("the pages turned to the garage, its mech's upgrades showing", buyCenter.state.tab == .supplies && buyCenter.state.page == 2 && buyCenter.showsMechUpgrades,
+              "tab \(buyCenter.state.tab) page \(buyCenter.state.page)")
+        check("SYLVARA picked", clickAt(buyCenter.rects["supply \(Killstreak.pickCode + Killstreak.index(of: .sylvara))"]) && game.downpourPick(me) == .sylvara
+              && buyCenter.showsMechUpgrades)
         frame(2)
-        let inventory = controls.keyboard["inventory"] ?? kVK_Tab
-        let had = Set(game.mechs.map(\.id))
-        tap(inventory)
-        guard let called = game.mechs.first(where: { !had.contains($0.id) && $0.owner == me.id }) else {
-            check("the inventory key calls the mech down", false)
+        check("its rifle's next mark clicked", clickAt(buyCenter.rects["mech row \(Mech.Features.cannon.rawValue)"]) && game.downpourGarage(me)?.mark(.cannon) == 2)
+        shot("downpour_store_garage")
+        let wallet = me.money
+        check("CALL IT DOWN clicked: paid, and the shop shut to watch", clickAt(buyCenter.rects["call down"]) && !hud.showBuy
+              && me.money == wallet - Mech.Spec.sylvara.price)
+        guard let called = game.ownMech(me) else {
+            check("their SYLVARA, called down", false)
             return false
         }
-        check("the inventory key calls the ANVIL down, the meter spent", called.kind == .anvil && d.meter(of: me.id) == 0 && !called.landed)
-        let ahead = float2(-sin(me.yaw), -cos(me.yaw))
-        let to = float2(called.pos.x - me.pos.x, called.pos.z - me.pos.z)
-        check("where they aimed: in front of them, some way off", dot(normalize(to), ahead) > 0.6 && length(to) > 12, String(format: "%.0f m", length(to)))
-        // Watch it come down: looking at it, high up, then just before it lands.
+        check("their SYLVARA with its Mk II rifle, coming out of the sky", called.kind == .sylvara && called.mark(.cannon) == 2 && called.skyH > 0 && !called.landed)
+
+        // Watch it: hanging over the skyline, called out; a shot shows its bubble; broken, it falls and crashes.
         func lookAtIt() {
             let to = called.pos + float3(0, called.dropLift + called.spec.hipHeight, 0) - me.eye
             me.yaw = atan2(-to.x, -to.z)
-            me.pitch = asin(to.y / length(to))
+            me.pitch = asin(simd_clamp(to.y / length(to), -1, 1))
         }
-        for _ in 0..<70 {
+        // Back from it, to see it whole.
+        let away = float2(called.pos.x - stand.x, called.pos.z - stand.y)
+        let back = stand - normalize(away) * 6
+        me.pos = float3(back.x, game.world.groundHeight(at: float3(back.x, home.pos.y + 2, back.y), radius: 0.2), back.y)
+        while called.dropT > called.skyFallTime + Mech.skyHold * 0.5 {
             lookAtIt()
             frame()
         }
         lookAtIt()
-        shot("downpour_call_falling")
-        for _ in 0..<40 {
+        check("called out across the top", game.skyCalloutShowing?.mech == called.id || game.skyCallouts.contains { $0.mech == called.id })
+        shot("downpour_sky_hold")
+        _ = game.strikeSkyBubble(called, 20_000, at: game.skyBubbleCenter(called))
+        frame(2)
+        lookAtIt()
+        shot("downpour_sky_bubble_shot")
+        check("a shot: its bubble shows, and holds", called.skyHeld && called.skyShield == Mech.skyShieldHealth - 20_000)
+        _ = game.strikeSkyBubble(called, Mech.skyShieldHealth, at: game.skyBubbleCenter(called))
+        for _ in 0..<Int(called.skyFallTime * 30) {
             lookAtIt()
             frame()
         }
         lookAtIt()
-        shot("downpour_call_coming_in")
-        frame(Int(Mech.dropTime * 60))
+        shot("downpour_sky_falling")
+        var n = 0
+        while !called.landed && n < 600 {
+            frame()
+            n += 1
+        }
         check("it lands", called.landed)
-        me.pitch = -0.05
-        shot("downpour_call_landed")
+        frame(12)
+        me.pitch = -0.02
+        me.yaw = atan2(-(called.pos.x - me.pos.x), -(called.pos.z - me.pos.z))
+        shot("downpour_sky_crash")
+        frame(50)
+        shot("downpour_sky_smoke")
         // Use beside it.
         me.pos = called.pos + float3(called.spec.radius + 1.2, 0, 0)
         me.pos.y = game.world.groundHeight(at: me.pos + float3(0, 2, 0), radius: 0.2)
         me.yaw = .pi / 2
         frame(2)
-        shot("downpour_beside_it")
         let reload = controls.keyboard["reload"] ?? kVK_ANSI_R
         tap(reload)
         frame(70)
         check("Use beside it: in", me.mechID == called.id && called.pilot == me.id)
-        play(20)
-        shot("downpour_in_the_anvil")
+        // A little of it at the bot's hands, still in it.
+        play(8) { me.mechID == nil }
+        shot("downpour_in_the_sylvara")
 
-        // Wrecked: thrown clear; then out, a number key picks the next mech.
-        if let them = game.soldiers.first(where: { !$0.npc && $0.squad != me.squad && $0.alive }), let m = game.mech(piloting: me) {
-            game.wreckMech(m, by: them)
-            frame(10)
-            check("wrecked: thrown clear, alive", me.alive && me.mechID == nil)
-            shot("downpour_thrown_clear")
-            game.kill(me, by: them, weapon: "Rifle", headshot: false)
+        // Wrecked: thrown clear; then out, and back in with the carbine.
+        if let them = game.soldiers.first(where: { !$0.npc && $0.squad != me.squad }) {
+            if let m = game.mech(piloting: me) {
+                game.wreckMech(m, by: them)
+                frame(10)
+                check("wrecked: thrown clear, alive", me.alive && me.mechID == nil)
+                shot("downpour_thrown_clear")
+            }
+            if me.alive { game.kill(me, by: them, weapon: "Rifle", headshot: false) }
             frame(Int(Presenter.deathOrbitTime * 60) + 10)
-            check("out, they wait to come back and can pick", !me.alive && game.downpourChoosing(me))
-            tap(kVK_ANSI_6)
-            check("6: THE SEEKER next time", d.picks[me.id] == .seeker)
+            check("out, they wait to come back", !me.alive && d.back[me.id] != nil)
             shot("downpour_waiting")
             var n = 0
             while !me.alive && n < 60 * 8 {
                 frame()
                 n += 1
             }
-            check("back in, on foot at their own end", me.alive && me.mechID == nil, String(format: "after %.1f s", Float(n) / 60))
+            check("back in at one of their side's stations, with the carbine they bought", me.alive && me.mechID == nil && me.primary == .carbine
+                  && game.sideStations(us).contains { length($0.pos - me.pos) < 14 }, String(format: "after %.1f s", Float(n) / 60))
+            frame(20)
+            shot("downpour_back_in")
         } else {
             check("a mech to wreck and someone to wreck it", false)
         }
+        // Their lives running low: the count pulses.
+        d.lives[us] = Downpour.livesLow - 1
+        d.lostAt[us] = d.clock
+        frame(4)
+        shot("downpour_lives_low")
 
         // The storm lost: the player's side runs for the lake.
         play(30)
-        play(10) { me.alive && me.mechID == nil }
-        let us = me.squad
-        d.score[1 - us] = Swift.max(d.score[1 - us], d.score[us] + 20)
+        play(20) { me.alive && me.mechID == nil }
+        if let m = game.mech(piloting: me) { game.leaveMech(me, m, ejected: false) }
+        // (Down at the moment the river begins, nobody comes back: they start it standing, at full health.)
+        if !me.alive { game.downpourSpawn(me, d) }
+        me.health = 100
+        d.lives[1 - us] = Swift.max(d.lives[1 - us], d.lives[us] + 20)
         d.clock = Downpour.timeLimit - 0.05
         frame(3)
         check("time up, them ahead: the river", d.phase == .river && d.winner == 1 - us, "\(d.phase)")
-        play(4)
+        frame(30)
         shot("downpour_river_run")
         if me.alive {
             // Put them at the lake's edge, to go in on their own feet.
@@ -8751,7 +8819,7 @@ extension GameView {
             frame(30)
             shot("downpour_made_river")
         } else {
-            check("alive to run", false)
+            check("alive to run", false, "dead since the river began")
         }
         play(60) { d.phase == .over }
         frame(60)

@@ -4,10 +4,11 @@ import simd
 
 /// `Slipstream --net-downpour`: Downpour (`Downpour.swift`) between two copies of the game in one process, over real UDP
 /// on loopback (port 0, so never the game's own) through a simulated bad link. Checks that the client builds the same
-/// match, hired guns and all, with the same sides; that it is on foot and armed at its own end; that the score and its
-/// cloudburst reach it; that its call brings its mech down where the host has it and it climbs in; that its pick made
-/// while out reaches the host, and it comes back in; that the river reaches it, its making the lake counts, and it hears
-/// how it ended.
+/// match, hired guns and all, with the same sides; that it is on foot at its own end with a sidearm; that the lives
+/// reach it; that it buys a gun at its own side's station; that its garage pick and an upgrade for it reach the host,
+/// and its call brings that mech down out of the sky on both, held in its bubble till it is broken, and it climbs in;
+/// that it comes back in with the gun it bought; that the river reaches it, its making the lake counts, and it hears how
+/// it ended.
 enum NetDownpourTest {
     static func run() -> Bool {
         var failures = 0
@@ -79,30 +80,50 @@ enum NetDownpourTest {
             step()
             return zip(hostGrunts, clientGrunts).filter { $0.alive && $1.alive }.allSatisfy { length($0.pos - $1.pos) < 4 }
         })
-        check("the client is on foot at its own end, armed", you.alive && you.mechID == nil && (you.squad == 0 ? you.pos.x < -150 : you.pos.x > 150)
-              && you.primary == .rifle && you.launcher == .rocketLauncher, String(format: "side %d at x %.0f", you.squad, you.pos.x))
+        check("the client is on foot at its own end, with a sidearm and no more", you.alive && you.mechID == nil && (you.squad == 0 ? you.pos.x < -150 : you.pos.x > 150)
+              && you.primary == nil && you.hasSidearm && Downpour.sidearms.contains(you.sidearm), String(format: "side %d at x %.0f", you.squad, you.pos.x))
+        check("the lives reach it", cd.lives == hd.lives && cd.livesStart == hd.livesStart && cd.lives[0] > 0, "\(cd.lives)")
+        check("its lobby's HOWDAH reaches the host", clientGame.buy(Downpour.sidearmCode + 1) && wait(3) { step(); return remote.sidearm == .pistolShotgun && you.sidearm == .pistolShotgun })
 
-        // The score.
-        if let theirGrunt = hostGrunts.first(where: { $0.squad != remote.squad && $0.alive }) {
-            let had = hd.score[remote.squad]
-            hostGame.kill(theirGrunt, by: remote, weapon: "Rifle", headshot: false)
-            check("a hired gun the client brought down: its side's point reaches it", wait(3) { step(); return cd.score[you.squad] == had + 1 },
-                  "\(cd.score)")
+        // A life lost, on both.
+        if let mateBot = hostGame.soldiers.first(where: { $0.squad == remote.squad && $0 !== remote && !$0.npc && $0.alive }),
+           let them = hostGame.soldiers.first(where: { $0.squad != remote.squad && !$0.npc }) {
+            let had = hd.lives[remote.squad]
+            hostGame.kill(mateBot, by: them, weapon: "Rifle", headshot: false)
+            check("one of its side down: the life lost reaches it", wait(3) { step(); return cd.lives[you.squad] == had - 1 }, "\(cd.lives)")
         }
 
-        // The cloudburst, full, and the call: the mech comes down on both, the client climbs in.
-        hd.meter[remote.id] = 1
-        check("its cloudburst full reaches it", wait(3) { step(); return cd.meter(of: you.id) >= 0.99 && clientGame.downpourCanCall(you) })
-        you.pitch = -0.3
-        check("the call goes", clientGame.buy(Downpour.callCode))
-        check("the host brings its mech down", wait(3) { step(); return hostGame.ownMech(remote) != nil }, "\(hostGame.mechs.count) mechs")
+        // At its own side's station: a carbine.
+        let home = hostGame.sideStations(remote.squad)[0]
+        let front = float2(sin(home.yaw), cos(home.yaw))
+        let spot = float2(home.pos.x, home.pos.z) + front * 1.9
+        remote.pos = float3(spot.x, hostGame.world.groundHeight(at: float3(spot.x, home.pos.y + 2, spot.y), radius: 0.2), spot.y)
+        remote.vel = .zero
+        remote.money = 60_000
+        check("at its own station, on both", wait(3) { step(); return clientGame.buyStation(near: you) != nil && you.money == 60_000 })
+        check("it buys a carbine", clientGame.buy(Downpour.gunCode + WeaponKind.carbine.rawValue)
+              && wait(3) { step(); return remote.primary == .carbine && you.primary == .carbine })
+
+        // Its garage: the SEEKER, its claw's next mark, then called down.
+        clientGame.buy(Killstreak.pickCode + Killstreak.index(of: .seeker))
+        check("its pick shows at once on its own screen", clientGame.downpourPick(you) == .seeker)
+        check("and reaches the host", wait(3) { step(); return hd.picks[remote.id] == .seeker && cd.pendingPick == nil })
+        check("the claw's next mark, bought in the garage", clientGame.buy(RoyaleShopItem.seekerClaw.rawValue)
+              && wait(3) { step(); return hd.bought[remote.id]?[.seeker]?.marks.of(.cannon) == 2 && clientGame.downpourGarage(you)?.mark(.cannon) == 2 })
+        check("the call goes", clientGame.buy(RoyaleShopItem.callMech.rawValue))
+        check("the host brings its SEEKER down out of the sky", wait(3) { step(); return hostGame.ownMech(remote)?.kind == .seeker }, "\(hostGame.mechs.count) mechs")
         guard let hm = hostGame.ownMech(remote) else {
             check("its mech on the host", false)
             return false
         }
-        check("and the client sees it coming down, its own", wait(3) { step(); return clientGame.mechs.contains { $0.id & 255 == hm.id & 255 && $0.owner == you.id } })
-        check("the meter spent on both", wait(2) { step(); return cd.meter(of: you.id) < 0.05 } && hd.meter(of: remote.id) == 0)
-        check("it lands on both", wait(5) { step(); return hm.landed && clientGame.mechs.first { $0.id & 255 == hm.id & 255 }?.landed == true })
+        check("with the mark it bought, in its bubble", hm.mark(.cannon) == 2 && hm.skyH > 0 && hm.skyShield == Mech.skyShieldHealth)
+        func clientMech() -> Mech? { clientGame.mechs.first { $0.id & 255 == hm.id & 255 } }
+        check("and the client sees it up there, its own, called out", wait(3) {
+            step()
+            return clientMech().map { $0.owner == you.id && $0.skyH > 0 && !$0.landed } == true && clientGame.skyCallouts.contains { $0.kind == .seeker }
+        })
+        _ = hostGame.strikeSkyBubble(hm, Mech.skyShieldHealth, at: hostGame.skyBubbleCenter(hm))
+        check("its bubble broken: it falls, and lands on both", wait(6) { step(); return hm.landed && clientMech()?.landed == true })
         // Beside it: Use.
         let beside = hm.pos + float3(hm.spec.radius + 1.2, 0, 0)
         remote.pos = float3(beside.x, hostGame.world.groundHeight(at: beside + float3(0, 2, 0), radius: 0.2), beside.z)
@@ -122,34 +143,27 @@ enum NetDownpourTest {
         }, "host \(remote.mechID.map(String.init) ?? "-"), client \(you.mechID.map(String.init) ?? "-")")
         clientCmd = { clientGame.player.map { UserCmd(yaw: $0.yaw, pitch: $0.pitch) } }
 
-        // Wrecked and then shot: out, a pick, and back in.
+        // Wrecked and then shot: out, and back in with the carbine.
         if let them = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive && !$0.npc }) {
             hostGame.wreckMech(hm, by: them)
             check("its mech wrecked: thrown clear, alive, on both", wait(3) { step(); return you.alive && you.mechID == nil } && remote.alive)
-            let theirs = hd.score[them.squad]
+            let lives = hd.lives[remote.squad]
             hostGame.kill(remote, by: them, weapon: "Rifle", headshot: false)
             check("shot: down on the client, with the wait to come back", wait(3) { step(); return !you.alive && (cd.back[you.id] ?? 0) > 0 }
-                  && hd.score[them.squad] == theirs + Downpour.pilotPoints, String(format: "%.1f s", cd.back[you.id] ?? -1))
-            check("and it can pick", clientGame.downpourChoosing(you))
-            clientGame.buy(Killstreak.pickCode + Killstreak.index(of: .seeker))
-            check("its pick shows at once on its own screen", cd.pick(of: you, isPlayer: true) == .seeker)
-            check("and reaches the host", wait(3) { step(); return hd.picks[remote.id] == .seeker && cd.pendingPick == nil })
-            check("back in, at its own end", wait(Double(Downpour.respawnTime) + 3) { step(); return you.alive && remote.alive }
-                  && (remote.squad == 0 ? remote.pos.x < -150 : remote.pos.x > 150))
-            run(0.3)
-            hd.meter[remote.id] = 1
-            _ = wait(2) { step(); return cd.meter(of: you.id) >= 0.99 }
-            clientGame.buy(Downpour.callCode)
-            check("and its next call is the SEEKER", wait(3) { step(); return hostGame.ownMech(remote)?.kind == .seeker })
+                  && hd.lives[remote.squad] == lives - 1, String(format: "%.1f s", cd.back[you.id] ?? -1))
+            check("back in, at one of its side's stations, with the carbine it bought", wait(Double(Downpour.respawnTime) + 3) { step(); return you.alive && remote.alive }
+                  && hostGame.sideStations(remote.squad).contains { length($0.pos - remote.pos) < 14 } && remote.primary == .carbine
+                  && wait(2) { step(); return you.primary == .carbine })
         }
 
         // The river: the client's side loses the fight.
         let theirSide = 1 - remote.squad
-        hd.score[theirSide] = Downpour.goal - 1
-        if let foeGrunt = hostGrunts.first(where: { $0.squad == remote.squad && $0.alive }), let killer = hostGame.soldiers.first(where: { $0.squad == theirSide && $0.alive && !$0.npc }) {
-            hostGame.kill(foeGrunt, by: killer, weapon: "Rifle", headshot: false)
+        hd.lives[remote.squad] = 1
+        if let mate = hostGame.soldiers.first(where: { $0.squad == remote.squad && $0 !== remote && $0.alive && !$0.npc }),
+           let killer = hostGame.soldiers.first(where: { $0.squad == theirSide && $0.alive && !$0.npc }) {
+            hostGame.kill(mate, by: killer, weapon: "Rifle", headshot: false)
         }
-        check("the fight won by the other side: the river on the host", hd.phase == .river && hd.winner == theirSide)
+        check("its side out of lives: the river on the host", hd.phase == .river && hd.winner == theirSide)
         check("and on the client, told to make the river", wait(3) { step(); return cd.phase == .river && cd.winner == theirSide && clientGame.royaleNotice?.title == "MAKE THE RIVER" },
               "\"\(clientGame.royaleNotice?.title ?? "-")\"")
         check("with the river's clock", cd.riverLeft > 0 && cd.riverLeft <= Downpour.escapeTime, String(format: "%.1f s", cd.riverLeft))

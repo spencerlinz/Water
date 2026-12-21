@@ -192,6 +192,9 @@ extension Game {
     }
 
     /// A kind a bot likes: mostly the all-rounders, now and then one of the others.
+    /// The kind `s` will come in next, as their own screen has it.
+    func mechPick(of s: Soldier) -> Mech.Kind { royale?.killstreak?.pick(of: s, isPlayer: s === player) ?? .standard }
+
     func botMechPick(_ s: Soldier) -> Mech.Kind {
         let roll = Float(UInt(bitPattern: (s.id + 7) &* 2654435761) % 1000) / 1000
         return roll < 0.24 ? .standard : roll < 0.4 ? .anvil : roll < 0.53 ? .cleric : roll < 0.65 ? .seeker : roll < 0.76 ? .raijin : roll < 0.88 ? .phasm : .sylvara
@@ -409,7 +412,8 @@ extension Game {
 
     /// The mech the shop sells someone upgrades for: the one they pilot or own, or out in Mech Killstreak the one
     /// they'll come back in.
-    func shopMech(_ s: Soldier) -> Mech? { killstreakGarage(s) ?? upgradeMech(s) }
+    /// In Downpour, always the one in their garage (`DownpourShop.swift`).
+    func shopMech(_ s: Soldier) -> Mech? { downpourMode ? downpourGarage(s) : killstreakGarage(s) ?? upgradeMech(s) }
 
     /// A bot out in Mech Killstreak spends what it has before it comes back, as a person can: a mark or two, the
     /// cheapest first. On the host.

@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 92
+    static let version: UInt8 = 93
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1679,6 +1679,10 @@ struct MechNet: Equatable {
     /// Its armour, in twos (a mend shield over GABRIEL's tide armour comes to 72,000).
     var health: UInt16 = 0
     var dropT: Float = 0
+    /// Bought and still coming down out of the sky (`SkyDrop.swift`): how high over the ground it hangs before it falls
+    /// (0 for the old quick drop, and once it is down), and its hidden bubble, in twos. Sent only while it comes.
+    var skyH: UInt16 = 0
+    var skyShield: UInt16 = 0
     var stride: Float = 0
     /// 1 firing (SYLVARA: charging), 2 too hot; 8 SYLVARA held up by its thrusters, 16 climbing, 32 rolling (64: to the
     /// right), 128 hovering.
@@ -1755,7 +1759,8 @@ struct MechNet: Equatable {
         // What few mechs have is sent only for those that do.
         let mind = bound != 255 || trance != 0, fight = contestBy != 255 || contest != 0, shot = ultra != 0 || ultraCool != 0
         let rounds = round != 0 || mendCool != 0 || surgeCool != 0 || surge != 0
-        w.u16(marks); w.u8((tide ? 1 : 0) | (mind ? 2 : 0) | (fight ? 4 : 0) | (shot ? 8 : 0) | (rounds ? 16 : 0))
+        let sky = skyH != 0
+        w.u16(marks); w.u8((tide ? 1 : 0) | (mind ? 2 : 0) | (fight ? 4 : 0) | (shot ? 8 : 0) | (rounds ? 16 : 0) | (sky ? 32 : 0))
         w.u8(kind); w.u8(vent)
         w.u8(dashT); w.u8(dashDir); w.u8(rollT); w.u8(rollWait); w.u8(jumpTap)
         w.u8(states)
@@ -1763,6 +1768,7 @@ struct MechNet: Equatable {
         if fight { w.u8(contestBy); w.u8(contest); w.u8(contestRival) }
         if shot { w.u8(ultra); w.u8(ultraCool) }
         if rounds { w.u8(round); w.u8(mendCool); w.u8(surgeCool); w.u8(surge) }
+        if sky { w.u16(skyH); w.u16(skyShield) }
         if kind == Mech.Kind.cleric.rawValue { (cleric ?? ClericNet()).encode(&w) }
         if kind == Mech.Kind.phasm.rawValue { (phasm ?? PhasmState()).encode(&w) }
         if kind == Mech.Kind.seeker.rawValue { (seeker ?? SeekerNet()).encode(&w) }
@@ -1788,6 +1794,7 @@ struct MechNet: Equatable {
         if more & 4 != 0 { contestBy = r.u8(); contest = r.u8(); contestRival = r.u8() }
         if more & 8 != 0 { ultra = r.u8(); ultraCool = r.u8() }
         if more & 16 != 0 { round = r.u8(); mendCool = r.u8(); surgeCool = r.u8(); surge = r.u8() }
+        if more & 32 != 0 { skyH = r.u16(); skyShield = r.u16() }
         if kind == Mech.Kind.phasm.rawValue { phasm = PhasmState(&r) }
         if kind == Mech.Kind.cleric.rawValue { cleric = ClericNet(&r) }
         if kind == Mech.Kind.seeker.rawValue { seeker = SeekerNet(&r) }

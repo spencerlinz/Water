@@ -114,6 +114,11 @@ extension Game {
             x.legYaw = m.legYaw
             x.health = UInt16(clamping: Int((m.health / 2).rounded(.up)))
             x.dropT = m.dropT
+            // Bought and coming down out of the sky: how high it hangs, and its bubble (`SkyDrop.swift`).
+            if m.skyH > 0 && !m.landed {
+                x.skyH = UInt16(clamping: Int(m.skyH.rounded()))
+                x.skyShield = UInt16(clamping: Int((m.skyShield / 2).rounded(.up)))
+            }
             x.stride = m.stride
             x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.leaving ? 4 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
                 | (m.rollT > 0 ? 32 : 0) | (m.rollDir > 0 ? 64 : 0) | (m.hover ? 128 : 0)
@@ -236,6 +241,11 @@ extension Game {
             // A surge round in it: the host's word on how long is left, once it has said it began (`clientRound`).
             if n.surge == 0 { m.surgeT = 0 } else if m.surgeT > 0 { m.surgeT = Float(n.surge) / 20 }
             m.dropT = n.dropT
+            // (Kept once it is down: the crash it makes as it lands goes by it, `skyCrashEffects`.)
+            if n.skyH > 0 {
+                m.skyH = Float(n.skyH)
+                m.skyShield = Float(n.skyShield) * 2
+            }
             takeStates(m, n.states)
             // The player's own turns and moves here as they steer it, and is put where the host has it only with the
             // input since played on again (`NetGameClient.reconcileMech`). Everyone else's is the host's word.
@@ -351,7 +361,9 @@ extension Game {
     /// but the player's own, which moves as they steer it); their guns spin; rockets fly on until they meet something.
     func clientStepMechs(dt: Float) {
         surgeOnFootEffects(dt: dt)
+        noteSkyArrivals()
         for m in mechs {
+            skyStep(m, dt: dt)
             if m.dropT > 0 { m.dropT = Swift.max(0, m.dropT - dt) }
             m.trance = Swift.max(0, m.trance - dt)
             let own = predictsMech(m)

@@ -124,7 +124,7 @@ extension MechTest {
         let bubbleRow = owned.first { $0.item == .clericBubble }
         check("then its bubble, for $15,000, and the next marks of its spear and armor", bubbleRow?.price == 15000 && bubbleRow?.code == 73
               && owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.clericBubble, .clericSpear, .clericArmor], owned.filter { $0.item.mechFeature != nil }.map(\.name).joined(separator: ", "))
-        step(Mech.dropTime + 0.3)
+        step(game.dropWait + 0.3)
 
         // MARK: climbing in
 

@@ -2,37 +2,49 @@ import Foundation
 import simd
 
 // Downpour (`MapID.austinDownpour`, `GameKind.downpour`): two outfits fight over downtown Austin under one storm, on
-// foot and in mechs, and every kill counts. It is Water's own: the storm over Austin will follow only one Rain home
-// (BACKSTORY.md), so two districts' outfits fight under it until one of them is ground down.
+// foot and in mechs, until one of them has no lives left. It is Water's own: the storm over Austin will follow only one
+// Rain home (BACKSTORY.md), so two districts' outfits fight under it until one of them is ground down.
 //
 // - Two sides, MIDLAND from the west and BRAZOS from the east, of people and bots (`Downpour.sides`). Each comes in on
-//   foot at its own end of downtown and comes back there `respawnTime` after it falls, again and again.
-// - The score is attrition: a hired gun down is 1, a pilot 4, a mech wrecked 8 (`gruntPoints` and on). The first side to
-//   `goal`, or the one ahead when `timeLimit` is up, has the storm.
+//   foot at its own end of downtown, with the sidearm they chose in the lobby (the P9 or the HOWDAH; bots by lot), and
+//   comes back `respawnTime` after it falls at one of its side's own buy stations: the one nearest the fight that no
+//   enemy is within `spawnClear` of (`downpourSpawnStation`), again and again, while its side has lives.
+// - Each side has one count of lives for all of it (`DownpourState.lives`), `livesPerPlayer` for each one on it, for a
+//   match of about `timeLimit`. Every one of theirs who goes down costs one; the hired guns cost none. The side out of
+//   lives has lost the storm; at `timeLimit`, the side with fewer left has.
+// - Money, as in the rest of Water: everyone starts with `startMoney` and keeps what they have from life to life. A
+//   pilot down pays `pilotPay`, an enemy hired gun `gruntPay`, a mech wrecked `mechPay`, and the storm pays everyone
+//   standing `trickle` every `trickleEvery` seconds. It is spent at the side's own buy stations (`DownpourShop.swift`):
+//   seven in its half (`stationSpots`) and mobile ones bought there, each costing twice the one before. The other
+//   side's sell them nothing. What is bought is kept (`DownpourKit`): they come back with their guns, the gunsmith's
+//   work on them, plate, grenades and the suit.
+// - The garage: each one picks a mech kind and buys its marks while it stands in no street, then pays its price to
+//   call it down. It hangs over the tallest tower in a bubble no one sees till they shoot it, then falls at 200 mph and
+//   lands in smoke on what is under it (`SkyDrop.swift`), called out to everyone as it comes.
 // - Hired guns: each side's own armed people (`Soldier.npc`, squad by side), a dozen a side, walking the east-west
-//   streets toward the other end and shooting what they meet, rockets at mechs. Easy points; they come back too.
-// - The cloudburst: everyone's own meter, filling by itself (faster as the match goes on), and with every kill and
-//   every bit of damage to an enemy mech. Full, the Buy key calls their mech down out of the sky where they aim
-//   (`downpourCall`): it falls like any mech dropped from the sky (`Mech.dropTime`), crushes whoever is under it but its
-//   own side (`mechLanded`), and lands empty for them to climb in. The mech is the one they picked (the lobby's, and
-//   while they wait to come back, the number keys, as in Mech Killstreak). While it stands, no new one fills.
-// - On foot they are quick: faster on their feet, higher off them and one jump more in the air (`downpourLegs`), and
-//   they come in with a rifle, a pistol and a rocket launcher. A mech can be fought for on foot: jump at its hull and
-//   Use (`Commandeer.swift`), and the pilot must fight them off or lose it.
-// - The river: when the fight is won, the side that lost it has `escapeTime` to get to Lady Bird Lake. Nobody comes
+//   streets toward the other end and shooting what they meet, rockets at mechs. Easy money; they come back too.
+// - On foot they are quick: faster on their feet, higher off them and one jump more in the air (`downpourLegs`). A
+//   mech can be fought for on foot: jump at its hull and Use (`Commandeer.swift`), and the pilot must fight them off
+//   or lose it.
+// - The river: when the storm is lost, the side that lost it has `escapeTime` to get to Lady Bird Lake. Nobody comes
 //   back any more. Whoever reaches the water, on foot or in a mech, is away downriver; the winners hunt the rest.
 //
-// The host runs it all. A client is told the score, the clock, each one's meter, wait and pick, and who made the river
-// (`DownpourNet`); the hired guns it builds from the seed, as the royale's own people are.
+// The host runs it all. A client is told the lives, the clock, each one's wait to come back, garages and stations bought, and who made
+// the river (`DownpourNet`); the hired guns and the stations it builds from the seed and the map, as the royale's own are.
 
 enum Downpour {
-    /// The first side to this many points has the storm.
-    static let goal = 200
-    /// Or the one ahead when the match has gone on this long.
-    static let timeLimit: Float = 12 * 60
-    static let gruntPoints = 1
-    static let pilotPoints = 4
-    static let mechPoints = 8
+    /// Each side's lives: this many for each one on it, and never fewer than `minLives`.
+    static let livesPerPlayer = 20
+    static let minLives = 40
+    /// Or the side with more left when the match has gone on this long.
+    static let timeLimit: Float = 15 * 60
+    /// Money: what everyone starts with, what a kill and a wreck pay, and the storm's pay to everyone standing.
+    static let startMoney = 5000
+    static let pilotPay = 2000
+    static let gruntPay = 300
+    static let mechPay = 3000
+    static let trickle = 100
+    static let trickleEvery: Float = 5
     /// Down, back in at their own end this long after.
     static let respawnTime: Float = 5
     /// A hired gun down comes back this long after, at its side's end.
@@ -50,28 +62,25 @@ enum Downpour {
     static let bases: [float2] = [float2(-250, -40), float2(250, -40)]
     /// The east-west streets the hired guns walk (`AustinPlan.gridZ`): Cesar Chavez's block up to Seventh.
     static let lanes: [Float] = [125, 40, -45, -130, -215]
+    /// The buy stations, seven in each side's half (MIDLAND's west of Congress, BRAZOS's east): two at its end, three
+    /// across the streets further up, two near the middle. Each stands on the nearest open ground. They are where the
+    /// side comes back in (`downpourSpawn`), and the other side can't use them.
+    static let stationSpots: [float2] = [-1, 1].flatMap { (k: Float) in
+        [float2(225 * k, 40), float2(225 * k, -130), float2(150 * k, 125), float2(150 * k, -45), float2(150 * k, -215),
+         float2(70 * k, 40), float2(70 * k, -130)]
+    }
+    /// How far from the nearest enemy (a pilot, a mech) a station has to be to come back in at.
+    static let spawnClear: Float = 50
     static let sides = ["MIDLAND", "BRAZOS"]
     /// How many on a side, people and bots together (the lobby's choice).
     static let sideRange = 2...12
     static let defaultSide = 6
-
-    // The cloudburst.
-    /// Seconds to fill by itself at the start, and once the match has gone on `meterRampTime`.
-    static let meterFillStart: Float = 210
-    static let meterFillLate: Float = 100
-    static let meterRampTime: Float = 9 * 60
-    static let meterGrunt: Float = 0.035
-    static let meterPilot: Float = 0.12
-    /// For each 1000 of damage to an enemy mech.
-    static let meterMechDamage: Float = 0.05
-    /// How far ahead a mech can be called down.
-    static let callRange: Float = 160
     /// What a mech coming down on another does to it.
     static let crushMech: Float = 3000
-    /// The buy code that calls the mech down (the picks are Mech Killstreak's: `Killstreak.pickCode`).
-    static let callCode = 250
+    /// Lives left at which a side is told it is running out.
+    static let livesLow = 5
 
-    /// The river: the side that lost the fight has this long to make the lake.
+    /// The river: the side that lost the storm has this long to make the lake.
     static let escapeTime: Float = 50
 
     // The legs (`Movement.swift`): a quarter faster, a jump 1.6 m high, a slide that throws them on, and one jump more
@@ -94,9 +103,8 @@ enum Downpour {
         return float2(x, 305)
     }
 
-    static func fillSeconds(at clock: Float) -> Float {
-        meterFillStart + (meterFillLate - meterFillStart) * saturate(clock / meterRampTime)
-    }
+    /// A side's lives at the start, for so many on it.
+    static func lives(forSide n: Int) -> Int { Swift.max(minLives, n * livesPerPlayer) }
 
     static func side(_ s: Int) -> String { s >= 0 && s < sides.count ? sides[s] : "SIDE \(s + 1)" }
 }
@@ -104,20 +112,16 @@ enum Downpour {
 final class DownpourState {
     enum Phase: UInt8 { case fight, river, over }
     var phase = Phase.fight
-    var score = [0, 0]
-    /// Seconds of fighting so far (the time limit and the meter's pace go by it).
+    /// Each side's lives left, and what it started with.
+    var lives = [0, 0]
+    var livesStart = [0, 0]
+    /// Seconds of fighting so far (the time limit goes by it).
     var clock: Float = 0
-    /// Each one's cloudburst, 0 to 1, by soldier id.
-    var meter: [Int: Float] = [:]
     /// Seconds until someone is back in, by soldier id.
     var back: [Int: Float] = [:]
     /// Seconds until a hired gun is back, by soldier id. On the host.
     var gruntBack: [Int: Float] = [:]
-    /// The kind each calls down, by soldier id; on a client, as the host has it.
-    var picks: [Int: Mech.Kind] = [:]
-    var pendingPick: Mech.Kind?
-    var pendingSentAt: Float = -10
-    /// The side that won the fight, once it is won; nil after a draw.
+    /// The side that won the storm, once it is won; nil after a draw.
     var winner: Int?
     /// The river's seconds still to go.
     var riverLeft: Float = 0
@@ -127,16 +131,30 @@ final class DownpourState {
     /// Each hired gun's street, and where its side's line has got to along it (x), by soldier id. On the host.
     var lane: [Int: Float] = [:]
     var line: [Int: Float] = [:]
-    /// Points by how they came, each side's: hired guns, pilots, mechs. For the end and the log.
+    /// What each side has done to the other: hired guns down, pilots down, mechs wrecked. For the end and the log.
     var tally = [[0, 0, 0], [0, 0, 0]]
-    /// When each last called a mech down, by soldier id (the screen says it's coming).
-    var calledAt: [Int: Float] = [:]
+    /// Toward the storm's next pay. On the host.
+    var payT: Float = 0
+    /// What each has bought, to come back in with (`DownpourKit`), and the sidearm each starts with, by soldier id. On
+    /// the host.
+    var kits: [Int: DownpourKit] = [:]
+    var startSidearm: [Int: WeaponKind] = [:]
+    /// The kind each has in their garage, by soldier id (on a client, as the host has it), and the one this player has
+    /// picked that the host hasn't confirmed yet.
+    var picks: [Int: Mech.Kind] = [:]
+    var pendingPick: Mech.Kind?
+    /// What each has bought for each kind in the garage, by soldier id (on a client, the player's own, from the
+    /// snapshot), and the garage's mech as the shop shows it (`Game.downpourGarage`).
+    var bought: [Int: [Mech.Kind: Mech.Loadout]] = [:]
+    var garage: [Int: Mech] = [:]
+    /// How many mobile buy stations each has bought: the next costs twice the last.
+    var stationsBought: [Int: Int] = [:]
+    /// When each side last lost a life, as the match's clock had it (the screen flashes its count).
+    var lostAt: [Float] = [-10, -10]
     var log: [String] = []
 
-    func meter(of id: Int) -> Float { meter[id] ?? 0 }
-    func pick(of s: Soldier, isPlayer: Bool) -> Mech.Kind { (isPlayer ? pendingPick : nil) ?? picks[s.id] ?? .standard }
-    /// The side ahead now, nil on a tie.
-    var leader: Int? { score[0] == score[1] ? nil : score[0] > score[1] ? 0 : 1 }
+    /// The side ahead now (more lives left), nil on a tie.
+    var leader: Int? { lives[0] == lives[1] ? nil : lives[0] > lives[1] ? 0 : 1 }
     var loser: Int? { winner.map { 1 - $0 } }
 }
 
@@ -148,7 +166,7 @@ extension Game {
 
     // MARK: the start
 
-    /// At the start, on every Mac: the storm's ground as the ring, no loot, no stations; the hired guns of both sides
+    /// At the start, on every Mac: the storm's ground as the ring, no loot; the lives and the money; the hired guns of both sides
     /// (the same on every Mac, from the seed); on the host, everyone on foot at their own end.
     func startDownpour(_ r: RoyaleState) {
         let d = DownpourState()
@@ -168,8 +186,12 @@ extension Game {
         for s in soldiers where !s.npc {
             s.kit.aboard = false
             s.kit.dropTarget = nil
-            d.picks[s.id] = isHuman(s) ? (s === player ? Killstreak.pick(settings.killstreakMech) : .standard) : botMechPick(s)
-            d.meter[s.id] = 0
+            s.money = Downpour.startMoney
+        }
+        for side in 0..<2 {
+            let n = soldiers.filter { !$0.npc && $0.squad == side }.count
+            d.lives[side] = Downpour.lives(forSide: n)
+            d.livesStart[side] = d.lives[side]
         }
         placeDownpourGrunts(r, d)
         guard role != .client else {
@@ -183,6 +205,9 @@ extension Game {
             }
             return
         }
+        // The bots start with the P9 or the HOWDAH, half each; people with what they chose in the lobby, as it comes
+        // (`Game.buy`, `Downpour.sidearmCode`).
+        for s in soldiers where !s.npc && s.brain != nil { d.startSidearm[s.id] = Downpour.sidearms[s.id % 2] }
         for s in soldiers where !s.npc { downpourSpawn(s, d, first: true) }
         d.log.append("downpour: \(soldiers.filter { !$0.npc }.count) pilots in 2 sides, \(soldiers.filter(\.npc).count) hired guns")
     }
@@ -244,22 +269,21 @@ extension Game {
         if let g = s.primary { s.mag[0] = WeaponDef.def(g).magazine }
     }
 
-    /// Someone in at their own end, on foot, armed: a rifle, a pistol, a rocket launcher and a frag. On the host. The
-    /// first time, spread along their end; after, at the place of it furthest from the enemy.
+    /// Someone in on foot, armed with all they have bought (`DownpourKit`): the first time spread along their end; after,
+    /// at the station of their side's nearest the fighting, but `spawnClear` from any enemy. On the host.
     func downpourSpawn(_ s: Soldier, _ d: DownpourState, first: Bool = false) {
-        let side = Swift.min(Swift.max(s.squad, 0), 1)
-        let base = Downpour.bases[side]
-        let enemies = soldiers.filter { $0.alive && $0.squad != s.squad && !$0.npc }.map { float2($0.pos.x, $0.pos.z) }
-            + mechs.filter { !$0.wrecked && $0.squad != s.squad }.map { float2($0.pos.x, $0.pos.z) }
-        let spots = downpourSpots(side)
         let at: float3
+        var face = Downpour.center
         if first {
             at = downpourFirstSpot(s)
+        } else if let st = downpourSpawnStation(for: s) {
+            let front = float2(sin(st.yaw), cos(st.yaw))
+            let side = float2(front.y, -front.x) * (Float(s.id % 5) - 2) * 1.4
+            let p = float2(st.pos.x, st.pos.z) + front * 3.5 + side
+            at = openFooting(near: float3(p.x, st.pos.y, p.y))
+            face = float2(st.pos.x, st.pos.z) + front * 20
         } else {
-            let a = spots.max { a, b in
-                (enemies.map { length($0 - a) }.min() ?? 999) < (enemies.map { length($0 - b) }.min() ?? 999)
-            } ?? base
-            at = openFooting(near: float3(a.x, 0, a.y))
+            at = downpourFirstSpot(s)
         }
         let wasDead = !s.alive
         s.alive = true
@@ -268,6 +292,7 @@ extension Game {
         s.deadFor = 0
         s.streak = 0
         let money = s.money
+        let carrying = s.kit.mobileStation
         s.kit = RoyaleKit()
         s.kit.aboard = false
         s.money = money
@@ -285,32 +310,44 @@ extension Game {
         s.crouch = 0
         s.boardCool = 0
         s.motion = Motion()
-        s.mods = [GunMods(), GunMods(), GunMods()]
         s.grenades = 0
         s.flashbangs = 0
-        // Their guns, the rounds in the bag as a royale has them.
-        s.primary = nil
-        s.launcher = nil
-        s.equip(.rocketLauncher, mag: 1, reserve: 0)
-        s.sidearm = .pistol
-        s.hasSidearm = true
-        s.mag[1] = WeaponDef.def(.pistol).magazine
-        s.equip(.rifle, mag: WeaponDef.def(.rifle).magazine, reserve: 0)
-        s.slot = 0
-        s.kit.bag.add(.heavyAmmo, 150)
-        s.kit.bag.add(.lightAmmo, 48)
-        s.kit.bag.add(.rockets, 3)
-        s.kit.bag.add(.frag, 1)
+        armFromDownpourKit(s, d)
+        // A buy station they carried and never planted is still theirs.
+        if carrying { s.kit.bag.add(.station, 1) }
         s.pos = at
         s.vel = .zero
         s.onGround = true
-        let toward = Downpour.center - float2(at.x, at.z)
+        let toward = face - float2(at.x, at.z)
         s.yaw = atan2(-toward.x, -toward.y)
         s.pitch = 0
         s.anim.reset()
         s.brain?.reset()
         d.back[s.id] = nil
         if wasDead { onNetEvent?(.respawn(soldier: UInt8(clamping: s.id))) }
+    }
+
+    /// Where the fighting is for `side`: the enemy pilots and mechs nearest its stations.
+    private func downpourEnemies(of side: Int) -> [float2] {
+        soldiers.filter { $0.alive && $0.squad != side && !$0.npc }.map { float2($0.pos.x, $0.pos.z) }
+            + mechs.filter { !$0.wrecked && $0.squad != side && $0.landed }.map { float2($0.pos.x, $0.pos.z) }
+    }
+
+    /// The station of their own side's they come back in at: of those `spawnClear` from every enemy, the nearest to
+    /// one (where the fighting is); with none clear, the furthest from them all.
+    func downpourSpawnStation(for s: Soldier) -> BuyStation? {
+        let side = Swift.min(Swift.max(s.squad, 0), 1)
+        let mine = sideStations(side)
+        guard !mine.isEmpty else { return nil }
+        let enemies = downpourEnemies(of: side)
+        func nearest(_ st: BuyStation) -> Float { enemies.map { length($0 - float2(st.pos.x, st.pos.z)) }.min() ?? 9999 }
+        guard !enemies.isEmpty else {
+            // Nobody about: the one nearest the middle.
+            return mine.min { length(float2($0.pos.x, $0.pos.z) - Downpour.center) < length(float2($1.pos.x, $1.pos.z) - Downpour.center) }
+        }
+        let clear = mine.filter { nearest($0) >= Downpour.spawnClear }
+        if let best = clear.min(by: { nearest($0) < nearest($1) }) { return best }
+        return mine.max { nearest($0) < nearest($1) }
     }
 
     /// Where a side comes back in: three spots across each street, just behind its base.
@@ -366,120 +403,60 @@ extension Game {
         moveSound(s, .jump)
     }
 
-    // MARK: the cloudburst
+    // MARK: stations
 
-    /// Whether `s` has a mech of their own standing (so no new one fills).
-    func downpourHasMech(_ s: Soldier) -> Bool { mechs.contains { $0.owner == s.id && !$0.wrecked } }
-
-    /// Whether `s` can call their mech down now: full, alive and on foot, with none of their own standing.
-    func downpourCanCall(_ s: Soldier) -> Bool {
-        guard let d = royale?.downpour, d.phase == .fight, s.alive, !s.npc, s.mechID == nil, !s.kit.downed else { return false }
-        return d.meter(of: s.id) >= 1 && !downpourHasMech(s)
-    }
-
-    /// Something toward the meter for `s`. On the host.
-    private func fillMeter(_ s: Soldier?, _ amount: Float) {
-        guard let s, !s.npc, let d = royale?.downpour, d.phase == .fight, role != .client, !downpourHasMech(s) else { return }
-        d.meter[s.id] = Swift.min(1, d.meter(of: s.id) + amount)
-    }
-
-    /// Damage done to an enemy's mech: toward the meter. On the host.
-    func downpourMechDamage(by s: Soldier, _ amount: Float) {
-        fillMeter(s, amount / 1000 * Downpour.meterMechDamage)
-    }
-
-    /// The mech called down where `s` aims (bots: a little ahead of them): it falls out of the sky and lands empty, theirs.
-    /// On the host (a client's comes as a buy code, `Downpour.callCode`).
-    @discardableResult
-    func downpourCall(_ s: Soldier, ahead: Bool = false) -> Mech? {
-        guard let r = royale, let d = r.downpour, downpourCanCall(s) else { return nil }
-        let kind = d.picks[s.id] ?? .standard
-        var aim: float3
-        if ahead {
-            aim = s.pos + float3(-sin(s.yaw), 0, -cos(s.yaw)) * 14
-        } else {
-            let dir = viewForward(yaw: s.yaw, pitch: s.pitch)
-            aim = world.raycast(origin: s.eye, dir: dir, maxT: Downpour.callRange)?.position ?? s.eye + dir * Downpour.callRange
-            // Aimed at the sky or a wall far up: the ground below where the line ends.
-            aim.y = mechGround(float3(aim.x, aim.y + 2, aim.z))
+    /// Downpour's buy stations (`Downpour.stationSpots`), each on the nearest open ground to its spot, facing up the
+    /// middle. Made from the map alone, so every Mac in a match puts them in the same places.
+    func placeDownpourStations(_ r: RoyaleState) {
+        if let placed = world.buyStations {
+            r.stations = placed
+            return
         }
-        // Inside the storm's ground, with room for it.
-        var flat = float2(aim.x, aim.z) - Downpour.center
-        if length(flat) > Downpour.radius - 25 { flat = normalize(flat) * (Downpour.radius - 25) }
-        let want = float3(Downpour.center.x + flat.x, 0, Downpour.center.y + flat.y)
-        let centre = float3(want.x, mechGround(float3(want.x, aim.y + 4, want.z)), want.z)
-        guard let at = killstreakSpot(near: centre, kind: kind) ?? killstreakSpot(near: float3(s.pos.x, mechGround(s.pos + float3(0, 3, 0)), s.pos.z), kind: kind)
-        else { return nil }
-        let toward = float2(s.pos.x - at.x, s.pos.z - at.z)
-        let m = Mech(id: freshMechID(), owner: s.id, squad: s.squad, at: at, yaw: length(toward) > 1 ? atan2(-toward.x, -toward.y) : s.yaw, kind: kind)
-        // No stations, no money: it comes down with everything its kind can have, at Mk I.
-        m.features = Mech.startingFeatures(kind).union(Mech.trackFeatures(kind))
-        m.health = m.maxHealth
-        m.dashes = m.dashCharges
-        if m.isPhasm {
-            m.phasm.clusters = m.clusterCarry
-            m.phasm.ammo = m.pistolRounds
+        r.stations.removeAll()
+        for c in Downpour.stationSpots {
+            for k in 0..<160 {
+                let a = Float(k) * 2.39996, dd = k == 0 ? 0 : 3 + Float(k) * 1.6
+                let q = c + float2(cos(a), sin(a)) * dd
+                guard let p = openGround(q) else { continue }
+                let face = Downpour.center - q
+                r.stations.append(BuyStation(pos: p, yaw: length(face) > 1 ? atan2(face.x, face.y) : 0))
+                break
+            }
         }
-        mechs.append(m)
-        d.meter[s.id] = 0
-        d.calledAt[s.id] = r.time
-        d.log.append(String(format: "%.0fs: %@ calls a %@ down", d.clock, s.name, kind.spec.name))
-        if s === player { onSound?(.buy) }
-        return m
+        world.buyStations = r.stations
+        for st in r.stations { world.addShotProp(BuyStation.shape(at: st)) }
     }
 
-    // MARK: picking
-
-    /// Whether `s` can change the mech they'll call down now: while they wait to come back.
-    func downpourChoosing(_ s: Soldier) -> Bool {
-        guard let d = royale?.downpour, d.phase == .fight, !matchOver else { return false }
-        return !s.alive
-    }
-
-    /// The kind `s` will come in next in Mech Killstreak, or call down next in Downpour, as their own screen has it.
-    func mechPick(of s: Soldier) -> Mech.Kind {
-        if let d = royale?.downpour { return d.pick(of: s, isPlayer: s === player) }
-        return royale?.killstreak?.pick(of: s, isPlayer: s === player) ?? .standard
-    }
-
-    /// The kind someone will call down next. On the host (a client's pick comes as a buy code, `Killstreak.pickCode`).
-    @discardableResult
-    func pickDownpourMech(_ s: Soldier, _ kind: Mech.Kind) -> Bool {
-        guard let d = royale?.downpour, d.phase == .fight else { return false }
-        d.picks[s.id] = kind
-        return true
-    }
+    /// The cheapest mech a station sells.
+    var cheapestMech: Int { Mech.Kind.allCases.map(\.spec.price).min() ?? Mech.price }
 
     // MARK: kills
 
-    /// Points to a side, while the fight is on, and the fight won at the goal. On the host.
-    private func score(_ side: Int, _ points: Int, _ kind: Int) {
-        guard let r = royale, let d = r.downpour, d.phase == .fight, side >= 0, side < 2 else { return }
-        d.score[side] += points
-        d.tally[side][kind] += points
-        if d.score[side] >= Downpour.goal { endDownpourFight(r, d, winner: side) }
-    }
-
-    /// Someone has died, on every Mac: noted for who the dead watch; on the host, the points and when they come back.
+    /// Someone has died, on every Mac: noted for who the dead watch; on the host, the side's life, the tally and when they
+    /// come back. (The kill itself is paid as any is: `Game.kill`.)
     func downpourDeath(_ v: Soldier, by killer: Soldier?, _ r: RoyaleState, _ d: DownpourState) {
         if !v.npc { noteRoyaleKill(v, by: killer) }
         guard role != .client else { return }
         let enemy = killer.map { $0.squad != v.squad } ?? false
         if v.npc {
-            if enemy, let k = killer {
-                score(k.squad, Downpour.gruntPoints, 0)
-                fillMeter(k, Downpour.meterGrunt)
-            }
+            if enemy, let k = killer, d.phase == .fight, k.squad >= 0, k.squad < 2 { d.tally[k.squad][0] += 1 }
             if d.phase == .fight { d.gruntBack[v.id] = Downpour.gruntRespawn }
             return
         }
         if let m = mech(piloting: v) { leaveMech(v, m, ejected: true) }
-        if enemy, let k = killer {
-            score(k.squad, Downpour.pilotPoints, 1)
-            fillMeter(k, Downpour.meterPilot)
-        }
+        keepDownpourKit(v, d)
+        if enemy, let k = killer, d.phase == .fight, k.squad >= 0, k.squad < 2 { d.tally[k.squad][1] += 1 }
         switch d.phase {
-        case .fight: d.back[v.id] = Downpour.respawnTime
+        case .fight:
+            // A life gone from their side; the last, and the storm is lost.
+            let side = Swift.min(Swift.max(v.squad, 0), 1)
+            d.lives[side] = Swift.max(0, d.lives[side] - 1)
+            d.lostAt[side] = d.clock
+            if d.lives[side] == 0 {
+                endDownpourFight(r, d, winner: 1 - side)
+            } else {
+                d.back[v.id] = Downpour.respawnTime
+            }
         case .river:
             // Nobody comes back now; one of the losers down short of the water is caught.
             if v.squad == d.loser { d.caught.insert(v.id) }
@@ -488,15 +465,16 @@ extension Game {
         }
     }
 
-    /// A mech wrecked: points to whoever did it, if it was the other side's. On the host.
+    /// A mech wrecked: paid, and counted, if it was the other side's. On the host.
     func downpourWrecked(_ m: Mech, by s: Soldier?) {
-        guard role != .client, let s, s.squad != m.squad else { return }
-        score(s.squad, Downpour.mechPoints, 2)
+        guard role != .client, let s, s.squad != m.squad, let d = royale?.downpour, d.phase == .fight else { return }
+        if s.squad >= 0 && s.squad < 2 { d.tally[s.squad][2] += 1 }
+        pay(s, Downpour.mechPay, .kill)
     }
 
     // MARK: each step
 
-    /// Each step: the clock, the meters, the hired guns' line, everyone due back in; the river and the end. The clock
+    /// Each step: the clock, the storm's pay, the hired guns' line, everyone due back in; the river and the end. The clock
     /// runs on a client too, between snapshots.
     func updateDownpour(_ r: RoyaleState, _ d: DownpourState, dt: Float) {
         if d.phase == .fight { d.clock += dt }
@@ -504,9 +482,11 @@ extension Game {
         guard role != .client else { return }
         switch d.phase {
         case .fight:
-            let rate = dt / Downpour.fillSeconds(at: d.clock)
-            for s in soldiers where !s.npc && s.alive && s.mechID == nil {
-                fillMeter(s, rate)
+            // The storm's pay, to everyone standing.
+            d.payT += dt
+            if d.payT >= Downpour.trickleEvery {
+                d.payT -= Downpour.trickleEvery
+                for s in soldiers where !s.npc && s.alive { pay(s, Downpour.trickle, .cash) }
             }
             // Those due back.
             for (id, t) in d.back {
@@ -575,7 +555,7 @@ extension Game {
 
     // MARK: the end
 
-    /// The fight won: the river begins for the other side, and nobody comes back any more. On the host.
+    /// The storm won (the other side out of lives, or behind at the time limit): the river begins for the other side, and nobody comes back any more. On the host.
     private func endDownpourFight(_ r: RoyaleState, _ d: DownpourState, winner: Int) {
         guard d.phase == .fight else { return }
         d.winner = winner
@@ -583,8 +563,8 @@ extension Game {
         d.riverLeft = Downpour.escapeTime
         d.back.removeAll()
         d.gruntBack.removeAll()
-        d.log.append(String(format: "%.0fs: %@ has the storm, %d to %d; %@ makes for the river", d.clock, Downpour.side(winner),
-                            d.score[winner], d.score[1 - winner], Downpour.side(1 - winner)))
+        d.log.append(String(format: "%.0fs: %@ has the storm, %d lives to %d; %@ makes for the river", d.clock, Downpour.side(winner),
+                            d.lives[winner], d.lives[1 - winner], Downpour.side(1 - winner)))
         downpourRiverBegins(d)
         if !soldiers.contains(where: { !$0.npc && $0.alive && $0.squad == 1 - winner }) { endDownpour(r, d) }
     }
@@ -600,7 +580,7 @@ extension Game {
         r.endedAt = r.time
         matchOver = true
         phase = .ended
-        d.log.append(String(format: "%.0fs: over, %d to %d; %d made the river, %d caught", d.clock, d.score[0], d.score[1], d.escaped.count, d.caught.count))
+        d.log.append(String(format: "%.0fs: over, %d lives to %d; %d made the river, %d caught", d.clock, d.lives[0], d.lives[1], d.escaped.count, d.caught.count))
         showDownpourResult(d)
     }
 
@@ -623,7 +603,7 @@ extension Game {
         let lost = soldiers.filter { !$0.npc && $0.squad == d.loser }.count
         let made = d.escaped.count
         let river = d.winner == nil ? "" : "  -  \(made) of \(lost) made the river"
-        let score = "\(Downpour.side(0)) \(d.score[0])  -  \(d.score[1]) \(Downpour.side(1))"
+        let score = "\(Downpour.side(0)) \(d.lives[0])  -  \(d.lives[1]) \(Downpour.side(1))  LIVES LEFT"
         if let w = d.winner {
             banner = me.squad == w ? "\(Downpour.side(w)) HAS THE STORM" : "THE STORM IS LOST"
             bannerColor = me.squad == w ? float4(1, 0.82, 0.3, 1) : float4(1, 0.45, 0.4, 1)
@@ -644,13 +624,19 @@ extension Game {
         n.clock = d.clock
         n.riverLeft = d.riverLeft
         n.winner = Int8(clamping: d.winner ?? -1)
-        n.score = d.score.map { UInt16(clamping: $0) }
+        n.lives = d.lives.map { UInt16(clamping: $0) }
+        n.livesStart = d.livesStart.map { UInt16(clamping: $0) }
         let people = soldiers.filter { !$0.npc }
-        n.meter = people.map { UInt8(clamping: Int((d.meter(of: $0.id) * 255).rounded(.down))) }
         n.back = people.map { s in d.back[s.id].map { UInt8(clamping: Int(($0 * 10).rounded(.up)) + 1) } ?? 0 }
-        n.picks = people.map { UInt8(Killstreak.index(of: d.picks[$0.id] ?? .standard)) }
         n.flags = people.map { s in (d.escaped.contains(s.id) ? 1 : 0) | (d.caught.contains(s.id) ? 2 : 0) }
         n.tally = d.tally.flatMap { $0 }.map { UInt16(clamping: $0) }
+        // Each one's garage: the kind picked and what is bought for it; and how many stations they have bought.
+        n.garage = people.map { s in
+            let kind = d.picks[s.id] ?? .standard
+            let l = d.bought[s.id]?[kind]
+            return DownpourNet.Garage(kind: UInt8(Killstreak.index(of: kind)), features: UInt8(truncatingIfNeeded: l?.features.rawValue ?? 0),
+                                      marks: l?.marks.raw ?? 0, stations: UInt8(clamping: d.stationsBought[s.id] ?? 0))
+        }
         return n
     }
 
@@ -660,59 +646,73 @@ extension Game {
         if abs(n.clock - d.clock) > 1 { d.clock = n.clock } else { d.clock += (n.clock - d.clock) * 0.2 }
         d.riverLeft = n.riverLeft
         d.winner = n.winner >= 0 ? Int(n.winner) : nil
-        for (i, v) in n.score.enumerated() where i < 2 { d.score[i] = Int(v) }
+        for (i, v) in n.lives.enumerated() where i < 2 {
+            // A life lost: the count flashes.
+            if Int(v) < d.lives[i] { d.lostAt[i] = d.clock }
+            d.lives[i] = Int(v)
+        }
+        for (i, v) in n.livesStart.enumerated() where i < 2 { d.livesStart[i] = Int(v) }
         for (i, v) in n.tally.enumerated() where i < 6 { d.tally[i / 3][i % 3] = Int(v) }
         let people = soldiers.filter { !$0.npc }
         d.escaped.removeAll()
         d.caught.removeAll()
         for (i, s) in people.enumerated() {
-            if i < n.meter.count { d.meter[s.id] = Float(n.meter[i]) / 255 }
             if i < n.back.count { d.back[s.id] = n.back[i] == 0 ? nil : Float(Int(n.back[i]) - 1) / 10 }
-            if i < n.picks.count {
-                let kind = Killstreak.pick(Int(n.picks[i]))
-                d.picks[s.id] = kind
-                if s === player && d.pendingPick == kind { d.pendingPick = nil }
-            }
             if i < n.flags.count {
                 if n.flags[i] & 1 != 0 { d.escaped.insert(s.id) }
                 if n.flags[i] & 2 != 0 { d.caught.insert(s.id) }
+            }
+            if i < n.garage.count {
+                let g = n.garage[i], kind = Killstreak.pick(Int(g.kind))
+                d.picks[s.id] = kind
+                d.bought[s.id, default: [:]][kind] = Mech.Loadout(features: Mech.Features(rawValue: Mech.Features.RawValue(g.features)), marks: Mech.Marks(raw: g.marks))
+                d.stationsBought[s.id] = Int(g.stations)
+                if s === player && d.pendingPick == kind { d.pendingPick = nil }
             }
         }
         if wasPhase == .fight && d.phase != .fight { downpourRiverBegins(d) }
     }
 }
 
-/// Downpour as the host has it (`DownpourState`): the phase, the clock, the river's, who won the fight, the score and
-/// how it came, and for each one playing (in roster order) their meter, their wait to come back, their pick, and
-/// whether they made the river or were caught short of it.
+/// Downpour as the host has it (`DownpourState`): the phase, the clock, the river's, who won the storm, each side's lives
+/// (and what it started with) and what it has done to the other, and for each one playing (in roster order) their wait
+/// to come back, and whether they made the river or were caught short of it.
 struct DownpourNet: Equatable {
     var phase: UInt8 = 0
     var clock: Float = 0
     var riverLeft: Float = 0
     var winner: Int8 = -1
-    var score: [UInt16] = [0, 0]
+    var lives: [UInt16] = [0, 0]
+    var livesStart: [UInt16] = [0, 0]
     var tally: [UInt16] = []
-    var meter: [UInt8] = []
     var back: [UInt8] = []
-    var picks: [UInt8] = []
     var flags: [UInt8] = []
+    /// Each one's garage (in roster order): the kind picked (`Killstreak.kinds`), what is bought for it, and how many
+    /// mobile stations they have bought.
+    struct Garage: Equatable {
+        var kind: UInt8
+        var features: UInt8
+        var marks: UInt16
+        var stations: UInt8
+    }
+    var garage: [Garage] = []
 
     func encode(_ w: inout ByteWriter) {
         w.u8(phase)
         w.f32(clock)
         w.f32(riverLeft)
         w.i8(winner)
-        w.u16(score.count > 0 ? score[0] : 0)
-        w.u16(score.count > 1 ? score[1] : 0)
+        for i in 0..<2 { w.u16(i < lives.count ? lives[i] : 0) }
+        for i in 0..<2 { w.u16(i < livesStart.count ? livesStart[i] : 0) }
         w.u8(UInt8(clamping: tally.count))
         for v in tally.prefix(255) { w.u16(v) }
-        w.u8(UInt8(clamping: meter.count))
-        for i in 0..<Swift.min(meter.count, 255) {
-            w.u8(meter[i])
-            w.u8(i < back.count ? back[i] : 0)
-            w.u8(i < picks.count ? picks[i] : 0)
+        w.u8(UInt8(clamping: back.count))
+        for i in 0..<Swift.min(back.count, 255) {
+            w.u8(back[i])
             w.u8(i < flags.count ? flags[i] : 0)
         }
+        w.u8(UInt8(clamping: garage.count))
+        for g in garage.prefix(255) { w.u8(g.kind); w.u8(g.features); w.u16(g.marks); w.u8(g.stations) }
     }
 
     init() {}
@@ -722,13 +722,13 @@ struct DownpourNet: Equatable {
         clock = r.f32()
         riverLeft = r.f32()
         winner = r.i8()
-        score = [r.u16(), r.u16()]
+        lives = [r.u16(), r.u16()]
+        livesStart = [r.u16(), r.u16()]
         for _ in 0..<Int(r.u8()) { tally.append(r.u16()) }
         for _ in 0..<Int(r.u8()) {
-            meter.append(r.u8())
             back.append(r.u8())
-            picks.append(r.u8())
             flags.append(r.u8())
         }
+        for _ in 0..<Int(r.u8()) { garage.append(Garage(kind: r.u8(), features: r.u8(), marks: r.u16(), stations: r.u8())) }
     }
 }

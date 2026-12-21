@@ -133,9 +133,10 @@ struct MatchSettings: Codable, Equatable {
     var killstreakSquads = Killstreak.defaultSquads
     /// Mech Killstreak: the mech the player picked last (its place in `Killstreak.kinds`), to start in next time.
     var killstreakMech = 0
-    /// Downpour: how many on each side, people and bots together (`Downpour.swift`). The mech called down is the one
-    /// picked for Mech Killstreak (`killstreakMech`).
+    /// Downpour: how many on each side, people and bots together (`Downpour.swift`), and the sidearm the player starts
+    /// with, its place in `Downpour.sidearms` (the P9 or the HOWDAH).
     var downpourSide = Downpour.defaultSide
+    var downpourSidearm = 0
     /// Online, soldiers are numbered in one byte (and a killer in a signed one), so a match holds at most this many.
     static let royaleOnlineMax = 120
 
@@ -150,7 +151,7 @@ struct MatchSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster, zombieSquad, killstreakSquads,
-             killstreakMech, downpourSide
+             killstreakMech, downpourSide, downpourSidearm
     }
 
     private static let key = "matchSettings"
@@ -196,6 +197,8 @@ extension MatchSettings {
         killstreakMech = Swift.min(Swift.max(mech, 0), Killstreak.kinds.count - 1)
         let side = try c.decodeIfPresent(Int.self, forKey: .downpourSide) ?? Downpour.defaultSide
         downpourSide = Swift.min(Swift.max(side, Downpour.sideRange.lowerBound), Downpour.sideRange.upperBound)
+        let sidearm = try c.decodeIfPresent(Int.self, forKey: .downpourSidearm) ?? 0
+        downpourSidearm = Swift.min(Swift.max(sidearm, 0), Downpour.sidearms.count - 1)
     }
 
     /// Can someone join `team`, with `people` already on each side not counting them? Joining the smaller side is

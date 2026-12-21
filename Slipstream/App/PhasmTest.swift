@@ -160,7 +160,7 @@ enum PhasmTest {
         }
         check("with the money, a PHASM is sold at a station", me.money == 500 && m.owner == me.id
               && !m.features.contains(.cloak) && !m.features.contains(.cluster), "")
-        step(Mech.dropTime + 0.3)
+        step(game.dropWait + 0.3)
         // Down, its cloak and its cluster grenades are sold for it, and bought.
         let extras = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
         let cloakRow = extras.first { $0.item == .phasmCloak }, clusterRow = extras.first { $0.item == .phasmCluster }

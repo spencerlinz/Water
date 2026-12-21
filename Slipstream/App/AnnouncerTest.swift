@@ -164,8 +164,9 @@ enum AnnouncerTest {
             }
         }
 
-        // Downpour: the welcome, the player's cloudburst, the lead changing hands (not more than every 20 s), the river
-        // from both sides, the player away down it, and the match.
+        // Downpour: the welcome, the player's mech paid for, the lead in lives changing hands (not more than every 20 s),
+        // their side's lives running low, a mech out of the sky, the river from both sides, the player away down it, and
+        // the match.
         do {
             let g = Game(map: GameMap(id: .austinDownpour))
             g.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 6, seed: 7, skill: 0.5)
@@ -178,20 +179,32 @@ enum AnnouncerTest {
                 }
                 said([.downpourWelcome], "a new match is welcomed, and not as a battle royale")
                 said([], "and nothing more while nothing happens")
-                d.meter[me.id] = 1
-                said([.cloudburstReady], "the player's cloudburst full")
+                me.money = g.downpourPick(me).spec.price
+                said([.cloudburstReady], "the money for the mech in the garage")
                 said([], "once")
-                d.meter[me.id] = 0
+                me.money = 0
                 said([], "spent: nothing")
                 g.time += 30
-                d.score[us] = 5
-                said([.leadTaken], "the player's side taking the lead")
-                d.score[them] = 9
+                d.lives[them] -= 3
+                said([.leadTaken], "the player's side ahead in lives")
+                d.lives[us] -= 6
                 g.time += 5
-                said([], "the lead lost again within 20 s: not said")
+                said([], "behind again within 20 s: not said")
                 g.time += 20
                 said([.leadLost], "and said once 20 s have passed")
                 said([], "once")
+                d.lives[them] = 9
+                d.lives[us] = Downpour.livesLow
+                said([.livesLow], "their side's lives running low")
+                d.lives[us] -= 1
+                said([], "once")
+                g.skyCallouts.append(SkyCallout(mech: 900, kind: .sylvara, squad: them, owner: -1, at: g.time, enemy: true))
+                said([.sylvaraEnters], "a SYLVARA out of the sky: it enters the battlefield")
+                said([], "once")
+                g.skyCallouts.append(SkyCallout(mech: 901, kind: .cleric, squad: us, owner: me.id, at: g.time - 5, enemy: false))
+                said([], "one told of long after it came: not")
+                g.skyCallouts.append(SkyCallout(mech: 902, kind: .cleric, squad: us, owner: me.id, at: g.time, enemy: false))
+                said([.gabrielEnters], "GABRIEL by its own name")
                 d.winner = them
                 d.phase = .river
                 said([.riverRun], "the storm lost: run for the river")

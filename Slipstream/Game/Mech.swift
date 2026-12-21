@@ -314,6 +314,12 @@ final class Mech {
     var overshield: Float { Swift.max(0, health - maxHealth) }
     /// Seconds of its fall from the sky still to go.
     var dropT: Float = Mech.dropTime
+    /// Bought: how high over the ground it hangs above the skyline before it falls (`SkyDrop.swift`); 0 for the old
+    /// quick drop. And what is left of the hidden bubble it hangs in.
+    var skyH: Float = 0
+    var skyShield: Float = 0
+    /// Whether it was falling at the last step (the roar as it is let go is heard once).
+    var skyWasFalling = false
     /// Its walk: how far round the stride is, in radians.
     var stride: Float = 0
     var dashes: Float
@@ -517,6 +523,7 @@ final class Mech {
     /// about 25 m/s as it hits.
     var dropLift: Float {
         guard dropT > 0 else { return 0 }
+        if skyH > 0 { return skyLift }
         let x = dropT / Mech.dropTime
         return Mech.dropHeight * (0.24 * x + 0.76 * x * x)
     }
@@ -1071,7 +1078,8 @@ extension Game {
             guard abs(y - st.pos.y) < 2.5, world.waterLevel(q.x, q.y).map({ $0 < y + 0.5 }) ?? true else { continue }
             let p = float3(q.x, y, q.y)
             guard !mechBlocked(p, sp) else { continue }
-            if world.raycast(origin: p + float3(0, sp.height + 0.2, 0), dir: float3(0, 1, 0), maxT: 60) != nil { continue }
+            // Open sky over it all the way up to where it hangs before it falls (`SkyDrop.swift`).
+            if world.raycast(origin: p + float3(0, sp.height + 0.2, 0), dir: float3(0, 1, 0), maxT: skyDropHeight(over: p) + 20) != nil { continue }
             // Not onto another mech (theirs, standing by the station they buy another at).
             if mechs.contains(where: { length(float2($0.pos.x - p.x, $0.pos.z - p.z)) < $0.spec.radius + sp.radius + 1.5 }) { continue }
             spot = p
@@ -1081,6 +1089,8 @@ extension Game {
         let toStation = float2(st.pos.x - p.x, st.pos.z - p.z)
         // Facing whoever called it.
         let m = Mech(id: mechSerial, owner: s.id, squad: s.squad, at: p, yaw: atan2(-toStation.x, -toStation.y), kind: kind)
+        // Down out of the clouds to hang over the skyline, then dropped (`SkyDrop.swift`).
+        skyDrop(m)
         mechs.append(m)
         return m
     }
@@ -1204,7 +1214,9 @@ extension Game {
     /// Mechs falling, burning and firing their rockets: everything about them but their pilots' input. On the host.
     func updateMechs(dt: Float) {
         surgeOnFootEffects(dt: dt)
+        noteSkyArrivals()
         for m in mechs {
+            skyStep(m, dt: dt)
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
             surgeEffects(m, dt: dt)
             // A step up eases away as it is drawn (a client eases its own mech's in `clientStepMechs`).
@@ -1266,10 +1278,16 @@ extension Game {
         m.pos.y = mechGround(m.pos + float3(0, 3, 0))
         // A car under it goes up, and it comes down onto the wreck.
         if crushCars(landing: m) { m.pos.y = mechGround(m.pos + float3(0, 3, 0)) }
-        effects.addGrenadeBlast(at: m.pos + float3(0, 0.3, 0))
-        onSound?(.explosion(m.pos))
-        onSound?(.mechLand(m.pos, kind: m.kind, strength: 1, own: false))
-        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - m.pos) / 30)) }
+        if m.skyH > 0 {
+            // Bought, and dropped from over the skyline at 200 mph: the big crash (`SkyDrop.swift`).
+            skyCrashEffects(m, at: m.pos)
+            skyCrashHarm(m)
+        } else {
+            effects.addGrenadeBlast(at: m.pos + float3(0, 0.3, 0))
+            onSound?(.explosion(m.pos))
+            onSound?(.mechLand(m.pos, kind: m.kind, strength: 1, own: false))
+            if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - m.pos) / 30)) }
+        }
         // (In Downpour a mech called down spares its own side, and comes down hard on the other side's mechs.)
         let sides = downpourMode
         for s in soldiers where s.alive && !s.kit.aboard && s.mechID == nil && !(sides && s.squad == m.squad) {
@@ -1277,7 +1295,7 @@ extension Game {
                 kill(s, by: soldier(m.owner), weapon: "Mech drop", headshot: false)
             }
         }
-        if sides && role != .client {
+        if (sides || m.skyH > 0) && role != .client {
             for o in mechs where o !== m && !o.wrecked && o.landed && o.squad != m.squad
                 && length(float2(o.pos.x - m.pos.x, o.pos.z - m.pos.z)) < o.spec.radius + m.spec.radius + 1 {
                 damageMech(o, Downpour.crushMech, by: soldier(m.owner), at: o.pos + float3(0, o.spec.hipHeight, 0), field: true)
@@ -1985,10 +2003,17 @@ extension Game {
 
     /// Where a ray from `o` first meets the edge of the bubble of a cleric not of `squad`, coming at it from outside, within
     /// `maxT`, and whose it is: nothing gets in past that.
-    func bubbleWall(_ o: float3, _ d: float3, maxT: Float, squad: Int) -> (t: Float, cleric: Mech)? {
-        var best: (t: Float, cleric: Mech)?
+    /// A mech bought and hanging over the skyline is in a bubble too, hidden until it is struck (`SkyDrop.swift`); `center`
+    /// is the middle of whichever bubble it is.
+    func bubbleWall(_ o: float3, _ d: float3, maxT: Float, squad: Int) -> (t: Float, cleric: Mech, center: float3)? {
+        var best: (t: Float, cleric: Mech, center: float3)?
         for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad != squad && !inBubble(c, o) {
-            if let t = raySphere(origin: o, dir: d, center: c.pos, r: Mech.bubbleRadius), t <= (best?.t ?? maxT) { best = (t, c) }
+            if let t = raySphere(origin: o, dir: d, center: c.pos, r: Mech.bubbleRadius), t <= (best?.t ?? maxT) { best = (t, c, c.pos) }
+        }
+        for c in mechs where c.skyHeld && c.squad != squad {
+            let at = skyBubbleCenter(c), r = skyBubbleRadius(c)
+            guard length(o - at) > r else { continue }
+            if let t = raySphere(origin: o, dir: d, center: at, r: r), t <= (best?.t ?? maxT) { best = (t, c, at) }
         }
         return best
     }
@@ -2221,8 +2246,6 @@ extension Game {
         // Mech Killstreak is fought mech against mech: what came off an enemy's counts as damage done, for its end
         // screen and its stage. (Elsewhere a mech's thousands would swamp the damage done to people, and its badges.)
         if let s, royale?.killstreak != nil, s.squad != m.squad { s.credit(damage: Swift.min(amount, Swift.max(had, 0)), headshot: weak) }
-        // Downpour: damage to the other side's mech fills the cloudburst (`Downpour.swift`).
-        if let s, downpourMode, role != .client, s.squad != m.squad { downpourMechDamage(by: s, Swift.min(amount, Swift.max(had, 0))) }
         if let s, s === player {
             hitMarker = 0.22
             hitMarkerHead = weak

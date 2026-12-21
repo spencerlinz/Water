@@ -107,7 +107,7 @@ extension MechTest {
         let lines = owned.filter { [.raijinCore, .raijinCombo, .raijinBlade, .raijinArmor].contains($0.item) }
         check("then its core, combo, blade and armour, a mark at a time", lines.count == 4,
               owned.filter { $0.item.mechFeature != nil }.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
-        step(Mech.dropTime + 0.3)
+        step(game.dropWait + 0.3)
         // Out in the open, away from the station and the buildings round it.
         var open = station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 40
         for r: Float in [40, 80, 120, 160, 220, 300] {

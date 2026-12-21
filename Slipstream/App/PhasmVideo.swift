@@ -161,7 +161,7 @@ enum PhasmVideo {
         me.money = 60000
         guard game.royaleBuy(RoyaleShopItem.phasm.rawValue, me), let m = game.mechs.first(where: { $0.isPhasm }) else { print("no PHASM"); return }
         m.features.formUnion([.cloak, .cluster])
-        for _ in 0..<Int((Mech.dropTime + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
+        for _ in 0..<Int((game.dropWait + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
         m.pos = s.stand
         m.yaw = toWall
         m.legYaw = toWall

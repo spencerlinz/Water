@@ -109,7 +109,7 @@ extension MechTest {
         let victim = fighters.first { $0 !== me && $0.squad != me.squad }!
         put(victim, m.pos)
         revive(victim)
-        step(Mech.dropTime + 0.3)
+        step(game.dropWait + 0.3)
         check("it falls from the sky and crushes whoever was under it", m.landed && !victim.alive, "")
 
         // MARK: climbing in

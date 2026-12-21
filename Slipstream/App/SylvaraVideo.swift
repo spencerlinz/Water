@@ -145,7 +145,7 @@ enum SylvaraVideo {
         put(me, station.pos + face * 1.5)
         me.money = 60000
         guard game.royaleBuy(RoyaleShopItem.sylvara.rawValue, me), let m = game.mechs.first(where: { $0.isSylvara }) else { print("no SYLVARA"); return }
-        for _ in 0..<Int((Mech.dropTime + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
+        for _ in 0..<Int((game.dropWait + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
         let ways = (0..<16).map { Float($0) * .pi / 8 }
         func room(_ from: float3, _ yaw: Float) -> Float {
             let d = viewForward(yaw: yaw, pitch: 0)

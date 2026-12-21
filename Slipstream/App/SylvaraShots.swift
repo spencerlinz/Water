@@ -155,7 +155,7 @@ enum SylvaraShots {
         print(String(format: "the street: %.0f m clear", room(m.pos, open)))
         let streetStart = m.pos
         put(me, station.pos + face * 1.5 - normalize(float3(m.pos.x - station.pos.x, 0, m.pos.z - station.pos.z)) * 14)
-        play(Mech.dropTime + 0.6)
+        play(game.dropWait + 0.6)
         camera = nil
         put(me, station.pos + face * 1.5)
         me.yaw = atan2(face.x, face.z)

@@ -505,6 +505,18 @@ extension BotBrain {
             return (st, first.code)
         }
         let keep = out.isEmpty || !g.buyBackOpen ? 0 : Royale.buyBackPrice
+        // Downpour: a main gun first (it came in with only a pistol), then a plate; its garage holds the mech it saves
+        // for (`DownpourShop.swift`).
+        if let d = r.downpour {
+            if d.picks[me.id] != mechChoice { g.pickDownpourMech(me, mechChoice) }
+            let gun = downpourGun
+            if me.primary == nil, !me.kit.suit, me.money >= WeaponDef.def(gun).price, let st = nearestStation(g, within: 400) {
+                return (st, Downpour.gunCode + gun.rawValue)
+            }
+            if me.kit.plate < 2, me.money >= RoyaleShopItem.platePrices[me.kit.plate + 1] + 1000, let st = nearestStation(g, within: 120) {
+                return (st, RoyaleShopItem.betterPlate.rawValue)
+            }
+        }
         // In the suit with its battery low: charged again, with the money for it.
         if me.kit.suit, me.suitGuns.battery < 0.25, me.money >= g.suitChargePrice(me) + keep, let st = nearestStation(g, within: 700) {
             return (st, RoyaleShopItem.suitCharge.rawValue)
@@ -521,12 +533,16 @@ extension BotBrain {
         let kind = mechChoice
         if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), g.ownMech(me) == nil, me.mechID == nil, me.money >= kind.spec.price + keep, let st = nearestStation(g, within: 700) {
             let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : kind == .cleric ? .cleric : kind == .phasm ? .phasm : kind == .seeker ? .seeker : kind == .raijin ? .raijin : .mech
-            return (st, item.rawValue)
+            // Downpour: the one in its garage, called down.
+            return (st, r.downpour != nil ? RoyaleShopItem.callMech.rawValue : item.rawValue)
         }
         // A launcher or rockets for it, with an enemy mech near (`BotLaunchers.swift`); or a scope for its FAL
         // (`BotRoyale.swift`).
         return launcherTrip(g, keep: keep) ?? scopeTrip(g, keep: keep)
     }
+
+    /// The main gun it buys in Downpour, by its number.
+    var downpourGun: WeaponKind { [.rifle, .carbine, .smg, .autoShotgun, .fal, .pumpShotgun, .machineGun][me.id % 7] }
 
     /// Whether this bot would rather have the ANVIL than the first mech: a third of them, by their number.
     var wantsAnvil: Bool { me.id % 3 == 1 }
@@ -545,7 +561,8 @@ extension BotBrain {
     }
 
     private func nearestStation(_ g: Game, within reach: Float) -> BuyStation? {
-        g.royale?.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < reach }
+        // (Downpour: only its own side's.)
+        g.royale?.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < reach && (!g.downpourMode || g.stationSide($0) == me.squad) }
             .min { length($0.pos - me.pos) < length($1.pos - me.pos) }
     }
 

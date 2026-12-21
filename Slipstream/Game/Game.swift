@@ -190,6 +190,10 @@ final class Game {
     var projectiles: [Projectile] = []
     /// While a blast goes off on the face of a cleric's bubble (`MechCleric.swift`): whose, which has taken it whole.
     var bubbleSheltering: Mech?
+    /// Mechs bought and coming down out of the sky that the player has been told of (`SkyDrop.swift`), newest last; and
+    /// every one seen coming, by id, so each is told once.
+    var skyCallouts: [SkyCallout] = []
+    var skySeen: Set<Int> = []
     /// Royale: anti-mech suits standing empty (`Suit.swift`), and the last one's number.
     var emptySuits: [EmptySuit] = []
     var nextSuitID = 0
@@ -712,25 +716,6 @@ final class Game {
             onNetEvent?(.buy(soldier: UInt8(p.id)))
             return true
         }
-        // Downpour: the mech to call down next (with Mech Killstreak's codes), and the call itself (`Downpour.swift`).
-        if mode == .royale, downpourMode, item == Downpour.callCode || (item >= Killstreak.pickCode && item < Killstreak.pickCode + Killstreak.kinds.count) {
-            if item == Downpour.callCode {
-                guard downpourCanCall(p) else { return false }
-                if role == .client {
-                    pendingBuy = item
-                    return true
-                }
-                return downpourCall(p) != nil
-            }
-            let kind = Killstreak.pick(item - Killstreak.pickCode)
-            if role == .client {
-                royale?.downpour?.pendingPick = kind
-                royale?.downpour?.pendingSentAt = time
-                pendingBuy = item
-                return true
-            }
-            return pickDownpourMech(p, kind)
-        }
         // Mech Killstreak: the mech to come in next, from anywhere at any time (`MechKillstreak.swift`).
         if mode == .royale, killstreakMode, item >= Killstreak.pickCode, item < Killstreak.pickCode + Killstreak.kinds.count {
             let kind = Killstreak.pick(item - Killstreak.pickCode)
@@ -741,6 +726,25 @@ final class Game {
                 return true
             }
             return pickKillstreakMech(p, kind)
+        }
+        // Downpour: the mech in the garage and the sidearm to start with, from anywhere (`DownpourShop.swift`).
+        if mode == .royale, let d = royale?.downpour {
+            if item >= Killstreak.pickCode, item < Killstreak.pickCode + Killstreak.kinds.count {
+                let kind = Killstreak.pick(item - Killstreak.pickCode)
+                if role == .client {
+                    d.pendingPick = kind
+                    pendingBuy = item
+                    return true
+                }
+                return pickDownpourMech(p, kind)
+            }
+            if item >= Downpour.sidearmCode, item < Downpour.sidearmCode + Downpour.sidearms.count {
+                if role == .client {
+                    pendingBuy = item
+                    return true
+                }
+                return pickDownpourSidearm(p, Downpour.sidearms[item - Downpour.sidearmCode])
+            }
         }
         guard canBuy(p) else { return false }
         if role == .client {
@@ -1626,6 +1630,9 @@ final class Game {
             // Bringing one down pays, whoever does it. One of the dead pays by its kind (`Zombies.swift`).
             if v.zombie != nil {
                 zombieDown(v, by: s)
+            } else if let s, !s.npc, mode == .royale, downpourMode {
+                // Downpour: the other side's hired guns pay; its own, nothing.
+                if isEnemy(s, v) { pay(s, Downpour.gruntPay, .kill) }
             } else if let s, !s.npc, mode == .royale {
                 pay(s, Game.npcPay * (mechRoyale ? HexRules.wreckScale : 1), .local)
             }
@@ -1645,7 +1652,9 @@ final class Game {
             }
             // (In Mech Killstreak the wreck is the kill, and paid as one: `wreckMech`.)
             if isEnemy(s, v) && royale?.killstreak == nil {
-                pay(s, mode == .royale ? royalePay(Royale.killPay) : mode == .territory ? Game.territoryKillPay : reward ?? s.weapon.killReward, .kill)
+                // (Downpour pays a pilot down `Downpour.pilotPay`; a hired gun, above.)
+                let royal = downpourMode ? Downpour.pilotPay : royalePay(Royale.killPay)
+                pay(s, mode == .royale ? royal : mode == .territory ? Game.territoryKillPay : reward ?? s.weapon.killReward, .kill)
             }
             if s === player { onSound?(.kill) }
             killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: headshot))

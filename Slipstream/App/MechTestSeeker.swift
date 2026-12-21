@@ -114,7 +114,7 @@ extension MechTest {
         let graspRow = owned.first { $0.item == .seekerGrasp }
         check("then its vines, for $12,000", graspRow?.price == Mech.seekerGraspPrice && graspRow?.code == 87,
               owned.filter { $0.item.mechFeature != nil }.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
-        step(Mech.dropTime + 0.3)
+        step(game.dropWait + 0.3)
         put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
         var use = UserCmd(yaw: me.yaw, pitch: 0)
         use.use = true

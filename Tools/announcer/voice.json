@@ -296,10 +296,58 @@
      "id": "made_river",
      "cue": "quiet, relieved",
      "text": "You made the river. Get clear."
+    },
+    {
+     "id": "lives_low",
+     "cue": "tense, low",
+     "text": "Five lives left. Make them count."
     }
    ],
    "takes": {
     "river_hunt": 2
+   }
+  },
+  "sky": {
+   "n": 7,
+   "lines": [
+    {
+     "id": "mech_enters",
+     "cue": "low, ominous",
+     "text": "A mech enters the battlefield."
+    },
+    {
+     "id": "anvil_enters",
+     "cue": "low, ominous",
+     "text": "Anvil enters the battlefield."
+    },
+    {
+     "id": "sylvara_enters",
+     "cue": "low, ominous",
+     "text": "Sylvara enters the battlefield."
+    },
+    {
+     "id": "gabriel_enters",
+     "cue": "low, ominous",
+     "text": "Gabriel enters the battlefield."
+    },
+    {
+     "id": "phasm_enters",
+     "cue": "low, ominous",
+     "text": "Fazm enters the battlefield."
+    },
+    {
+     "id": "seeker_enters",
+     "cue": "low, ominous",
+     "text": "The Seeker enters the battlefield."
+    },
+    {
+     "id": "raijin_enters",
+     "cue": "low, ominous",
+     "text": "Raijin enters the battlefield."
+    }
+   ],
+   "takes": {
+    "gabriel_enters": 1
    }
   }
  }

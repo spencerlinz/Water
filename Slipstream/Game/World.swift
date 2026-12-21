@@ -279,6 +279,8 @@ final class World {
     private(set) var props: [(box: AABB, range: Range<Int>)] = []
     /// Soldiers leaving this have fallen out of the map (checked by the automated tests).
     var bounds = AABB(min: float3(-200, -2, -200), max: float3(200, 40, 200))
+    /// The top of the tallest building, once it has been asked for (`SkyDrop.swift`).
+    var skyline: Float?
     /// The edge of a map that isn't a battle royale: soldiers can't cross it, though bullets and sight do. It stands
     /// all the way up, so climbing a roof or an outer wall never takes anyone off the map, and it is no wall to kick
     /// off, climb or pull up over (`Movement`). Only x and z count.

@@ -244,7 +244,7 @@ extension Game {
         // An enemy cleric's bubble: it bounces off its face, which rings (PHASM's cluster splits on it).
         if let owner = soldier(g.owner), let b = bubbleWall(g.pos, dir, maxT: distance + Game.grenadeRadius, squad: owner.squad) {
             let p = g.pos + dir * b.t
-            let n = normalize(p - b.cleric.pos)
+            let n = normalize(p - b.center)
             g.pos = p + n * (Game.grenadeRadius + 0.02)
             let into = -dot(g.vel, n)
             if into > 0 { g.vel = (g.vel + n * into * 1.5) * 0.7 }

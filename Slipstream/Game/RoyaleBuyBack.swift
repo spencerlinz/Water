@@ -41,7 +41,8 @@ extension Game {
 
     /// Squadmates of `s` who are out and could be bought back, with the shop code for each.
     func buyBackChoices(for s: Soldier) -> [(mate: Soldier, code: Int)] {
-        guard let r = royale, !r.solo, r.phase != .ended else { return [] }
+        // (Downpour brings everyone back by itself while their side has lives.)
+        guard let r = royale, !r.solo, r.phase != .ended, r.downpour == nil else { return [] }
         // Mech Royale: not someone cut off in a hex left behind and bombed.
         let lost = r.hexes?.lost ?? []
         return squadMembers(s.squad).enumerated().compactMap { i, m in

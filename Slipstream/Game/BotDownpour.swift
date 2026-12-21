@@ -2,8 +2,8 @@ import Foundation
 import simd
 
 // How bots play Downpour (`Downpour.swift`), on foot (`BotRoyale.royaleObjective`) and in a mech (`BotMech`): up toward
-// the other side when nobody is in sight, their mech called down the moment the cloudburst is full, and at the river
-// the losers running for the lake while the winners hunt them.
+// the other side when nobody is in sight (their mechs bought at the stations as anywhere, `BotMech.shoppingTrip`), and at
+// the river the losers running for the lake while the winners hunt them.
 
 extension Game {
     /// Where a bot of Downpour goes with nobody in sight: the nearest of the other side it can find (in the river, the

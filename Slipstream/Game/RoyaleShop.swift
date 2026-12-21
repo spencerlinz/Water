@@ -134,6 +134,9 @@ enum RoyaleShopItem: Int, CaseIterable {
     case raijin = 91, raijinCore = 92, raijinCombo = 93, raijinBlade = 94, raijinArmor = 95
     /// A flashbang, one to a space in the inventory (`Inventory.swift`).
     case flash = 58
+    /// Downpour (`DownpourShop.swift`): a gun, sold whole (each its own code, `Downpour.gunCode`), and the garage's mech
+    /// called down.
+    case gun = 57, callMech = 59
 
     static let platePrices = [0, 400, 900, 1600]
     static let mobileStationPrice = 2000
@@ -207,7 +210,7 @@ extension Game {
     }
 
     /// The ground at a point if a station can stand there: dry, level, nothing over it or in the way.
-    private func openGround(_ q: float2) -> float3? {
+    func openGround(_ q: float2) -> float3? {
         let top = float3(q.x, 400, q.y)
         let y = world.groundHeight(at: top)
         let terrain = world.terrain?.height(q.x, q.y) ?? y
@@ -269,10 +272,14 @@ extension Game {
     /// The station a soldier is at, if any: on foot, at its front; piloting a mech, with the mech standing over it.
     func buyStation(near s: Soldier) -> BuyStation? {
         guard let r = royale else { return nil }
+        // Downpour: only their own side's (`DownpourShop.swift`).
+        let side = downpourMode ? s.squad : nil
         if let m = mech(piloting: s) {
-            return r.stations.first { length(float2($0.pos.x - m.pos.x, $0.pos.z - m.pos.z)) < Royale.mechStationReach && abs($0.pos.y - m.pos.y) < 4 }
+            return r.stations.first { length(float2($0.pos.x - m.pos.x, $0.pos.z - m.pos.z)) < Royale.mechStationReach && abs($0.pos.y - m.pos.y) < 4
+                && (side == nil || stationSide($0) == side) }
         }
-        return r.stations.first { length(float2($0.pos.x - s.pos.x, $0.pos.z - s.pos.z)) < Royale.stationReach && abs($0.pos.y - s.pos.y) < 2 }
+        return r.stations.first { length(float2($0.pos.x - s.pos.x, $0.pos.z - s.pos.z)) < Royale.stationReach && abs($0.pos.y - s.pos.y) < 2
+            && (side == nil || stationSide($0) == side) }
     }
 
     func royaleCanBuy(_ s: Soldier) -> Bool {
@@ -311,6 +318,8 @@ extension Game {
         }
         // Mech Killstreak: everyone is always in a mech, so only what is for it (`MechKillstreak.swift`).
         if royale?.killstreak != nil { return killstreakShop(for: s) }
+        // Downpour: its own pages, and the garage (`DownpourShop.swift`).
+        if royale?.downpour != nil { return downpourShop(for: s) }
         let open = buyBackOpen
         for (mate, code) in buyBackChoices(for: s) {
             let tag = holdsTag(s, of: mate)
@@ -440,7 +449,16 @@ extension Game {
     /// Buys from a station, on the host. False if they can't have it or can't afford it.
     func royaleBuy(_ code: Int, _ s: Soldier) -> Bool {
         guard royaleCanBuy(s), let row = royaleShop(for: s).first(where: { $0.code == code }), row.available, s.money >= row.price else { return false }
+        // Downpour's own: a gun, the garage's mech called down (`DownpourShop.swift`).
+        if downpourMode, let done = downpourBuy(code, s, row) {
+            guard done else { return false }
+            s.money -= row.price
+            royale?.statsBought[row.item, default: 0] += 1
+            return true
+        }
         switch row.item {
+        case .gun, .callMech:
+            return false
         case .betterPlate:
             s.kit.plate += 1
             s.kit.shield = s.kit.maxShield
@@ -452,10 +470,13 @@ extension Game {
             guard s.kit.bag.add(.battery, 1) == 1 else { return false }
         case .frag:
             guard s.kit.bag.add(.frag, 1) == 1 else { return false }
+            noteDownpourGrenade(s, .frag)
         case .flash:
             guard s.kit.bag.add(.flash, 1) == 1 else { return false }
+            noteDownpourGrenade(s, .flash)
         case .smoke:
             guard s.kit.bag.add(.smoke, 1) == 1 else { return false }
+            noteDownpourGrenade(s, .smoke)
         case .mech, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin:
             guard callMech(for: s, kind: row.item.mechKind ?? .standard) != nil else { return false }
         case .antiMechSuit:
@@ -467,6 +488,8 @@ extension Game {
             m.health = Swift.max(m.health, m.maxHealth)
         case .mobileStation:
             guard !s.kit.mobileStation, s.kit.bag.add(.station, 1) == 1 else { return false }
+            // Downpour: the next costs twice this one.
+            if let d = royale?.downpour { d.stationsBought[s.id, default: 0] += 1 }
         case .plantStation:
             return false
         case .rocketLauncher, .grenadeLauncher:
@@ -498,10 +521,13 @@ extension Game {
              .phasmPistol, .phasmBlink, .phasmArmor, .sylvaraUltra, .seekerGrasp, .seekerClaw, .seekerFist, .seekerArmor,
              .raijinCore, .raijinCombo, .raijinBlade, .raijinArmor:
             // The next mark of it (`MechMarks.swift`).
-            guard let f = row.item.mechFeature, let m = killstreakGarage(s) ?? upgradeMech(s), m.kind == row.item.mechKind, nextMark(m, f) != nil else { return false }
+            // (Downpour: on the mech in their garage, and their own of that kind standing: `DownpourShop.swift`.)
+            guard let f = row.item.mechFeature, let m = downpourMode ? downpourGarage(s) : killstreakGarage(s) ?? upgradeMech(s),
+                  m.kind == row.item.mechKind, nextMark(m, f) != nil else { return false }
             fitNextMark(m, f)
             // Mech Killstreak: they come back with it, in this kind (`MechKillstreak.swift`).
             noteKillstreakUpgrade(s, m)
+            if downpourMode { noteDownpourUpgrade(s, m, f) }
         case .buyBack:
             let members = squadMembers(s.squad)
             let i = code - Royale.buyBackCode

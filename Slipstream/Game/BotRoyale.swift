@@ -243,8 +243,6 @@ extension BotBrain {
         mind.usePulse.toggle()
 
         if me.kit.aboard || !me.onGround && me.pos.y - g.world.groundHeight(at: me.pos) > 12 { return (nil, nil, true) }
-        // Downpour: the cloudburst full, its mech down at once, a little ahead (`BotDownpour.swift`).
-        if r.downpour != nil, g.role != .client, g.downpourCanCall(me) { g.downpourCall(me, ahead: true) }
         // And the river comes before everything for those who lost the fight.
         if let river = g.downpourRiver(for: me, from: me.pos) {
             cmd.sprint = true
@@ -704,7 +702,7 @@ extension BotBrain {
     func scopeTrip(_ g: Game, keep: Int) -> (station: BuyStation, code: Int)? {
         guard me.primary == .fal, !me.kit.suit, !me.mods[0].sight.isScope,
               me.money >= Sight.sniper.price(on: WeaponDef.fal) + keep + 300, let r = g.royale else { return nil }
-        let st = r.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 320 }
+        let st = r.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 320 && (!g.downpourMode || g.stationSide($0) == me.squad) }
             .min { length($0.pos - me.pos) < length($1.pos - me.pos) }
         return st.map { ($0, RoyaleShopItem.falScope.rawValue) }
     }

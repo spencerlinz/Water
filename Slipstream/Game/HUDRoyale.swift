@@ -57,9 +57,6 @@ extension HUD {
         } else if let k = r.killstreak {
             // Mech Killstreak's streak (`HUDKillstreak.swift`).
             (stageText, stageColor) = killstreakStageText(k, p)
-        } else if let d = r.downpour {
-            // Downpour's score, or the river (`HUDDownpour.swift`).
-            (stageText, stageColor) = downpourStageText(d, p)
         } else if let hx = r.hexes {
             // Mech Royale's clock (`HUDHex.swift`).
             (stageText, stageColor) = hexStageText(hx)
@@ -71,11 +68,18 @@ extension HUD {
             stageText = "RING \(r.stage + 1) CLOSES IN  \(clock(r.timeToNextEvent()))"
         }
         let alive = game.soldiers.filter { $0.alive && !$0.npc }.count
-        ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
-        ui.text(stageText, W * 0.5, 20, size: 22, color: stageColor, align: .center)
-        let standing = r.zombies.map { zombieStanding($0, p) } ?? r.killstreak.map { killstreakStanding($0, p) } ?? r.downpour.map { downpourStanding($0, p) }
-            ?? (r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)")
-        ui.text(standing, W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
+        if let d = r.downpour {
+            // Downpour: both sides' lives, large (`HUDDownpour.swift`).
+            drawDownpourLives(ui, d, p)
+        } else {
+            ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
+            ui.text(stageText, W * 0.5, 20, size: 22, color: stageColor, align: .center)
+            let standing = r.zombies.map { zombieStanding($0, p) } ?? r.killstreak.map { killstreakStanding($0, p) }
+                ?? (r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)")
+            ui.text(standing, W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
+        }
+        // A mech coming down out of the sky: who, and where (`HUDSkyDrop.swift`).
+        drawSkyCallout(ui, p)
 
         if p.alive && r.outside(p.pos) && !p.kit.aboard {
             let a = 0.55 + 0.45 * sin(pulse * 6)
@@ -148,8 +152,7 @@ extension HUD {
                 drawSylvaraWarning(ui, p)
                 drawAimedMate(ui, p)
             }
-            // Downpour has no money (`Downpour.swift`).
-            if r.downpour == nil { drawMoney(ui, p) }
+            drawMoney(ui, p)
             // (Not while a mech parked by it is to be fought for: that prompt is there.)
             if game.royaleCanBuy(p) && !showBuy && !inventoryOpen && (game.mech(piloting: p) != nil || (game.canCommandeer(p) ?? game.hatchToFight(p)) == nil) {
                 // Use opens it (Reload's input).
@@ -704,7 +707,7 @@ extension HUD {
             if owned {
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
                 ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? look.ready : look.filling)
-            } else if game.royale?.downpour == nil {
+            } else {
                 ui.text("BUY AT A STATION", sx, y + 66, size: 9, color: float4(1, 1, 1, 0.3))
             }
         }

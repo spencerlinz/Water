@@ -9,7 +9,7 @@ CLI = os.path.expanduser("~/whisper.cpp/build/bin/whisper-cli")
 MODEL = os.path.expanduser("~/whisper.cpp/models/ggml-large-v3-turbo.bin")
 # What whisper writes for a word she said rightly: numbers, and words it hears as their twin.
 SAME = {"5000": "five thousand", "5,000": "five thousand", "mech": "mech", "meck": "mech", "mek": "mech", "hexes": "hexes",
-        "squad mate": "squadmate", "round one": "round won"}
+        "squad mate": "squadmate", "round one": "round won", "phasm": "fazm"}
 
 
 def words(s):

@@ -268,7 +268,7 @@ struct RoyaleRules {
         case .austin: return RoyaleRules(ringPace: 3, stationSpacing: 520, npcGroups: 16, mechs: true)
         // Mech Killstreak: the same city's stations, nobody else's people and no ring (`MechKillstreak.swift`).
         case .austinKillstreak: return RoyaleRules(ringPace: 1, stationSpacing: 520, npcGroups: 0, mechs: true)
-        // Downpour: mechs called down out of the sky, the sides' own hired guns, no stations (`Downpour.swift`).
+        // Downpour: its own stations, the sides' own hired guns (`Downpour.swift`).
         case .austinDownpour: return RoyaleRules(ringPace: 1, stationSpacing: 0, npcGroups: 0, mechs: true)
         default: return RoyaleRules()
         }
@@ -622,11 +622,11 @@ extension Game {
         r.shipT = 0
 
         // Mech Killstreak: everyone is in a mech the whole match, so nothing lies about (and none is built from the seed).
-        // Downpour: everyone comes in armed, and nothing is bought.
+        // Downpour: everyone comes in armed, and buys the rest.
         if killstreakMode || downpourMode { r.loot.removeAll(); r.lootGrid.removeAll() } else { scatterLoot(r) }
         r.seededLoot = r.loot.count
         r.touchedLoot.removeAll()
-        if downpourMode { r.stations = [] } else { placeBuyStations(r) }
+        if downpourMode { placeDownpourStations(r) } else { placeBuyStations(r) }
 
         // Everyone boards with a sidearm and one magazine.
         r.squadsLeft = r.squadCount
@@ -666,6 +666,8 @@ extension Game {
             s.brain?.reset()
         }
         mechs.removeAll()
+        skyCallouts.removeAll()
+        skySeen.removeAll()
         emptySuits.removeAll()
         plasmaMarks.removeAll()
         // Zombie mode: the dead's pool in place of the map's people, and the squad on the ground at the lodge.

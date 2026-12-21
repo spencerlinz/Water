@@ -181,6 +181,8 @@ extension Presenter {
     /// one (`mechShowcaseItems`).
     func addMech(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, baked: float4, right: float3, up: float3) {
         if skipMech == m.id { return }
+        // Bought and coming down out of the sky: its hidden bubble where struck, its rockets (`PresenterSkyDrop.swift`).
+        if m.skyH > 0 && !m.landed { addSkyDrop(f, m, right: right, up: up) }
         // Hit: a moment's glint of hot metal.
         let tint = float4(1 + m.hurtFlash * 0.6, 1 + m.hurtFlash * 0.25, 1, 1)
         func put(_ model: Model, _ matrix: float4x4) {
@@ -271,7 +273,7 @@ extension Presenter {
             addCannonFlashStandard(f, m, p, right: right, up: up)
         }
         // Falling from the sky: burning underneath it.
-        if !m.landed {
+        if !m.landed && !m.skyFalling {
             let under = m.shownPos + float3(0, -0.4, 0)
             addFlash(to: &f.particles, at: under, size: 2.2 * Mech.size, right: right, up: up, color: float4(9, 5, 2, 0))
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
@@ -418,7 +420,7 @@ extension Presenter {
             }
         }
         // Falling from the sky: burning underneath it.
-        if !m.landed {
+        if !m.landed && !m.skyFalling {
             let under = m.shownPos + float3(0, -0.4, 0)
             addFlash(to: &f.particles, at: under, size: 2.2 * k, right: right, up: up, color: float4(9, 5, 2, 0))
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
@@ -521,7 +523,7 @@ extension Presenter {
             }
             f.lights.append(DynamicLight(position: p.torso.transformPoint(float3(0, 0.3, 0.8) * k), radius: 16, color: float3(2, 4, 9) * power))
         }
-        if !m.landed {
+        if !m.landed && !m.skyFalling {
             let under = m.shownPos + float3(0, -0.4, 0)
             addFlash(to: &f.particles, at: under, size: 2.2 * k, right: right, up: up, color: float4(9, 5, 2, 0))
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))

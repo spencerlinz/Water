@@ -1719,6 +1719,8 @@ vertex float4 terrain_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]]
     return lightVP * float4(p, 1.0);
 }
 
+#include "Gfx/Ground.msl"
+
 struct GroundSample {
     float3 albedo;
     float3 arm;
@@ -1755,9 +1757,13 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            texture2d<float> sky [[texture(3)]],
                            depth2d_array<float> shadowMap [[texture(4)]],
                            texture2d<float> cover [[texture(6)]],
-                           texture2d<float> waterLevels [[texture(8)]]) {
+                           texture2d<float> waterLevels [[texture(8)]],
+                           texture2d_array<float> groundA [[texture(20)]],
+                           texture2d_array<float> groundB [[texture(21)]],
+                           texture2d<float> groundNoise [[texture(22)]]) {
     float3 Ng = normalize(in.normal);
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
+    float wild = 0.0;       // how much of this point is natural ground (Gfx/Ground.msl) rather than paved
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
     float2 fl = floor(c);
     float2 f = c - fl;
@@ -1781,7 +1787,10 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     float street = 0.0;
     for (int k = 0; k < 4; ++k) street += (ids[k] == 4u || ids[k] == 5u || ids[k] == 6u || ids[k] == 13u) ? 0.25 : 0.0;
     GroundSample s;
-    if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
+    if (!groundPaved(ids[0]) && !groundPaved(ids[1]) && !groundPaved(ids[2]) && !groundPaved(ids[3])) {
+        s.albedo = 0.0; s.arm = 0.0; s.ts = float3(0.0, 0.0, 1.0);
+        wild = 1.0;
+    } else if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
         s = groundSample(ids[0], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
     } else {
         float w[4] = {(1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y};
@@ -1790,15 +1799,28 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         s.albedo = 0.0; s.arm = 0.0; s.ts = 0.0;
         for (int k = 0; k < 4; ++k) {
             float wk = pow(w[k], 4.0);
+            if (!groundPaved(ids[k])) { wild += wk; continue; }
             GroundSample q = groundSample(ids[k], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
             s.albedo += q.albedo * wk; s.arm += q.arm * wk; s.ts += q.ts * wk;
             total += wk;
         }
-        s.albedo /= total; s.arm /= total; s.ts /= total;
+        wild /= total + wild;
+        total = max(total, 1e-6);
+        s.albedo /= total; s.arm /= total; s.ts = s.ts / total + float3(0.0, 0.0, 1e-4);
     }
     float2 tuv = in.world.xz / 4.0;
     float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
     float rough = clamp(s.arm.g, 0.3, 1.0);
+    // Nothing paved lies on a rock face.
+    wild = max(wild, groundSteep(Ng));
+    float3 acrossX = dfdx(in.world), acrossY = dfdy(in.world);
+    if (wild > 0.0) {
+        GroundSurface g = naturalGround(in.world, acrossX, acrossY, Ng, 255u, frame, city, cover, groundA, groundB, groundNoise);
+        s.albedo = mix(s.albedo, g.albedo, wild);
+        s.arm.r = mix(s.arm.r, g.occl, wild);
+        rough = mix(rough, g.rough, wild);
+        N = normalize(mix(N, g.N, wild));
+    }
     wetten(s.albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     // Mech Royale: bombed ground, scorched black with embers in it.
     float burnt = hexRuin(in.world, frame);

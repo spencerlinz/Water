@@ -1,0 +1,461 @@
+// ======================================================================= natural ground (Engine/GroundMaterials.swift)
+// Dirt, leaf litter, caliche, gravel, scree, bare limestone, grass's own floor, and the limestone of cliffs and boulders.
+// What lies where comes from the cover map; how it is mixed, from the height of each material (gravel shows through dirt,
+// leaves gather between stones), noise, the slope, and, on steep ground, the beds of rock: level bands, a few metres
+// thick, hard ones that stand as ledges and soft ones that hold soil. Nothing here knows where on the map it is: it follows
+// the shape of the ground, whatever that is.
+
+// The materials, the layers of `ga` (rgb colour, a height) and `gb` (rg which way it leans along u and v, b roughness, a sky
+// light): made by Tools/build_ground.py, the last two the game's own grass textures.
+constant uint GL_CLIFF = 0u, GL_PAVE = 1u, GL_GRAVEL = 2u, GL_SCREE = 3u, GL_CALICHE = 4u, GL_SOIL = 5u, GL_LITTER = 6u, GL_TURF = 7u,
+              GL_DRY = 8u, GL_COUNT = 9u;
+// 1 / metres a repeat, and how deep each is from its highest to its lowest, metres.
+constant float GL_SCALE[9] = {0.1, 1.0 / 6.0, 1.0 / 3.0, 0.25, 0.25, 0.4, 0.4, 1.0 / 3.0, 0.25};
+constant float GL_DEPTH[9] = {0.60, 0.13, 0.10, 0.24, 0.05, 0.05, 0.05, 0.03, 0.03};
+
+constexpr sampler groundAniso(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
+constexpr sampler groundPlain(address::repeat, filter::linear, mip_filter::linear);
+
+struct GroundTap {
+    float3 c;
+    float h;
+    float2 n;
+    float rough;
+    float ao;
+};
+
+struct GroundSurface {
+    float3 albedo;
+    float3 N;
+    float rough;
+    float occl;
+};
+
+static float2 groundHash(float n) { return fract(sin(float2(n * 12.9898, n * 78.233)) * 43758.5453); }
+
+static GroundTap groundTap1(uint layer, float2 uv, float2 dx, float2 dy, texture2d_array<float> ga, texture2d_array<float> gb) {
+    float4 a = ga.sample(groundAniso, uv, layer, gradient2d(dx, dy));
+    float4 b = gb.sample(groundAniso, uv, layer, gradient2d(dx, dy));
+    GroundTap t;
+    t.c = a.rgb;
+    t.h = a.a;
+    t.n = b.rg * 2.0 - 1.0;
+    t.rough = b.b;
+    t.ao = b.a;
+    return t;
+}
+
+// The same, never seen to repeat: `pick` (smooth noise) chooses which part of the picture is shown, one part giving way to
+// another where what stands higher covers what lies lower. `slide` is which way the parts may be moved (a cliff's beds must
+// stay level, so only along them).
+static GroundTap groundTap(uint layer, float2 uv, float2 dx, float2 dy, float pick, float2 slide, bool fine, texture2d_array<float> ga,
+                           texture2d_array<float> gb) {
+    if (!fine) return groundTap1(layer, uv, dx, dy, ga, gb);
+    float k = pick * 9.0 + float(layer) * 0.37;
+    float i = floor(k), f = k - i;
+    float2 ua = uv + groundHash(i + float(layer) * 19.0) * slide;
+    float2 ub = uv + groundHash(i + 1.0 + float(layer) * 19.0) * slide;
+    float w = smoothstep(0.32, 0.68, f);
+    if (w <= 0.0) return groundTap1(layer, ua, dx, dy, ga, gb);
+    if (w >= 1.0) return groundTap1(layer, ub, dx, dy, ga, gb);
+    GroundTap a = groundTap1(layer, ua, dx, dy, ga, gb), b = groundTap1(layer, ub, dx, dy, ga, gb);
+    float t = saturate((w - 0.5) * 2.2 + 0.5 + (b.h - a.h) * 1.4 * (1.0 - abs(w * 2.0 - 1.0)));
+    a.c = mix(a.c, b.c, t);
+    a.h = mix(a.h, b.h, t);
+    a.n = mix(a.n, b.n, t);
+    a.rough = mix(a.rough, b.rough, t);
+    a.ao = mix(a.ao, b.ao, t);
+    return a;
+}
+
+// Where `groundTap` looks for the height alone (for the parallax): the part it would mostly show.
+static float2 groundPart(uint layer, float pick, float2 slide, bool fine) {
+    if (!fine) return float2(0.0);
+    float k = pick * 9.0 + float(layer) * 0.37;
+    return groundHash(floor(k + 0.5) + float(layer) * 19.0) * slide;
+}
+
+// The beds of rock at a height: which one, how hard it is (0 marl that crumbles to a slope, 1 a ledge), and how near its
+// foot or its top.
+struct GroundBed {
+    float id;
+    float hard;
+    float edge;
+};
+
+static GroundBed groundBed(float y, float n) {
+    float s = (y + (n - 0.5) * 5.0) / 6.3;
+    s += 0.33 * sin(s * 1.9 + 0.8);
+    GroundBed b;
+    b.id = floor(s);
+    float f = s - b.id;
+    b.edge = min(f, 1.0 - f) * 6.3;
+    b.hard = groundHash(b.id + 3.0).x > 0.36 ? 1.0 : 0.0;
+    return b;
+}
+
+// What a kind of ground on the cover map is made of: a share of each material, in patches by noise.
+static void groundPalette(uint type, float share, float4 n, float up, thread float *w) {
+    float a = smoothstep(0.56, 0.66, n.x), b = smoothstep(0.60, 0.70, n.y), c = smoothstep(0.66, 0.74, n.z);
+    float slope = smoothstep(0.97, 0.86, up);
+    switch (type) {
+    case 1u: {     // dry grass, thin over caliche, stones coming through where it slopes
+        float bare = saturate(a * 0.75 + slope * 0.35 * b), rock = c * (0.25 + 0.75 * slope);
+        w[GL_DRY] += share * (1.0 - bare) * (1.0 - rock);
+        w[GL_CALICHE] += share * bare * (1.0 - rock) * 0.7;
+        w[GL_SOIL] += share * bare * (1.0 - rock) * 0.3;
+        w[GL_PAVE] += share * rock;
+        break;
+    }
+    case 2u: {     // under trees
+        float bare = a, rock = c * (0.3 + 0.7 * slope);
+        w[GL_LITTER] += share * (1.0 - bare) * (1.0 - rock);
+        w[GL_SOIL] += share * bare * (1.0 - rock);
+        w[GL_SCREE] += share * rock;
+        break;
+    }
+    case 3u:       // dirt
+        w[GL_CALICHE] += share * (1.0 - b) * (1.0 - 0.7 * c);
+        w[GL_SOIL] += share * b * (1.0 - 0.7 * c);
+        w[GL_GRAVEL] += share * 0.7 * c;
+        break;
+    case 14u:      // a running track, a worn path
+        w[GL_CALICHE] += share * (1.0 - 0.5 * b);
+        w[GL_SOIL] += share * 0.5 * b;
+        break;
+    case 7u:       // bare rock
+        w[GL_PAVE] += share * (1.0 - 0.8 * b);
+        w[GL_CALICHE] += share * 0.8 * b * (1.0 - a);
+        w[GL_DRY] += share * 0.8 * b * a;
+        break;
+    case 8u:       // a stream's gravel
+        w[GL_GRAVEL] += share * (1.0 - 0.8 * b) * (1.0 - 0.8 * c);
+        w[GL_CALICHE] += share * 0.8 * b * (1.0 - 0.8 * c);
+        w[GL_PAVE] += share * 0.8 * c;
+        break;
+    case 9u:       // sand
+        w[GL_CALICHE] += share;
+        break;
+    case 10u:      // mud
+        w[GL_SOIL] += share * (1.0 - 0.5 * c);
+        w[GL_GRAVEL] += share * 0.5 * c;
+        break;
+    case 12u:      // tended turf
+        w[GL_TURF] += share;
+        break;
+    default: {     // grass, worn through to the soil here and there
+        float bare = a * smoothstep(0.52, 0.62, n.w) * 0.8;
+        w[GL_TURF] += share * (1.0 - bare);
+        w[GL_SOIL] += share * bare;
+        break;
+    }
+    }
+}
+
+// Kinds on the cover map that are paved or built (the roads' own), and not this file's.
+static bool groundPaved(uint t) { return t == 4u || t == 5u || t == 6u || t == 11u || t == 13u || t == 15u; }
+
+// How far a kind is worn by feet and wheels rather than grown over: what a paved strip up a rock face is taken for.
+static float groundSteep(float3 Ng) { return smoothstep(0.80, 0.70, Ng.y); }
+
+// Limestone seen from the side: its beds level in the world, laid on along x or z, whichever way the face looks, and both
+// where it turns a corner.
+struct GroundFace {
+    GroundTap t;
+    float3 grad;      // how its height rises, per metre, in the world
+};
+
+static float2 cliffUV(float3 p, bool alongX, float shift) { return float2(alongX ? p.x : p.z, -p.y) * GL_SCALE[0] + float2(alongX ? 0.0 : 0.37, shift); }
+
+static float3 groundGrad(float2 n, float3 U, float3 V) {
+    float z = sqrt(max(1.0 - dot(n, n), 0.12));
+    return -(U * n.x + V * n.y) / z;
+}
+
+static GroundFace cliffFace(float3 p, float3 dpx, float3 dpy, float3 Ng, GroundBed bed, float pick, bool fine, texture2d_array<float> ga,
+                            texture2d_array<float> gb) {
+    // Each bed shows another part of the picture, so no height repeats.
+    float shift = groundHash(bed.id + 11.0).y;
+    float x2 = Ng.x * Ng.x, z2 = Ng.z * Ng.z;
+    float alongX = smoothstep(0.36, 0.64, z2 / max(x2 + z2, 1e-5));
+    GroundFace a, b;
+    if (alongX > 0.0) {
+        a.t = groundTap(GL_CLIFF, cliffUV(p, true, shift), float2(dpx.x, -dpx.y) * GL_SCALE[0], float2(dpy.x, -dpy.y) * GL_SCALE[0], pick,
+                        float2(1.0, 0.0), fine, ga, gb);
+        a.grad = groundGrad(a.t.n, float3(1, 0, 0), float3(0, -1, 0));
+        if (alongX >= 1.0) return a;
+    }
+    b.t = groundTap(GL_CLIFF, cliffUV(p, false, shift), float2(dpx.z, -dpx.y) * GL_SCALE[0], float2(dpy.z, -dpy.y) * GL_SCALE[0], pick,
+                    float2(1.0, 0.0), fine, ga, gb);
+    b.grad = groundGrad(b.t.n, float3(0, 0, 1), float3(0, -1, 0));
+    if (alongX <= 0.0) return b;
+    b.t.c = mix(b.t.c, a.t.c, alongX);
+    b.t.h = mix(b.t.h, a.t.h, alongX);
+    b.t.rough = mix(b.t.rough, a.t.rough, alongX);
+    b.t.ao = mix(b.t.ao, a.t.ao, alongX);
+    b.t.n = mix(b.t.n, a.t.n, alongX);
+    b.grad = mix(b.grad, a.grad, alongX);
+    return b;
+}
+
+// What to look the height up by, for a step along a ray through the ground's relief: the material's plane.
+static float reliefHeight(uint layer, bool alongX, float shift, float2 part, float3 p, float lod, texture2d_array<float> ga) {
+    float2 uv = layer == GL_CLIFF ? cliffUV(p, alongX, shift) : p.xz * GL_SCALE[layer];
+    return ga.sample(groundPlain, uv + part, layer, level(lod)).a;
+}
+
+// Natural ground at a point. `cover` is the cover map, `n0` the smooth noises' texture; `outside` past the map's edge, where
+// there is no cover map and the hills are cedar and dry grass. `fixed` is a kind of ground (or 255) for a map without a
+// cover map.
+static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 Ng, uint fixed, constant FrameUniforms &frame, constant CityUniforms &city,
+                                   texture2d<float> cover, texture2d_array<float> ga, texture2d_array<float> gb, texture2d<float> noise) {
+    float step = frame.gfx.x;
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-3);
+    float3 p = world;
+
+    // Smooth noise at three sizes: patches tens of metres across, a few metres, under a metre.
+    float3 far = noise.sample(groundPlain, p.xz / 410.0).rgb;
+    float3 mid = noise.sample(groundPlain, p.xz / 67.0 + 0.31).rgb;
+    float3 near = noise.sample(groundPlain, p.xz / 13.0 + 0.77).rgb;
+    float4 n = float4(far.r * 0.45 + mid.g * 0.55, far.g * 0.35 + mid.r * 0.65, far.b * 0.3 + mid.b * 0.7, near.r);
+    n.xyz += (near.gbr - 0.5) * 0.10;
+
+    float w[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    bool outside = false;
+    float brake = 0.0;
+    if (fixed != 255u) {
+        groundPalette(fixed, 1.0, n, Ng.y, w);
+    } else {
+        // The cover map's squares, melted into one another over two metres, the line between them wandering.
+        float2 c = (p.xz - city.coverOrigin) / city.coverCell - 0.5;
+        c += (near.rg - 0.5) * 5.0 + (mid.rg - 0.5) * 3.0;
+        float2 fl = floor(c), f = c - fl;
+        float size = float(cover.get_width());
+        outside = any(c < 1.0) || any(c > size - 3.0);
+        if (outside) {
+            brake = smoothstep(0.50, 0.56, far.g * 0.55 + mid.r * 0.45 + (near.g - 0.5) * 0.25);
+            groundPalette(2u, brake, n, Ng.y, w);
+            groundPalette(1u, 1.0 - brake, n, Ng.y, w);
+        } else {
+            float2 f2 = f * f, f3 = f2 * f;
+            float2 b0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, b1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+            float2 b2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, b3 = f3 / 6.0;
+            float wx[4] = {b0.x, b1.x, b2.x, b3.x}, wz[4] = {b0.y, b1.y, b2.y, b3.y};
+            float share[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+            uint seen = 0u;
+            float total = 0.0;
+            for (int j = 0; j < 4; j += 2) {
+                for (int i = 0; i < 4; i += 2) {
+                    float4 q = cover.gather(pointClamp, (fl + float2(float(i), float(j))) / size, int2(0), component::x);
+                    // gather gives (0,1), (1,1), (1,0), (0,0).
+                    uint4 id = uint4(q * 255.0 + 0.5);
+                    float4 ww = float4(wx[i] * wz[j + 1], wx[i + 1] * wz[j + 1], wx[i + 1] * wz[j], wx[i] * wz[j]);
+                    for (int k = 0; k < 4; ++k) {
+                        if (groundPaved(id[k])) continue;
+                        share[id[k] & 15u] += ww[k];
+                        seen |= 1u << (id[k] & 15u);
+                        total += ww[k];
+                    }
+                }
+            }
+            if (seen == 0u) {
+                // Nothing but paving round here: a strip of it run up a rock face, or a verge narrower than a square.
+                groundPalette(3u, 1.0, n, Ng.y, w);
+            } else {
+                for (uint t = 0u; t < 16u; ++t) {
+                    if ((seen & (1u << t)) != 0u) groundPalette(t, share[t] / total, n, Ng.y, w);
+                }
+            }
+        }
+    }
+
+    // Steep ground: rock, from about 37 degrees, sooner where a hard bed comes out of the hill, later on a soft one.
+    GroundBed bed = groundBed(p.y, mid.g * 0.6 + far.r * 0.4);
+    float lean = Ng.y + (near.r - 0.5) * 0.16 + (mid.b - 0.5) * 0.10 - (bed.hard - 0.5) * 0.10;
+    float rock = smoothstep(0.80, 0.69, lean);
+    // A hard bed's edge shows as a broken line of ledges and rubble along a gentler slope.
+    float ledge = bed.hard * smoothstep(1.7, 0.5, bed.edge) * smoothstep(0.965, 0.90, Ng.y) * smoothstep(0.44, 0.58, mid.r) * (1.0 - rock);
+    // On a soft bed, and at the foot of a face, what has fallen from above lies loose.
+    float loose = (1.0 - bed.hard) * smoothstep(0.50, 0.66, Ng.y) * 0.9;
+    loose = max(loose, smoothstep(0.62, 0.72, Ng.y) * smoothstep(0.42, 0.62, mid.g));
+    float cliff = rock * (1.0 - loose * smoothstep(0.35, 0.65, near.g * 0.5 + mid.r * 0.5 + 0.1));
+    for (uint k = 0u; k < GL_COUNT; ++k) w[k] *= (1.0 - rock) * (1.0 - 0.85 * ledge);
+    w[GL_CLIFF] = cliff;
+    w[GL_SCREE] += (rock - cliff) * 0.6 + ledge * 0.40;
+    w[GL_SOIL] += (rock - cliff) * 0.25;
+    w[GL_DRY] += (rock - cliff) * 0.15;
+    w[GL_PAVE] += ledge * 0.45;
+
+    // The three that count here, most first.
+    uint top[3] = {0u, 0u, 0u};
+    float tw[3] = {0.0, 0.0, 0.0};
+    for (uint k = 0u; k < GL_COUNT; ++k) {
+        if (w[k] > tw[0]) {
+            top[2] = top[1]; tw[2] = tw[1]; top[1] = top[0]; tw[1] = tw[0]; top[0] = k; tw[0] = w[k];
+        } else if (w[k] > tw[1]) {
+            top[2] = top[1]; tw[2] = tw[1]; top[1] = k; tw[1] = w[k];
+        } else if (w[k] > tw[2]) {
+            top[2] = k; tw[2] = w[k];
+        }
+    }
+    int layers = step >= 2.0 && camDist < 400.0 ? 3 : 2;
+    bool fine = step >= 3.0 && camDist < 320.0;
+    float pick = mid.r * 0.75 + near.b * 0.25;
+    float shift = groundHash(bed.id + 11.0).y;
+    float NoV = max(dot(Ng, V), 0.0);
+
+    // The relief itself, near the eye: the view goes down into the main material's hollows and is stopped by what stands up
+    // in front of them, and the sun is stopped by it too.
+    float sunlit = 1.0;
+    float reach = top[0] == GL_CLIFF ? 60.0 : (top[0] == GL_SCREE || top[0] == GL_PAVE ? 28.0 : 14.0);
+    float near01 = step >= 4.0 ? 1.0 - smoothstep(reach * 0.55, reach, camDist) : 0.0;
+    if (near01 > 0.0 && NoV > 0.04) {
+        uint l = top[0];
+        bool alongX = abs(Ng.z) > abs(Ng.x);
+        float2 part = groundPart(l, pick, l == GL_CLIFF ? float2(1.0, 0.0) : float2(1.0), fine);
+        float depth = GL_DEPTH[l] * near01 * smoothstep(0.30, 0.75, tw[0]);
+        float px = max(length(dpx), length(dpy)) * GL_SCALE[l] * 1024.0;
+        float lod = clamp(log2(max(px, 1e-4)) - 1.0, 0.0, 6.0);
+        // Along the surface for every metre down.
+        float3 along = Ng - V / max(NoV, 0.28);
+        int steps = l == GL_CLIFF ? 12 : 9;
+        float d = 0.0, dd = 1.0 / float(steps);
+        float before = 0.0, h = 0.0;
+        for (int i = 0; i <= steps; ++i) {
+            h = 1.0 - reliefHeight(l, alongX, shift, part, p + along * (d * depth), lod, ga);
+            if (h <= d) break;
+            before = h - d;
+            d += dd;
+        }
+        float after = max(d - h, 0.0);
+        d = d <= 0.0 ? 0.0 : max(d - dd * after / max(after + before, 1e-4), 0.0);
+        p += along * (d * depth);
+        // Toward the sun, up out of the hollow.
+        float NoS = dot(Ng, frame.sunDir);
+        if (NoS > 0.06 && depth > 0.01) {
+            float3 up = (frame.sunDir / max(NoS, 0.22) - Ng) * depth;
+            float blocked = 0.0;
+            for (int i = 1; i <= 6; ++i) {
+                float r = d * (float(i) - 0.35) / 6.0;
+                float hs = 1.0 - reliefHeight(l, alongX, shift, part, p + up * r, lod + 0.5, ga);
+                blocked = max(blocked, (d - r - hs) * 7.0 * (1.0 - float(i) / 8.0));
+            }
+            sunlit = 1.0 - saturate(blocked) * near01;
+        }
+    }
+
+    // Each material's sample, then the mix: at each point what stands highest, weighed by how much of it there should be.
+    GroundTap taps[3];
+    float3 grads[3];
+    float score[3];
+    float best = 0.0;
+    for (int k = 0; k < layers; ++k) {
+        if (tw[k] < 0.02) { score[k] = -9.0; continue; }
+        uint l = top[k];
+        if (l == GL_CLIFF) {
+            GroundFace face = cliffFace(p, dpx, dpy, Ng, bed, pick, fine, ga, gb);
+            taps[k] = face.t;
+            grads[k] = face.grad;
+        } else {
+            float s = GL_SCALE[l];
+            taps[k] = groundTap(l, p.xz * s, dpx.xz * s, dpy.xz * s, pick, float2(1.0), fine, ga, gb);
+            grads[k] = groundGrad(taps[k].n, float3(1, 0, 0), float3(0, 0, 1));
+        }
+        if (l == GL_TURF || l == GL_DRY) taps[k].c *= city.tint[uint(city.ground[l == GL_TURF ? 0 : 1].y)].rgb;
+        score[k] = tw[k] * 1.6 + taps[k].h * 0.55 * saturate(tw[k] * 6.0);
+        best = max(best, score[k]);
+    }
+    float3 c = 0.0, grad = 0.0;
+    float rough = 0.0, ao = 0.0, sum = 0.0;
+    for (int k = 0; k < layers; ++k) {
+        float m = max(score[k] - best + 0.16, 0.0);
+        if (m <= 0.0) continue;
+        c += taps[k].c * m;
+        grad += grads[k] * m;
+        rough += taps[k].rough * m;
+        ao += taps[k].ao * m;
+        sum += m;
+    }
+    c /= sum; grad /= sum; rough /= sum; ao /= sum;
+
+    // Grass and dust on the ledges, green under the damp ones.
+    if (cliff > 0.02) {
+        float shelf = saturate(grad.y * -0.9 - 0.12) * smoothstep(0.46, 0.60, mid.r * 0.6 + near.g * 0.4) * saturate(cliff * 1.5);
+        float3 tuft = mix(float3(0.155, 0.150, 0.062), float3(0.30, 0.235, 0.120), smoothstep(0.4, 0.6, near.r)) * (0.6 + 0.8 * near.b);
+        c = mix(c, tuft, shelf * 0.75);
+        // Long dark stains where water comes over the edge, tens of metres apart.
+        float runs = noise.sample(groundPlain, float2((abs(Ng.z) > abs(Ng.x) ? p.x : p.z) / 21.0, p.y / 190.0)).g;
+        c *= mix(1.0, 0.52, smoothstep(0.56, 0.70, runs) * smoothstep(0.42, 0.60, far.b * 0.5 + mid.g * 0.5) * saturate(cliff));
+        // Each bed a shade of its own, and dark where one meets the next.
+        c *= 0.88 + 0.24 * groundHash(bed.id + 5.0).x;
+        c *= mix(1.0, mix(0.55, 1.0, smoothstep(0.0, 0.35, bed.edge)), saturate(cliff));
+    }
+    // Large, slow changes of light and warmth, so no stretch of ground is the same as the next from any height.
+    float tone = (far.r - 0.5) * 0.55 + (mid.g - 0.5) * 0.50 + (near.b - 0.5) * 0.22;
+    c *= 1.0 + clamp(tone, -0.38, 0.42);
+    c *= mix(float3(1.05, 1.0, 0.92), float3(0.95, 1.0, 1.05), saturate(0.5 + (far.b - 0.5) * 1.6 + (mid.r - 0.5) * 0.8));
+    if (outside && brake > 0.0) {
+        // Past the map no trees stand, so the cedar brakes are drawn on the hills themselves: crowns, dark between them.
+        float2 q = p.xz / 5.5 + (near.rg - 0.5) * 1.2;
+        float2 qi = floor(q);
+        float crown = 1.0;
+        for (int j = 0; j <= 1; ++j) {
+            for (int i = 0; i <= 1; ++i) {
+                float2 g = qi + float2(i, j);
+                crown = min(crown, length(q - g - (float2(weatherHash(g), weatherHash(g + 7.7)) - 0.5) * 0.7));
+            }
+        }
+        float3 tree = mix(float3(0.062, 0.078, 0.036), float3(0.020, 0.027, 0.015), smoothstep(0.15, 0.75, crown)) * (0.75 + 0.5 * mid.b);
+        c = mix(c, tree, brake * smoothstep(150.0, 420.0, camDist) * (1.0 - rock) * 0.92);
+    }
+
+    // Close to, the same material again much finer, so a stone's face has its own grain.
+    if (step >= 3.0 && camDist < 9.0 && top[0] != GL_TURF) {
+        float s = GL_SCALE[top[0]] * 5.3;
+        bool side = top[0] == GL_CLIFF;
+        bool alongX = abs(Ng.z) > abs(Ng.x);
+        float2 uv = side ? float2(alongX ? p.x : p.z, -p.y) * s : p.xz * s;
+        float2 dx = side ? float2(alongX ? dpx.x : dpx.z, -dpx.y) * s : dpx.xz * s, dy = side ? float2(alongX ? dpy.x : dpy.z, -dpy.y) * s : dpy.xz * s;
+        uint l = side || top[0] == GL_PAVE ? GL_PAVE : (top[0] == GL_LITTER ? GL_SOIL : top[0]);
+        float fade = 1.0 - smoothstep(4.0, 9.0, camDist);
+        float4 a = ga.sample(groundAniso, uv, l, gradient2d(dx, dy)), b = gb.sample(groundAniso, uv, l, gradient2d(dx, dy));
+        c *= mix(1.0, clamp(0.45 + a.a * 1.1, 0.6, 1.4), 0.45 * fade);
+        float2 nn = (b.rg * 2.0 - 1.0) * 0.45 * fade;
+        grad += side ? groundGrad(nn, alongX ? float3(1, 0, 0) : float3(0, 0, 1), float3(0, -1, 0)) : groundGrad(nn, float3(1, 0, 0), float3(0, 0, 1));
+    }
+
+    GroundSurface s;
+    grad -= Ng * dot(grad, Ng);
+    float gl = length(grad);
+    if (gl > 1.7) grad *= 1.7 / gl;
+    s.N = normalize(Ng - grad);
+    // In the shade of its own relief: turned from the sun, so only the sky lights it.
+    if (sunlit < 1.0) s.N = normalize(s.N - frame.sunDir * max(dot(s.N, frame.sunDir), 0.0) * (1.0 - sunlit));
+    s.albedo = c;
+    s.rough = clamp(rough, 0.35, 1.0);
+    s.occl = ao;
+    return s;
+}
+
+// ---------------------------------------------------------------------------------------- making the textures (at launch)
+
+// One layer of `ga`: the colour, and the height from the blue of the normal map, or for a picture with none (`fromColour`)
+// from how light it is.
+fragment float4 ground_pack_a_fs(SkyOut in [[stage_in]], texture2d<float> diff [[texture(0)]], texture2d<float> nor [[texture(1)]],
+                                 constant float2 &how [[buffer(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float3 c = diff.sample(linearClamp, uv, level(how.y)).rgb;
+    float h = nor.sample(linearClamp, uv, level(how.y)).b;
+    if (how.x > 0.5) h = saturate(sqrt(dot(c, float3(0.3, 0.6, 0.1))) * 1.35 - 0.2);
+    return float4(c, h);
+}
+
+fragment float4 ground_pack_b_fs(SkyOut in [[stage_in]], texture2d<float> nor [[texture(0)]], texture2d<float> arm [[texture(1)]],
+                                 constant float2 &how [[buffer(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float2 n = nor.sample(linearClamp, uv, level(how.y)).rg;
+    float3 a = arm.sample(linearClamp, uv, level(how.y)).rgb;
+    return float4(n, a.g, a.r);
+}

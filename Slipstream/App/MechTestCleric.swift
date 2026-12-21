@@ -456,7 +456,7 @@ extension MechTest {
         // Its marks: bigger numbers, then as it was for the rest of this.
         me.money = 20000
         let two = game.royaleBuy(RoyaleShopItem.clericBubble.rawValue, me), three = game.royaleBuy(RoyaleShopItem.clericBubble.rawValue, me)
-        check("its bubble goes to Mk III: holds 20,000, heals 400 a second, up 30 s, again in 45 s", two && three && me.money == 0 && m.bubbleHold == 20000
+        check("its bubble goes to Mk III: holds 40,000, heals 400 a second, up 30 s, again in 45 s", two && three && me.money == 0 && m.bubbleHold == 40000
               && m.bubbleHealRate == 400 && m.bubbleLasts == 30 && m.bubbleRest == 45 && !game.royaleBuy(RoyaleShopItem.clericBubble.rawValue, me), "")
         m.marks = Mech.Marks()
         stand(m, at: savedPos)
@@ -503,7 +503,7 @@ extension MechTest {
         game.royale?.squadsLeft = Swift.max(game.royale?.squadsLeft ?? 0, 6)
         game.update(dt: dt, playerCmd: g0)
         let up = m.bubbleT > 0 && !m.shieldWhole
-        check("it goes up holding 10,000", m.bubbleHP == Mech.bubbleHealth, String(format: "%.0f", m.bubbleHP))
+        check("it goes up holding 20,000", m.bubbleHP == Mech.bubbleHealth, String(format: "%.0f", m.bubbleHP))
         step(5.05, cmd: UserCmd(yaw: m.yaw, pitch: 0))
         check("the grenade key puts it up: its shield breaks into its twelve pieces round it", up && Mech.shards == 12, "")
         check("each second, every enemy in it takes 200", abs(10000 - foeMech.health - 5 * Mech.bubbleHurt) < 1 && (!inside.alive || inside.kit.downed),
@@ -558,13 +558,21 @@ extension MechTest {
             struck("a mech's cannon") {
                 game.traceMechShot(outside, gunner, from: from, dir: fired, soldierDamage: 30, mechDamage: 60, weapon: "test")
             }
-            for (kind, name) in [(Projectile.Kind.mechRocket, "a mech's rocket"), (.plasma, "a plasma bolt"), (.rocket, "a launcher's rocket")] {
+            // The heavy ones go off on its face, and it is hard against them: half their weight comes off it (`bubbleHard`).
+            var halves: [String] = []
+            for (kind, name) in [(Projectile.Kind.mechRocket, "a mech's rocket"), (.plasma, "a plasma bolt"), (.rocket, "a launcher's rocket"),
+                                 (.boulder, "a thrown boulder")] {
+                let before = m.bubbleHP
                 struck(name) {
                     game.projectiles = [Projectile(kind: kind, pos: from, vel: fired * 60, shooter: outside.id, mech: 250, life: 2)]
                     for _ in 0..<15 where !game.projectiles.isEmpty { game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0)) }
                     game.projectiles = []
                 }
+                let took = before - m.bubbleHP, half = kind.blast.mech * Mech.bubbleHard
+                if abs(took - half) > 0.5 { halves.append(String(format: "%@ took %.0f, not %.0f", name, took, half)) }
             }
+            check("and it is hard against rockets, plasma and boulders: each takes half its weight off it", halves.isEmpty,
+                  halves.joined(separator: "; "))
             struck("a grenade") {
                 game.thrownGrenades = [ThrownGrenade(id: 900, owner: outside.id, pos: from, vel: fired * 20)]
                 for _ in 0..<25 where m.bubblePings.isEmpty { game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0)) }
@@ -638,13 +646,13 @@ extension MechTest {
             game.role = saved
             me.mechID = hostMech.id
         }
-        // Once it has taken 10,000 it breaks: down, a minute's wait, and what it couldn't hold gets through; then all does.
+        // Once it has taken 20,000 it breaks: down, a minute's wait, and what it couldn't hold gets through; then all does.
         do {
             let at = friend.pos + float3(0, friend.spec.hipHeight, 0)
             let left = m.bubbleHP, fb = friend.health
             game.damageMech(friend, left + 2000, by: outside, at: at, from: outside.eye)
             let through = fb - friend.health
-            check("once it has taken 10,000 it breaks: down, a minute before it can go up again, and what it couldn't hold gets through",
+            check("once it has taken 20,000 it breaks: down, a minute before it can go up again, and what it couldn't hold gets through",
                   left > 0 && m.bubbleT == 0 && m.bubbleHP == 0 && m.bubbleCool > Mech.bubbleCooldown - 0.1 && abs(through - 2000) < 0.5,
                   String(format: "held %.0f; %.1f s up, cooling %.0f; %.0f through", left, m.bubbleT, m.bubbleCool, through))
             let fb2 = friend.health

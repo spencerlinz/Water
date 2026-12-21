@@ -2061,11 +2061,12 @@ extension Game {
             for m in mechs where m.id != r.mech && m.landed {
                 if let d = mechHit(m, origin: r.pos, dir: dir, maxT: t ?? len) { t = d; struckWall = false }
             }
-            // An enemy cleric's bubble: it goes off on its face, which takes it whole (those in it nothing more of it).
+            // An enemy cleric's bubble: it goes off on its face, which takes it whole (those in it nothing more of it), and
+            // is hard against it: only `bubbleHard` of it comes off the bubble.
             if let squad = soldier(r.shooter)?.squad, let b = bubbleWall(r.pos, dir, maxT: t ?? len, squad: squad) {
                 let at = r.pos + dir * Swift.max(b.t - 0.05, 0)
                 bubbleSheltering = b.cleric
-                strikeBubble(b.cleric, r.kind.blast.mech * r.power, at: at)
+                strikeBubble(b.cleric, r.kind.blast.mech * r.power * Mech.bubbleHard, at: at)
                 if r.kind == .plasma { plasmaImpact(r, at: at, dir: dir, wall: nil) } else { projectileBlast(r, at: at) }
                 bubbleSheltering = nil
                 continue

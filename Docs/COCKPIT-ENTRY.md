@@ -718,7 +718,8 @@ hips, which the eye follows a little of. The view stays on the aim, so the visor
 jumped with every step (from the seat, the cab covered 26–79% of the screen while walking behind the shield). So for its
 own pilot the helm is drawn kept round their eye (`Game.gabrielSeatTorso`): turned back by the guard about the seat's
 eye, and moved with the eye as it rides the steps. The cab stays still and the world moves past; held up, the shield's
-back fills the lower middle of the view, steady. Others see the helm as posed. `--gabriel-shield-shots <dir>` films
+back fills the lower middle of the view, steady. That blocked view is deliberate, the price of holding the shield
+up (the user's call, 2026-12-21): leave it unless they ask. Others see the helm as posed. `--gabriel-shield-shots <dir>` films
 every frame from the seat with the shield up (held, turning, walking, rounds striking it; `SHIELD_DOWN=1` for the same
 with it down, `SHIELD_OUTSIDE=1` from outside).
 

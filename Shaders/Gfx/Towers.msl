@@ -300,7 +300,7 @@ static float3 towerRoomPlain(float2 p, float2 d, thread const TowerRoom &r, thre
     float y = clamp(p.y, 0.01, r.height - 0.01);
     float z = min(d.y > 0.0 ? (r.height - y) / max(d.y, 1e-4) : y / max(-d.y, 1e-4), r.depth);
     float3 a = z >= r.depth ? float3(0.50, 0.48, 0.45) : (d.y > 0.0 ? float3(0.60) : float3(0.14, 0.135, 0.13));
-    return a * (l.front * (0.42 * exp(-z * 0.32) + 0.03) + r.lamp * (r.on * 0.85));
+    return a * (l.front * (0.42 * exp(-z * 0.32) + 0.03) + r.lamp * (r.on * 0.6));
 }
 
 // ------------------------------------------------------------------ the towers
@@ -620,7 +620,7 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
             inside = mix(inside, D.coat.rgb * D.glass.rgb * 0.22 * (l.front + sun * sunFlat), spandrel);
             // Dust and the runs rain leaves in it, thickest under the bands.
             float film = 0.018;
-            if (fine && camDist < 120.0) film += 0.05 * smoothstep(0.55, 0.95, holeNoise(float2(xg * 5.0, yg * 0.35 + seed))) * (0.4 + 0.6 * c.y);
+            if (fine && camDist < 120.0) film += 0.024 * smoothstep(0.55, 0.95, holeNoise(float2(xg * 5.0, yg * 0.35 + seed))) * (0.4 + 0.6 * c.y);
             col += left * (env * F + inside * through + film * (l.front * 0.6 + sun * sunFlat));
         }
     }

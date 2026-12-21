@@ -34,15 +34,16 @@ extension CityMesher {
         if lit { for k in first..<m.vertices.count { m.vertices[k].fw = -1 } }
     }
 
-    private func drum(_ m: inout CityMeshData, _ c: float3, _ r: Float, _ h: Float, _ mat: CityMat, _ tint: UInt8, sides n: Int = 12) {
-        let side = info(mat, tint), lid = info(.metal, CityTint.darkConcrete)
+    /// A drum of the tower's metal, open at the top.
+    private func drum(_ m: inout CityMeshData, _ look: TowerLook, _ c: float3, _ r: Float, _ h: Float, sides n: Int = 12) {
+        let side = info(look.mat, look.tint, Facade.curtain.rawValue), (fw, fh) = look.coded(halfWidth: r, height: 3, flags: TowerLook.plain), lid = info(.metal, CityTint.darkConcrete)
         let ring = (0..<n).map { k -> float2 in let a = Float(k) / Float(n) * 2 * .pi; return float2(cos(a), -sin(a)) }
         for k in 0..<n {
             let a = ring[k], b = ring[(k + 1) % n], y1 = c.y + h
             let na = float3(a.x, 0, a.y), nb = float3(b.x, 0, b.y)
             let u0 = Float(k) / Float(n) * 2 * .pi * r, u1 = Float(k + 1) / Float(n) * 2 * .pi * r
-            quad(&m, v(float3(c.x + a.x * r, c.y, c.z + a.y * r), na, float2(u0, 0), ao: 0.8, info: side), v(float3(c.x + b.x * r, c.y, c.z + b.y * r), nb, float2(u1, 0), ao: 0.8, info: side),
-                 v(float3(c.x + b.x * r, y1, c.z + b.y * r), nb, float2(u1, h), ao: 1, info: side), v(float3(c.x + a.x * r, y1, c.z + a.y * r), na, float2(u0, h), ao: 1, info: side))
+            quad(&m, v(float3(c.x + a.x * r, c.y, c.z + a.y * r), na, float2(u0, 0), ao: 0.8, info: side, fw: fw, fh: fh), v(float3(c.x + b.x * r, c.y, c.z + b.y * r), nb, float2(u1, 0), ao: 0.8, info: side, fw: fw, fh: fh),
+                 v(float3(c.x + b.x * r, y1, c.z + b.y * r), nb, float2(u1, h), ao: 1, info: side, fw: fw, fh: fh), v(float3(c.x + a.x * r, y1, c.z + a.y * r), na, float2(u0, h), ao: 1, info: side, fw: fw, fh: fh))
             let up = float3(0, 1, 0), mid = v(float3(c.x, y1 - 0.25, c.z), up, float2(c.x, c.z), ao: 0.4, info: lid)
             quad(&m, mid, v(float3(c.x + a.x * r, y1, c.z + a.y * r), up, float2(c.x + a.x * r, c.z + a.y * r), ao: 0.7, info: lid),
                  v(float3(c.x + b.x * r, y1, c.z + b.y * r), up, float2(c.x + b.x * r, c.z + b.y * r), ao: 0.7, info: lid), mid)
@@ -114,34 +115,35 @@ extension CityMesher {
         block(&m, float3(mn.x + 0.25, y, mn.z + 0.25), float3(mx.x - 0.25, y + 0.05, mx.z - 0.25), .asphalt, CityTint.darkConcrete)
         let long = w > d, l = Swift.max(w, d), s = Swift.min(w, d)
         func at(_ a: Float, _ o: Float, _ up: Float) -> float3 { long ? float3(c.x + a, y + up, c.z + o) : float3(c.x + o, y + up, c.z + a) }
-        func box(_ a0: Float, _ a1: Float, _ o0: Float, _ o1: Float, _ y0: Float, _ y1: Float, _ mat: CityMat, _ tint: UInt8) {
+        // (`height` 3: painted metal, and none of the lamps of a canopy or a crown.)
+        func box(_ a0: Float, _ a1: Float, _ o0: Float, _ o1: Float, _ y0: Float, _ y1: Float) {
             let p = at(a0, o0, y0), q = at(a1, o1, y1)
-            block(&m, simd_min(p, q), simd_max(p, q), mat, tint)
+            piece(&m, look, simd_min(p, q), simd_max(p, q), height: 3)
         }
         // Cooling towers: a casing with a fan's drum on each.
         let r = Swift.min(1.15, s * 0.2), n = Swift.max(1, Swift.min(3, Int((l * 0.5) / (r * 2.6))))
         for k in 0..<n {
             let a = -l * 0.5 + 0.6 + r * 1.2 + Float(k) * r * 2.6
-            box(a - r * 1.2, a + r * 1.2, -r * 1.2, r * 1.2, 0, 1.5, .limewash, CityTint.wall(6))
-            drum(&m, at(a, 0, 1.5), r, 0.55, .limewash, CityTint.darkConcrete)
+            box(a - r * 1.2, a + r * 1.2, -r * 1.2, r * 1.2, 0, 1.5)
+            drum(&m, look, at(a, 0, 1.5), r, 0.55)
         }
         // A duct along the back.
-        box(-l * 0.5 + 0.5, l * 0.3, s * 0.5 - 0.95, s * 0.5 - 0.45, 0.3, 0.8, .limewash, CityTint.darkConcrete)
+        box(-l * 0.5 + 0.5, l * 0.3, s * 0.5 - 0.95, s * 0.5 - 0.45, 0.3, 0.8)
         let varied = look.seed
         if varied % 3 != 0 {
             // An aerial, its red light.
             let p = at(l * 0.5 - 0.8, -s * 0.5 + 0.8, 0), h = 5 + Float(varied % 5)
-            block(&m, p - float3(0.09, 0, 0.09), p + float3(0.09, h, 0.09), .limewash, CityTint.darkConcrete)
-            for k in 1...3 { let up = h * (0.35 + 0.18 * Float(k)); block(&m, p + float3(-0.7, up, -0.03), p + float3(0.7, up + 0.06, 0.03), .limewash, CityTint.darkConcrete) }
+            piece(&m, look, p - float3(0.09, 0, 0.09), p + float3(0.09, h, 0.09), height: 3)
+            for k in 1...3 { let up = h * (0.35 + 0.18 * Float(k)); piece(&m, look, p + float3(-0.7, up, -0.03), p + float3(0.7, up + 0.06, 0.03), height: 3) }
             beacon(&m, p + float3(0, h, 0))
         }
         if varied % 5 < 3 {
             // The window cleaners' crane: a turntable, a post and an arm parked along the roof.
             let a = l * 0.5 - 2.2
-            box(a - 0.8, a + 0.8, -0.8, 0.8, 0, 0.5, .steel, 6)
-            box(a - 0.28, a + 0.28, -0.28, 0.28, 0.5, 2.6, .limewash, CityTint.wall(6))
-            box(a - l * 0.55, a + 1.5, -0.2, 0.2, 2.6, 3.0, .limewash, CityTint.wall(6))
-            box(a + 0.9, a + 1.5, -0.4, 0.4, 2.2, 2.6, .steel, 6)
+            box(a - 0.8, a + 0.8, -0.8, 0.8, 0, 0.5)
+            box(a - 0.28, a + 0.28, -0.28, 0.28, 0.5, 2.6)
+            box(a - l * 0.55, a + 1.5, -0.2, 0.2, 2.6, 3.0)
+            box(a + 0.9, a + 1.5, -0.4, 0.4, 2.2, 2.6)
         }
     }
 

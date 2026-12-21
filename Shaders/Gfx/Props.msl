@@ -104,7 +104,8 @@ vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     // (`PropGLTF` packs a vertex's colour, and in `ao` how much of an edge it is over how open to the sky.)
     bool packed = (bits & 4) != 0;
     o.tint = packed ? float4(v.lr, v.lg, v.lb, floor(v.ao) / 63.0) : float4(1.0, 1.0, 1.0, 0.0);
-    o.ao = packed ? fract(v.ao) / 0.999 : v.ao;
+    // (Softened: the screen's own ambient occlusion darkens the same creases again.)
+    o.ao = packed ? mix(0.38, 1.0, fract(v.ao) / 0.999) : v.ao;
     o.fade = m.extra.x;
     o.skyVis = m.extra.y;
     uchar4 c = as_type<uchar4>(m.extra.z);

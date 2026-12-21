@@ -584,6 +584,13 @@ enum PropGLTF {
         return .bodywork
     }
 
+    /// The same for a modelled van (`build_street_props.py`), by its material's name.
+    private static func vanSurface(_ material: String) -> PropField.Surface {
+        if material.hasSuffix("_pane") { return .glass }
+        if material.hasSuffix("_glass") { return .lamp }
+        return material.hasSuffix("_paint") ? .bodywork : .plain
+    }
+
     static func load(_ file: URL, name: String, device: MTLDevice, textures: TextureLibrary) -> [Level]? {
         guard let data = try? Data(contentsOf: file),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -623,7 +630,7 @@ enum PropGLTF {
             materials.append((mat, paint, cut))
         }
         guard !materials.isEmpty else { return nil }
-        let vehicle = name.hasPrefix("veh_")
+        let vehicle = name.hasPrefix("veh_"), van = name.hasPrefix("dr_food_truck")
 
         func floats(_ i: Int, _ comps: Int) -> [Float] {
             let acc = accessors[i], view = views[acc["bufferView"] as! Int]
@@ -673,7 +680,8 @@ enum PropGLTF {
                 subs.append(Submesh(indexStart: start, indexCount: idx.count - start, material: materials[mi].0))
                 paint.append(materials[mi].1)
                 cuts.append(materials[mi].2)
-                let s = vehicle ? surface(materials[mi].0.albedoFile?.lastPathComponent ?? "", tall: hi.z - lo.z > 0.8) : .plain
+                let s = vehicle ? surface(materials[mi].0.albedoFile?.lastPathComponent ?? "", tall: hi.z - lo.z > 0.8)
+                    : van && mi < materialsJson.count ? vanSurface(materialsJson[mi]["name"] as? String ?? "") : .plain
                 surfaces.append(s)
                 if s == .glass { glass = AABB(min: simd_min(glass?.min ?? lo, lo), max: simd_max(glass?.max ?? hi, hi)) }
             }

@@ -208,28 +208,39 @@ enum KitIndustrial: DecorKit {
             let layers = max(2, min(7, Int(h / 0.17)))
             for i in 0..<layers {
                 let sh: Float = i % 2 == 0 ? 0 : 0.05
-                p.k(u0 + sh, u1 - sh, v0 + sh, v1 - sh, y + Float(i) * 0.17, y + Float(i + 1) * 0.17 - 0.01, Surf(.linen, i % 3 == 0 ? CityTint.sand : CityTint.lightConcrete))
+                p.dressed(Dressing("dr_bags", cu, cv, y: y + Float(i) * 0.17, turn: i % 2 * 2, scale: float3(0.97 - sh, 0.94, 1.38 - sh * 2))) {
+                    p.k(u0 + sh, u1 - sh, v0 + sh, v1 - sh, y + Float(i) * 0.17, y + Float(i + 1) * 0.17 - 0.01, Surf(.linen, i % 3 == 0 ? CityTint.sand : CityTint.lightConcrete))
+                }
             }
         case .bricks:
             p.k(u0 + 0.05, u1 - 0.05, v0 + 0.05, v1 - 0.05, y, y + min(h, 1.0), Surf(.brick, 0))
             p.k(u0 + 0.04, u1 - 0.04, v0 + 0.04, v1 - 0.04, y + 0.25, y + 0.27, Surf(.linen, CityTint.tar))
         case .crates:
             let hh = min(h, 1.0)
-            p.k(u0, cu - 0.02, v0, v1, y, y + hh * 0.9, wood)
-            p.k(cu + 0.02, u1, v0, v1, y, y + hh, Surf(.wood, CityTint.lightConcrete))
-            p.k(u0 + 0.03, cu - 0.05, v0 + 0.03, v1 - 0.03, y + hh * 0.9, y + hh * 0.9 + 0.04, darkWood)
+            p.dressed([Dressing("dr_crate_c", (u0 + cu - 0.02) * 0.5, cv, y: y, turn: 2, scale: float3(0.53, hh * 0.9, 0.9)),
+                       Dressing("dr_crate_a", (cu + 0.02 + u1) * 0.5, cv, y: y, scale: float3(0.53, hh, 0.9))]) {
+                p.k(u0, cu - 0.02, v0, v1, y, y + hh * 0.9, wood)
+                p.k(cu + 0.02, u1, v0, v1, y, y + hh, Surf(.wood, CityTint.lightConcrete))
+                p.k(u0 + 0.03, cu - 0.05, v0 + 0.03, v1 - 0.03, y + hh * 0.9, y + hh * 0.9 + 0.04, darkWood)
+            }
         case .drums:
             for (i, off) in [(-0.29, -0.23), (0.29, -0.23), (-0.29, 0.23), (0.29, 0.23)].enumerated() {
                 let paint = drumPaints[(i + rng.int(7)) % 7].surf
-                p.k(cu + Float(off.0) - 0.285, cu + Float(off.0) + 0.285, cv + Float(off.1) - 0.285, cv + Float(off.1) + 0.285, y, y + 0.88, paint, shape: .cylinder)
-                p.k(cu + Float(off.0) - 0.295, cu + Float(off.0) + 0.295, cv + Float(off.1) - 0.295, cv + Float(off.1) + 0.295, y + 0.83, y + 0.88, steel, shape: .cylinder)
+                p.dressed(Dressing(i % 3 == 0 ? "Barrel_01" : "barrel_03", cu + Float(off.0), cv + Float(off.1), y: y,
+                                   scale: i % 3 == 0 ? float3(1, 1, 1) : float3(0.89, 0.95, 0.89), yaw: Float(i) * 1.9)) {
+                    p.k(cu + Float(off.0) - 0.285, cu + Float(off.0) + 0.285, cv + Float(off.1) - 0.285, cv + Float(off.1) + 0.285, y, y + 0.88, paint, shape: .cylinder)
+                    p.k(cu + Float(off.0) - 0.295, cu + Float(off.0) + 0.295, cv + Float(off.1) - 0.295, cv + Float(off.1) + 0.295, y + 0.83, y + 0.88, steel, shape: .cylinder)
+                }
             }
         case .steel:
             p.k(u0, u1, v0 + 0.1, v1 - 0.1, y, y + min(h, 0.8), Surf(.iron, 0))
             p.k(u0 - 0.01, u0 + 0.03, v0 + 0.09, v1 - 0.09, y + 0.2, y + min(h, 0.8) - 0.1, Paint.yellow.surf)
         case .lumber:
-            p.k(u0 - 0.05, u1 + 0.05, v0, v1, y, y + min(h, 0.9), Surf(.wood, CityTint.lightConcrete))
-            p.k(u0 - 0.06, u1 + 0.06, v0 + 0.2, v0 + 0.25, y, y + min(h, 0.9), Surf(.linen, CityTint.tar))
+            let tall = min(h, 0.9) / 0.98
+            p.dressed(Dressing("dr_lumber", cu, cv, y: y - 0.16 * tall, scale: float3(0.52, tall, 0.97))) {
+                p.k(u0 - 0.05, u1 + 0.05, v0, v1, y, y + min(h, 0.9), Surf(.wood, CityTint.lightConcrete))
+                p.k(u0 - 0.06, u1 + 0.06, v0 + 0.2, v0 + 0.25, y, y + min(h, 0.9), Surf(.linen, CityTint.tar))
+            }
         }
     }
 

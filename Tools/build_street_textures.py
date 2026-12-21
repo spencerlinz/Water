@@ -206,7 +206,7 @@ def burlap(n=512):
     row, col = g.random(k)[np.floor(b).astype(int) % k], g.random(k)[np.floor(a).astype(int) % k]
     tone = np.where(over > 0, col, row)
     blot = fbm(n, 0.3, 5, 134)
-    c = mix(np.array([0.44, 0.36, 0.25]), np.array([0.70, 0.60, 0.44]), np.clip(h * 0.65 + tone * 0.35, 0, 1))
+    c = mix(np.array([0.53, 0.45, 0.33]), np.array([0.80, 0.71, 0.55]), np.clip(h * 0.65 + tone * 0.35, 0, 1))
     c = c * (1 + 0.09 * blot[..., None]) * (0.62 + 0.38 * smooth(0.0, 0.5, h))[..., None]
     return save("burlap", np.clip(c, 0, 1), normal_from(h * 2.2, 0.8), np.full((n, n), 0.95), np.zeros((n, n)), 0.7 + 0.3 * h)
 

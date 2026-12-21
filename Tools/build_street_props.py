@@ -42,6 +42,7 @@ MATS = {
     "gravel": ("gravel_d", "gravel_n", "gravel_arm", False, False),
     "sand": ("sand_d", "sand_n", "sand_arm", False, False),
     "glass": ("plastic_paint_d", None, "gloss_arm", False, False),
+    "pane": ("plastic_paint_d", None, "gloss_arm", False, False),           # a van's window, its cabin seen through it
     "marks": ("marks_d", None, "plastic_arm", False, True),
 }
 GRAIN = {"wood", "siding", "trim"}
@@ -1073,7 +1074,7 @@ def food_truck(m, s=1):
     def onscreen(x, t, d):                                           # a point on the raked screen, t from its foot to its top
         y, z = 1.42 + t * 1.0, 6.18 - t * 0.40
         return (x, y + d * 0.37, z + d * 0.93)
-    m.quad([onscreen(-0.92, 0.06, 0.006), onscreen(0.92, 0.06, 0.006), onscreen(0.86, 0.94, 0.006), onscreen(-0.86, 0.94, 0.006)], "glass", BLACK * 0.6)
+    m.quad([onscreen(-0.92, 0.06, 0.006), onscreen(0.92, 0.06, 0.006), onscreen(0.86, 0.94, 0.006), onscreen(-0.86, 0.94, 0.006)], "pane", BLACK * 0.6)
     for x in (-0.55, 0.25):
         m.rod(onscreen(x, 0.06, 0.02), onscreen(x + 0.45, 0.42, 0.02), 0.008, "black", BLACK * 0.5, 6)
     # Grille, lamps, bumper, indicators, plate.
@@ -1102,7 +1103,7 @@ def food_truck(m, s=1):
         for a, b, c, d in ((4.86, 0.72, 4.866, 2.5), (5.72, 0.72, 5.726, 1.4)):
             m.box(x, x + q * 0.002, b, d, a, c + 0.004, "black", BLACK, b=0, shade=False)
         p = [(x + q * 0.004, 1.45, 4.94), (x + q * 0.004, 1.45, 5.95), (x + q * 0.004, 2.36, 5.64), (x + q * 0.004, 2.42, 4.94)]
-        m.quad(p if q < 0 else [p[1], p[0], p[3], p[2]], "glass", BLACK * 0.6)
+        m.quad(p if q < 0 else [p[1], p[0], p[3], p[2]], "pane", BLACK * 0.6)
         m.box(x, x + q * 0.02, 1.28, 1.31, 4.95, 5.1, "steel", STEEL, b=0.003, shade=False)
         m.bent([(x, 2.2, 5.85), (x + q * 0.16, 2.2, 5.95), (x + q * 0.16, 1.75, 5.95), (x, 1.7, 5.92)], 0.011, "steel", BLACK * 2, 6)
         m.box(x + q * 0.07, x + q * 0.23, 1.78, 2.16, 5.945, 5.985, "black", BLACK, b=0.01)

@@ -49,8 +49,8 @@ constant TowerDesign towerDesigns[12] = {
 
 // The colours of their stone, precast and brick (`TowerLook.stones`): the pattern is a scanned material's, the colour this.
 constant float3 towerStones[12] = {
-    {0.56, 0.55, 0.52}, {0.40, 0.40, 0.39}, {0.47, 0.42, 0.35}, {0.23, 0.23, 0.235}, {0.33, 0.24, 0.205}, {0.25, 0.115, 0.08},
-    {0.12, 0.08, 0.065}, {0.38, 0.30, 0.21}, {0.065, 0.067, 0.072}, {0.50, 0.51, 0.52}, {0.43, 0.385, 0.32}, {0.34, 0.18, 0.115},
+    {0.54, 0.52, 0.475}, {0.39, 0.385, 0.365}, {0.47, 0.42, 0.35}, {0.23, 0.23, 0.235}, {0.33, 0.24, 0.205}, {0.215, 0.115, 0.085},
+    {0.12, 0.08, 0.065}, {0.38, 0.30, 0.21}, {0.065, 0.067, 0.072}, {0.50, 0.51, 0.52}, {0.43, 0.385, 0.32}, {0.30, 0.185, 0.13},
 };
 
 // ------------------------------------------------------------------ small things
@@ -279,7 +279,7 @@ static float3 towerRoom(float2 p, float2 d, thread const TowerRoom &r, float gla
         if (r.lobby) {
             // Its core: slabs of stone or timber, and the lifts.
             float u = x + d.x * z, v = y + d.y * z, w = px * (1.0 + z * 0.1);
-            a = h2 < 0.35 ? float3(0.30, 0.19, 0.115) : (h2 < 0.7 ? float3(0.50, 0.47, 0.42) : float3(0.20, 0.22, 0.21));
+            a = h2 < 0.35 ? float3(0.30, 0.19, 0.115) : (h2 < 0.7 ? float3(0.50, 0.46, 0.40) : float3(0.27, 0.25, 0.23));
             a *= (0.88 + 0.24 * towerHash(floor(u / 1.4), floor(v / 2.3), 3.0)) * (1.0 - 0.55 * max(towerPulse(u, 0.0, 0.03, 1.4, w), towerPulse(v, 0.0, 0.03, 2.3, w)));
             float bank = fmod(floor(u / 14.0) + 64.0, 2.0);
             if (bank < 0.5 && v < 2.4 && z == r.depth) a = mix(a, float3(0.42, 0.40, 0.36), towerPulse(u, 0.6, 1.9, 2.8, w)) * (1.0 - 0.5 * towerPulse(u, 1.235, 1.265, 2.8, w));
@@ -413,7 +413,7 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
         s = across / ((2.0 * floor(round(across / 8.4) * 0.5) + 1.0) * per);
         D.grid.w = 0.0;
         D.coat.w = 0.07;
-        D.glass.rgb = float3(0.72, 0.76, 0.75);
+        D.glass.rgb = float3(0.80, 0.80, 0.77);
         homes = false;
     }
 
@@ -586,7 +586,7 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
                 float hl = towerHash(r.id, 6.0, 5.0);
                 float level = homes ? 0.16 + 1.05 * hl * hl : 0.60 + 0.5 * towerHash(j, seed, 25.0);
                 r.lamp = lobby ? float3(1.0, 0.82, 0.60) * 0.8 : towerLampColour(towerHash(homes ? r.id : 1.0, j, seed + 5.0), homes) * level;
-                r.lamp *= mix(0.13, 0.80, l.cl);
+                r.lamp *= mix(lobby ? 0.42 : 0.13, 0.80, l.cl);
 
                 float drop = 0.0;
                 float3 cloth = 0.0;

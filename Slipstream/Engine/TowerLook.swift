@@ -28,8 +28,8 @@ struct TowerLook {
     /// The colours of its stone, precast and brick, by `tint` (`towerStones` in Towers.msl).
     enum Stone: UInt8 { case white, grey, limestone, granite, rose, brick, brownBrick, buffBrick, charcoal, silver, sand, terracotta }
     static let stones: [float3] = [
-        float3(0.56, 0.55, 0.52), float3(0.40, 0.40, 0.39), float3(0.47, 0.42, 0.35), float3(0.23, 0.23, 0.235), float3(0.33, 0.24, 0.205), float3(0.25, 0.115, 0.08),
-        float3(0.12, 0.08, 0.065), float3(0.38, 0.30, 0.21), float3(0.065, 0.067, 0.072), float3(0.50, 0.51, 0.52), float3(0.43, 0.385, 0.32), float3(0.34, 0.18, 0.115),
+        float3(0.54, 0.52, 0.475), float3(0.39, 0.385, 0.365), float3(0.47, 0.42, 0.35), float3(0.23, 0.23, 0.235), float3(0.33, 0.24, 0.205), float3(0.215, 0.115, 0.085),
+        float3(0.12, 0.08, 0.065), float3(0.38, 0.30, 0.21), float3(0.065, 0.067, 0.072), float3(0.50, 0.51, 0.52), float3(0.43, 0.385, 0.32), float3(0.30, 0.185, 0.13),
     ]
 
     func coded(halfWidth hw: Float, height h: Float, flags: Int) -> (fw: Float, fh: Float) {

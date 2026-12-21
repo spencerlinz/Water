@@ -79,14 +79,19 @@ extension CityMesher {
             emit(g, into: &m, lod: lod)
             return true
         }
-        // A mast or a spire: a light at its tip.
+        // A mast or a spire, painted grey: a light at its tip.
         if b.mat == .steel && (b.shape == .cylinder || b.shape == .cone) && size.y > 10 {
             beacon(&m, float3((mn.x + mx.x) * 0.5, mx.y - 0.05, (mn.z + mx.z) * 0.5))
+            var g = b
+            (g.mat, g.tint, g.part) = (.limewash, CityTint.darkConcrete, 0)
+            emit(g, into: &m, lod: lod)
+            return true
         }
         return false
     }
 
-    /// The crown of fins: blades standing out round the roof, a thinner one between each two, tied by rails.
+    /// The crown of fins: slim blades standing out round the roof where the map has its rods, tied by rails. (No wider and no
+    /// closer: whoever is on the roof is seen between them as before.)
     private func crownFin(_ b: CityBox, _ t: StructureBuilding, _ look: TowerLook, into m: inout CityMeshData) {
         let mn = b.min, mx = b.max, alongX = mx.z <= t.z0 + 0.01 || mn.z >= t.z1 - 0.01
         let step = (alongX ? t.x1 - t.x0 : t.z1 - t.z0) / 12
@@ -98,11 +103,8 @@ extension CityMesher {
             let p = edge + out * o0, q = edge + out * o1, lo = Swift.min(p, q), hi = Swift.max(p, q)
             piece(&m, look, alongX ? float3(a0, y0, lo) : float3(lo, y0, a0), alongX ? float3(a1, y1, hi) : float3(hi, y1, a1), height: 10)
         }
-        bit(at - 0.07, at + 0.07, -0.3, 0.62, mn.y - 2.4, mx.y)
-        bit(at + step * 0.5 - 0.045, at + step * 0.5 + 0.045, -0.1, 0.5, mn.y + 1.1, mx.y - 0.5)
-        for y in [mn.y + 1.0, mn.y + 5.4, mx.y - 0.75] as [Float] { bit(at, at + step, 0.0, 0.16, y, y + 0.22) }
-        // Where two faces meet.
-        if at - step < (alongX ? t.x0 : t.z0) { bit(at - 0.16, at + 0.16, -0.3, 0.3, mn.y - 2.4, mx.y) }
+        bit(at - 0.08, at + 0.08, 0.0, 0.42, mn.y - 2.4, mx.y)
+        for y in [mn.y + 3.6, mn.y + 6.6, mx.y - 0.3] as [Float] { bit(at, at + step, 0.0, 0.14, y, y + 0.16) }
     }
 
     /// Fans, ducts, a mast and the cleaners' crane on top of a plant room.
@@ -121,16 +123,16 @@ extension CityMesher {
         for k in 0..<n {
             let a = -l * 0.5 + 0.6 + r * 1.2 + Float(k) * r * 2.6
             box(a - r * 1.2, a + r * 1.2, -r * 1.2, r * 1.2, 0, 1.5, .limewash, CityTint.wall(6))
-            drum(&m, at(a, 0, 1.5), r, 0.55, .steel, CityTint.lightConcrete)
+            drum(&m, at(a, 0, 1.5), r, 0.55, .limewash, CityTint.darkConcrete)
         }
         // A duct along the back.
-        box(-l * 0.5 + 0.5, l * 0.3, s * 0.5 - 0.95, s * 0.5 - 0.45, 0.3, 0.8, .steel, CityTint.lightConcrete)
+        box(-l * 0.5 + 0.5, l * 0.3, s * 0.5 - 0.95, s * 0.5 - 0.45, 0.3, 0.8, .limewash, CityTint.darkConcrete)
         let varied = look.seed
         if varied % 3 != 0 {
             // An aerial, its red light.
             let p = at(l * 0.5 - 0.8, -s * 0.5 + 0.8, 0), h = 5 + Float(varied % 5)
-            block(&m, p - float3(0.09, 0, 0.09), p + float3(0.09, h, 0.09), .steel, CityTint.lightConcrete)
-            for k in 1...3 { let up = h * (0.35 + 0.18 * Float(k)); block(&m, p + float3(-0.7, up, -0.03), p + float3(0.7, up + 0.06, 0.03), .steel, CityTint.lightConcrete) }
+            block(&m, p - float3(0.09, 0, 0.09), p + float3(0.09, h, 0.09), .limewash, CityTint.darkConcrete)
+            for k in 1...3 { let up = h * (0.35 + 0.18 * Float(k)); block(&m, p + float3(-0.7, up, -0.03), p + float3(0.7, up + 0.06, 0.03), .limewash, CityTint.darkConcrete) }
             beacon(&m, p + float3(0, h, 0))
         }
         if varied % 5 < 3 {

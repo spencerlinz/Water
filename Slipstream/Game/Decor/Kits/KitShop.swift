@@ -1042,6 +1042,7 @@ enum KitShop: DecorKit {
     /// `lowWalls`: walls to keep low (nil: the outside walls of a real building).
     @discardableResult
     static func furnishGeneralStore(_ room: DecorRoom, _ ctx: DecorContext, lowWalls: [DecorRoom.Wall]? = nil) -> Int {
+        room.record.use(room, .shop)
         let lay = Lay(room: room, ctx: ctx)
         lay.protectDoors()
         let low = Set(lowWalls ?? exteriorWalls(room))
@@ -1102,6 +1103,7 @@ enum KitShop: DecorKit {
     /// tables, mannequins, fitting-room walls and the till. Any room from about 3 x 3 m.
     @discardableResult
     static func furnishBoutique(_ room: DecorRoom, _ ctx: DecorContext, lowWalls: [DecorRoom.Wall]? = nil) -> Int {
+        room.record.use(room, .shop)
         let lay = Lay(room: room, ctx: ctx)
         lay.protectDoors()
         let low = Set(lowWalls ?? exteriorWalls(room))
@@ -1164,6 +1166,7 @@ enum KitShop: DecorKit {
     /// tables, spinner racks, tiered displays and mirrors; a service counter in bigger rooms. Any room from about 3 x 3 m.
     @discardableResult
     static func furnishGiftShop(_ room: DecorRoom, _ ctx: DecorContext, lowWalls: [DecorRoom.Wall]? = nil) -> Int {
+        room.record.use(room, .shop)
         let lay = Lay(room: room, ctx: ctx)
         lay.protectDoors()
         let low = Set(lowWalls ?? exteriorWalls(room))
@@ -1211,6 +1214,7 @@ enum KitShop: DecorKit {
     /// checkouts by the door with carts. Plenty of cover at hip and chest height and long lanes between.
     @discardableResult
     static func furnishMarket(_ room: DecorRoom, _ ctx: DecorContext, lowWalls: [DecorRoom.Wall]? = nil) -> Int {
+        room.record.use(room, .shop)
         let lay = Lay(room: room, ctx: ctx)
         lay.protectDoors()
         let low = Set(lowWalls ?? exteriorWalls(room))

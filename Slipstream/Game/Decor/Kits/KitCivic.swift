@@ -1094,6 +1094,7 @@ enum KitCivic: DecorKit {
     /// aisles (and a centre aisle from 10 m wide), flags and banners on the front wall. The front wall is the one
     /// opposite the entrance (or a short end). Needs about 4 x 4 m; the full effect from 10 x 8 m.
     static func furnishLectureHall(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .civic)
         let lay = layout(room, ctx)
         let L = lay.length, S = lay.span
         guard L >= 3, S >= 3 else { return }
@@ -1144,6 +1145,7 @@ enum KitCivic: DecorKit {
     /// A school classroom: chalkboard and teacher's desk at the front, lockers and low shelves on the sides, pairs of
     /// student desks in rows with aisles (singles in narrow rooms), a notice board and a flag. 4 x 4 m and up.
     static func furnishClassroom(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .office)
         let lay = layout(room, ctx)
         let L = lay.length, S = lay.span
         guard L >= 3, S >= 3 else { return }
@@ -1197,6 +1199,7 @@ enum KitCivic: DecorKit {
     /// aisle when long) and chest-high reference shelves, low shelves along the walls, study carrels, a book cart.
     /// Works from about 5 x 5 m (a few stacks and a table); at 14 x 10 and up it is a proper library.
     static func furnishLibrary(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .civic)
         let lay = layout(room, ctx)
         let L = lay.length, S = lay.span
         guard L >= 3, S >= 3 else { return }
@@ -1269,6 +1272,7 @@ enum KitCivic: DecorKit {
     /// big), rings of columns, two security lanes near the entrance, benches, display cases and busts along the walls,
     /// banners. Anything from 4 x 4 m (desk, bench, flag) to 25 x 20 m.
     static func furnishLobby(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .civic)
         let lay = layout(room, ctx)
         let L = lay.length, S = lay.span
         guard L >= 3, S >= 3 else { return }
@@ -1340,6 +1344,7 @@ enum KitCivic: DecorKit {
     /// cases on the inner wall, notice boards, drinking fountains and benches on the outer wall, which is kept low
     /// for the windows. Rooms wider than 6.5 m also get an island of back-to-back lockers down the middle.
     static func furnishHallway(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .hall)
         guardDoors(room)
         let alongA = room.width >= room.depth
         let long: [DecorRoom.Wall] = alongA ? [.b0, .b1] : [.a0, .a1]
@@ -1394,6 +1399,7 @@ enum KitCivic: DecorKit {
     /// busts and benches through the middle with lanes between, and a monument with rope stanchions when the room
     /// is 12 x 9 m or more. From about 5 x 5 m.
     static func furnishMuseum(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .civic)
         let lay = layout(room, ctx)
         let L = lay.length, S = lay.span
         guard L >= 3, S >= 3 else { return }
@@ -1450,6 +1456,7 @@ enum KitCivic: DecorKit {
     /// and (from 16 m deep) a public gallery of pews behind a balustrade with a gap in the middle. Rooms from 6 x 5 m
     /// get at least a lectern and a few desks.
     static func furnishChamber(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .civic)
         let lay = layout(room, ctx)
         let L = lay.length, S = lay.span
         guard L >= 3, S >= 3 else { return }
@@ -1518,6 +1525,7 @@ enum KitCivic: DecorKit {
     /// A public waiting room (courthouse, DMV, clinic): a counter at the front wall, rows of bench seating facing it with
     /// side aisles and a centre aisle, drinking fountain, notice boards and flags. From 5 x 5 m.
     static func furnishWaitingRoom(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .lobby)
         let lay = layout(room, ctx)
         let L = lay.length, S = lay.span
         guard L >= 3, S >= 3 else { return }

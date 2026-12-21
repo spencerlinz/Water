@@ -1203,6 +1203,7 @@ extension KitNightlife {
     /// when there is room, a jukebox, dartboard, pinball and a keg rack at the ends, neon and posters, pendant lamps.
     /// The counter, booth backs and tables are cover; a lane at least 1 m wide is kept down the middle.
     static func furnishBar(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .bar)
         let f = Frame.long(room, ctx, flip: ctx.rng.chance(0.5))
         let W = f.W, D = f.D
         let fin = pick(ctx, [Finish.walnut, .mahogany, .oak]), up = pick(ctx, [Upholstery.red, .black, .green, .blue])
@@ -1281,6 +1282,7 @@ extension KitNightlife {
     /// the room is long, a long wall otherwise), a mixing desk in the crowd, a bar at the far end or the side, high tables and
     /// barrel tables to the sides, a merch table. The middle stays open for the crowd. Rooms under about 5 x 5 m get a bar instead.
     static func furnishMusicVenue(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .bar)
         let longRoom = max(room.width, room.depth) >= 1.7 * min(room.width, room.depth)
         let flip = ctx.rng.chance(0.5)
         // Stage on one wall, or the opposite one if a door is in the way.
@@ -1354,6 +1356,7 @@ extension KitNightlife {
     /// mirror ball, a bar (far wall, side wall or drink rail), banquettes with cocktail tables or booths along the sides, a
     /// velvet-rope stretch, neon. Works from about 6 x 5 m; smaller rooms get a lounge.
     static func furnishDanceClub(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .bar)
         let longRoom = max(room.width, room.depth) >= 1.6 * min(room.width, room.depth)
         let flip = ctx.rng.chance(0.5)
         let a = pick(ctx, [neonPink, neonViolet, neonOrange]), b = pick(ctx, [neonBlue, neonMint, neonCyan])
@@ -1423,6 +1426,7 @@ extension KitNightlife {
     /// foosball, a dartboard, pinball and arcade cabinets along one wall, a drink rail or bar at one end, banquettes and
     /// jukebox. Pool tables are waist-high cover; the lanes between rows are kept at 1.2 m or more.
     static func furnishPoolHall(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .bar)
         let f = Frame.long(room, ctx, flip: ctx.rng.chance(0.5))
         let W = f.W, D = f.D
         let fin = pick(ctx, [Finish.walnut, .oak, .black]), up = pick(ctx, [Upholstery.red, .green, .black])
@@ -1469,6 +1473,7 @@ extension KitNightlife {
     /// tables along the walls, pendant lamps over the bar, strings of bulbs across, neon beer signs. Cover is the bar, the
     /// kegs and the barrel tables; table rows keep 1.2 m lanes. Works from about 4 x 4 m.
     static func furnishTaproom(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .bar)
         let f = Frame.long(room, ctx, flip: ctx.rng.chance(0.5))
         let W = f.W, D = f.D
         var barDepth: Float = 0
@@ -1510,6 +1515,7 @@ extension KitNightlife {
     /// A cocktail lounge: a small bar or island bar, banquettes along the walls with cocktail tables and poufs in front,
     /// high tables, a few booths, pendants, string-light glow and neon. Works from about 3 x 3 m.
     static func furnishLounge(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .bar)
         let f = Frame.long(room, ctx, flip: ctx.rng.chance(0.5))
         let W = f.W, D = f.D
         let up = pick(ctx, [Upholstery.green, .blue, .red, .black]), fin = pick(ctx, [Finish.black, .mahogany, .walnut])
@@ -1564,6 +1570,7 @@ extension KitNightlife {
     /// banquette with a cocktail table, amp cases and speaker stacks along the walls. Everything hugs the walls; the middle
     /// stays clear for walking. Racks, kegs and speaker stacks are cover.
     static func furnishBackroom(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = Frame.long(room, ctx, flip: ctx.rng.chance(0.5))
         let W = f.W, D = f.D
         let green = ctx.rng.chance(0.4)

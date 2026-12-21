@@ -111,6 +111,9 @@ final class BuildingRecord {
     var section = -1
     /// Set when a section has furnished it; the rest get their old plain furniture.
     var furnished = false
+    /// What each floor was furnished as, where a kit did it (`Interiors.swift`): only for how it is lit and finished.
+    var uses: [Int: RoomKind] = [:]
+    func use(_ room: DecorRoom, _ k: RoomKind) { uses[room.floor.index] = k }
 
     init(id: Int, spec: BuildingSpec, base: Float, fh: Float, alongX: Bool, inner: DRect, roofY: Float, roofKeepClear: [DRect],
          stairZone: DRect?, doors: [float3]) {
@@ -632,6 +635,7 @@ enum DecorPass {
             DecorPass.plain(r, b)
             plain += 1
         }
+        b.city.interiors = Interiors(records: b.records, city: b.city)
         print(String(format: "decor: %d buildings, %d left plain, %d boxes and %d props added by sections, in %.2f s",
                      b.records.count, plain, report.reduce(0) { $0 + $1.boxesAdded }, report.reduce(0) { $0 + $1.propsAdded },
                      Date().timeIntervalSince(t0)))

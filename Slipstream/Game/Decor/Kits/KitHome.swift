@@ -1724,6 +1724,7 @@ extension KitHome {
     /// armchairs, side tables with lamps, bookshelves, a reading nook, plants and art. Rooms longer than about 7.5 m are cut into
     /// cells, each with its own group (every third a library corner).
     static func furnishLivingRoom(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let zs = zones(room, ctx, minCell: 3.0, maxCell: 10.0)
@@ -1736,6 +1737,7 @@ extension KitHome {
     /// A bedroom: the bed head against the best wall with a nightstand and lamp each side, a rug, art over the headboard,
     /// wardrobe and dresser run, a vanity or reading chair in bigger rooms; a long room gets a second bed or crib and a sitting area.
     static func furnishBedroom(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let zs = zones(room, ctx, minCell: 3.2, maxCell: 8.0)
@@ -1750,6 +1752,7 @@ extension KitHome {
     /// An open-plan flat: sleeping and sitting areas alternating along the room (bed with wardrobes, then a sofa group facing the
     /// TV wall, and so on), screens and shelves in between.
     static func furnishStudioFlat(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let zs = zones(room, ctx, minCell: 3.5, maxCell: 7.5)
@@ -1762,6 +1765,7 @@ extension KitHome {
     /// A dormitory, hostel or barracks: bays of bunk beds with their heads to the walls and lockers between them, gaps every three
     /// bunks to cross, and in a big hall back-to-back double rows down the middle. Tall see-through cover everywhere.
     static func furnishDormitory(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let zs = zones(room, ctx, minCell: 3.0, maxCell: 1000)
@@ -1771,6 +1775,7 @@ extension KitHome {
     /// A big common room (a clubhouse, hotel lounge, student lounge, 8 m and up): conversation groups of sofas and armchairs on
     /// rugs spread over the floor, walls of books, plants, bookcase islands and screens as tall cover, a piano in a corner.
     static func furnishLounge(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let zs = zones(room, ctx, minCell: 5.0, maxCell: 9.0)
@@ -1780,6 +1785,7 @@ extension KitHome {
     /// A den or library: shelves on the walls, a reading nook with armchair, lamp and side table, a fireplace, two chairs round a
     /// low table on a rug, a piano in a big one.
     static func furnishDen(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let zs = zones(room, ctx, minCell: 4.0, maxCell: 10.0)
@@ -1789,6 +1795,7 @@ extension KitHome {
     /// A hall, landing or entry (as narrow as 1.8 m): console tables with mirrors and lamps, a coat rack and plants against the
     /// long walls, art above, an open lane down the middle.
     static func furnishEntry(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let zs = zones(room, ctx, minCell: 2.0, maxCell: 1000, minSide: 1.7)
@@ -1798,6 +1805,7 @@ extension KitHome {
     /// Picks a furnisher by the room's size and shape (and the dice): narrow rooms get `furnishEntry`, big halls `furnishLounge`,
     /// small rooms a bedroom or living room, middling ones a living room, bedroom, studio or den.
     static func furnishHome(_ room: DecorRoom, _ ctx: DecorContext, lean: Bool = false) {
+        room.record.use(room, .home)
         homeLean = lean
         defer { homeLean = false }
         let w = room.rect.width, d = room.rect.depth

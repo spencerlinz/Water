@@ -38,6 +38,9 @@ MATS = {
     "canvas": ("canvas_paint_d", "canvas_n", "canvas_arm", True, False),
     "burlap": ("burlap_d", "burlap_n", "burlap_arm", False, False),
     "card": ("card_d", "card_n", "card_arm", False, False),
+    "hay": ("hay_d", "hay_n", "hay_arm", False, False),
+    "gravel": ("gravel_d", "gravel_n", "gravel_arm", False, False),
+    "sand": ("sand_d", "sand_n", "sand_arm", False, False),
     "glass": ("plastic_paint_d", None, "gloss_arm", False, False),
     "marks": ("marks_d", None, "plastic_arm", False, True),
 }
@@ -1492,6 +1495,295 @@ def table_top(m):
         m.add("wood", [[P[k] for k in q] for q in t], [[(0, 1, 0)] * 3] * len(t), [[(P[k][2] + off[0], P[k][0] + off[1]) for k in q] for q in t], GREYED * (0.85 + 0.3 * m.rng.random()))
 
 
+def heap(m, mat, scale=1.0, col=WHITE):
+    """A builder's heap by a smaller one, over the two pyramids the game bumps into: 2.6 by 2.4 and 1.3 high; its middle at 0."""
+    n = (30, 15, 7)[m.lod]
+    xs, zs = np.linspace(-1.46, 1.46, n + 1), np.linspace(-1.36, 1.36, n + 1)
+    X, Z = np.meshgrid(xs, zs, indexing="ij")
+    ph = m.rng.random(8) * 6.28
+
+    def one(cx, cz, hx, hz, h):
+        a, b = np.abs(X - cx) / hx, np.abs(Z - cz) / hz
+        return h * (1.03 - ((a ** 3.4 + b ** 3.4) + 0.0006) ** (1 / 3.4))
+    a, b = one(0, 0, 1.3, 1.2, 1.3), one(0.95, 0.65, 0.45, 0.45, 0.8)
+    g = np.maximum(a, b) + 0.03 * np.exp(-((a - b) / 0.1) ** 2)
+    g = np.minimum(g, 1.24 + 0.06 * (g - 1.24)) if g.max() > 1.24 else g
+    g += 0.028 * np.sin(X * 5.1 + ph[0] + Z * 2) * np.sin(Z * 4.7 + ph[1]) + 0.016 * np.sin(X * 11 + ph[2]) * np.sin(Z * 12 + ph[3] + X * 3)
+    g += (m.rng.random(g.shape) - 0.5) * (0.03 if mat != "sand" else 0.012) * (m.lod == 0)
+    g[[0, -1]] -= 0.2; g[:, [0, -1]] -= 0.2
+    gx, gz = np.gradient(g, xs, axis=0), np.gradient(g, zs, axis=1)
+    N = np.stack([-gx, np.ones_like(g), -gz], -1)
+    N /= np.linalg.norm(N, axis=-1, keepdims=True)
+    V = np.stack([X, g, Z], -1)
+    run = np.stack([X + g * np.sign(X) * 0.35, Z - g * np.sign(Z) * 0.35], -1) * scale
+    tp, tn, tu = [], [], []
+    for i in range(n):
+        for j in range(n):
+            for t in (((i, j), (i + 1, j), (i + 1, j + 1)), ((i, j), (i + 1, j + 1), (i, j + 1))):
+                tp.append([V[k] for k in t]); tn.append([N[k] for k in t])
+                q = np.abs(sum(N[k] for k in t)) / 3
+                a = 1 if q[1] > 0.6 else 0 if q[0] > q[2] else 2      # (laid on from the side where it is steep)
+                tu.append([run[k] if a == 1 else (V[k][2 - a] * scale, -V[k][1] * scale) for k in t])
+    m.add(mat, tp, tn, tu, col)
+    if m.lod == 0:                                                    # what has rolled down off it
+        for k in range(16 if mat != "sand" else 9):
+            t = m.rng.random() * 6.28
+            r = 1.0 + 0.16 * m.rng.random()
+            c, s_ = math.cos(t), math.sin(t)
+            q = max(abs(c), abs(s_)) ** 0.8
+            e = 0.018 + 0.03 * m.rng.random()
+            with m.at(c / q * 1.28 * r, e * 0.5, s_ / q * 1.18 * r, ry=m.rng.random() * 90, rx=m.rng.random() * 40, rz=m.rng.random() * 40):
+                m.box(-e, e, -e * 0.7, e * 0.7, -e * 0.8, e * 0.8, mat, col * (0.8 + 0.3 * m.rng.random()), b=e * 0.3, shade=False)
+
+
+def bale(m):
+    """A hay bale, 1.2 by 0.6 by 0.8, bound with three strings; its middle at 0."""
+    w, h, d = 0.597, 0.598, 0.398
+    if m.lod == 2:
+        return m.box(-w, w, 0, h, -d, d, "hay", WHITE, b=0, grain=0)
+    na, nb = ((16, 9) if m.lod == 0 else (6, 4))
+    ph = m.rng.random(6) * 6.28
+    strings = (-0.33, 0.0, 0.33)
+
+    def face(f, nu, nv, nrm):
+        a, b = np.linspace(-1, 1, nu + 1), np.linspace(-1, 1, nv + 1)
+        V = np.array([[f(u, v) for v in b] for u in a])
+        U = np.array([[(q[0], q[1] + q[2] if abs(nrm[0]) < 0.5 else q[2]) for q in r] for r in V])
+        if abs(nrm[0]) > 0.5:
+            U = V[..., [2, 1]]
+        du, dv = np.gradient(V, axis=0), np.gradient(V, axis=1)
+        N = np.cross(du, dv)
+        N /= np.linalg.norm(N, axis=-1, keepdims=True)
+        if (N * np.array(nrm)).sum() < 0:
+            N = -N
+        tp, tn, tu = [], [], []
+        for i in range(nu):
+            for j in range(nv):
+                for t in (((i, j), (i + 1, j), (i + 1, j + 1)), ((i, j), (i + 1, j + 1), (i, j + 1))):
+                    tp.append([V[k] for k in t]); tn.append([N[k] for k in t]); tu.append([U[k] * 1.6 for k in t])
+        m.add("hay", tp, tn, tu, WHITE * (0.94 + 0.1 * m.rng.random()))
+
+    def sink(x, u, v):
+        """How far the skin lies inside: rounded edges, pinched under the strings, lumpy between."""
+        p = max(0.0, 1 - min(abs(x - s) for s in strings) / 0.055)
+        return 0.016 * p * p * (3 - 2 * p) + 0.026 * (abs(u) ** 9 + abs(v) ** 9) + 0.007 * (1 + math.sin(x * 9 + ph[0]) * math.sin(v * 3 + ph[1]))
+    m.shade((-w + 0.03, 0.02, -d + 0.03), (w - 0.03, h - 0.03, d - 0.03))
+    for s in (-1, 1):
+        face(lambda u, v: np.array([u * w * 0.985, h / 2 + v * h / 2 * 0.985, s * (d - sink(u * w, u, v))]), na, nb, (0, 0, s))
+        face(lambda u, v: np.array([s * (w - 0.02 * (abs(u) ** 9 + abs(v) ** 9) - 0.008 * (1 + math.sin(u * 5 + ph[2]) * math.sin(v * 4))), h / 2 + v * h / 2 * 0.985, u * d * 0.985]), nb, nb, (s, 0, 0))
+    face(lambda u, v: np.array([u * w * 0.985, h - sink(u * w, u, v), v * d * 0.985]), na, nb, (0, 1, 0))
+    cord = lin("c0602a")
+    for x in strings:
+        y1, z1 = h - 0.013, d - 0.013
+        m.bent([(x, 0, z1), (x, y1 - 0.015, z1), (x, y1, z1 - 0.015), (x, y1, -z1 + 0.015), (x, y1 - 0.015, -z1), (x, 0, -z1)], 0.0045, "black", cord, 5)
+    if m.lod == 0:                                                    # stalks that stick out
+        for k in range(70):
+            a, b = m.rng.random(2) * 2 - 1
+            top = m.rng.random() < 0.5
+            c = np.array([a * w * 0.95, h - 0.02, b * d * 0.95]) if top else np.array([a * w * 0.95, h * (0.5 + 0.48 * b), d - 0.02 if k % 2 else -d + 0.02])
+            v = m.rng.normal(size=3) * (1, 0.35, 0.35)
+            v += (0, 0.5, 0) if top else (0, 0, 0.5 if k % 2 else -0.5)
+            v *= (0.05 + 0.05 * m.rng.random()) / np.linalg.norm(v)
+            q = np.cross(v, [0.3, 1, 0.2]); q *= 0.0016 / np.linalg.norm(q)
+            for f in (1, -1):
+                nn = np.cross(v, q) * f; nn /= np.linalg.norm(nn)
+                m.add("sand", [[c - q, c + q, c + v]], [[nn] * 3], [[(0, 0), (0.01, 0), (0, 0.1)]], lin("fff0c0") * 1.1)
+
+
+def block(m):
+    """A cast interlocking block, 1.2 by 0.6 by 0.6, with its lifting eye let into the top; its middle at 0."""
+    pale = WHITE * (0.92 + 0.1 * m.rng.random())
+    if m.lod:
+        return m.box(-0.597, 0.597, 0, 0.6, -0.3, 0.3, "concrete", pale, b=0)
+    m.box(-0.597, 0.597, 0.0, 0.6, -0.3, 0.3, "concrete", pale, b=0.022, wear=0.9)
+    m.box(-0.10, 0.10, 0.598, 0.6012, -0.05, 0.05, "concrete", pale * 0.35, b=0, shade=False)
+    m.bent([(-0.055, 0.59, 0), (-0.05, 0.604, 0), (0.05, 0.604, 0), (0.055, 0.59, 0)], 0.008, "coat", lin("6b3a22"), 6)
+    for s in (-1, 1):                                                 # form seams and a chamfered groove
+        m.box(-0.58, 0.58, 0.296, 0.302, s * 0.3, s * 0.3012, "concrete", pale * 0.6, b=0, shade=False)
+        for x in (-0.3, 0.3):
+            m.box(x - 0.012, x + 0.012, 0.44, 0.464, s * 0.3, s * 0.3014, "concrete", pale * 0.3, b=0, shade=False)
+
+
+def twall(m, h=3.4):
+    """One precast blast wall, 1.19 wide, 3.4 high on a foot 1.5 deep; x from the middle, z from its front."""
+    c = WHITE * (0.95 + 0.08 * m.rng.random())
+    w = 0.592
+    m.prism([(0.0, 0.0), (0.0, 1.5), (0.30, 1.5), (0.45, 1.42), (0.45, 0.08), (0.30, 0.0)] if m.lod < 2 else [(0.0, 0.0), (0.0, 1.5), (0.45, 1.5), (0.45, 0.0)], -w, w, 0, "concrete", c)
+    if m.lod < 2:
+        m.prism([(0.45, 0.34), (0.45, 1.16), (0.72, 1.0), (0.72, 0.5)], -w, w, 0, "concrete", c)
+    m.box(-w, w, 0.45, h, 0.5, 1.0, "concrete", c, b=0.03, wear=0.9, grain=1)
+    if m.lod < 2:
+        for x in (-0.3, 0.3):                                         # lifting eyes
+            m.bent([(x - 0.06, h - 0.01, 0.75), (x - 0.05, h + 0.05, 0.75), (x + 0.05, h + 0.05, 0.75), (x + 0.06, h - 0.01, 0.75)], 0.011, "coat", lin("6b3a22"), 6)
+        for s, z in ((1, 1.0), (-1, 0.5)):
+            for y in (1.55, 2.6):
+                m.box(-w + 0.03, w - 0.03, y, y + 0.006, z, z + s * 0.0012, "concrete", c * 0.62, b=0, shade=False)
+                for x in (-0.36, 0.36):
+                    m.box(x - 0.017, x + 0.017, y + 0.18, y + 0.214, z, z + s * 0.0014, "concrete", c * 0.25, b=0, shade=False)
+        m.mark(0, 1, 0.0, 2.1, 1.003, 0.42, 0.40, col=lin("3a3a38"))
+        for x in (-0.33, 0.33):                                       # fork pockets
+            m.box(x - 0.11, x + 0.11, 0.04, 0.15, 1.5, 1.5012, "black", BLACK * 0.3, b=0, shade=False)
+            m.box(x - 0.11, x + 0.11, 0.04, 0.15, -0.0012, 0.0, "black", BLACK * 0.3, b=0, shade=False)
+
+
+def ringed(m):
+    """A precast shaft ring standing with its slab on: 1.34 across, 1 high; its middle at 0."""
+    c = WHITE * 0.98
+    m.lathe([(0.60, 0.0), (0.60, 0.86), (0.655, 0.88), (0.67, 0.895), (0.67, 0.985), (0.655, 1.0), (0.31, 1.0), (0.30, 0.988), (0, 0.988)], 40, "concrete", c,
+            crease=30, wear=[0.4, 0, 0, 0.8, 0.8, 0.8, 0.6, 0, 0])
+    if m.lod < 2:
+        m.lathe([(0.285, 0.99), (0.285, 1.004), (0.27, 1.01), (0.0, 1.01)], 28, "coat", lin("3a3532"), crease=30, wear=[0.5, 0.8, 0.8, 0], shade=False)
+        for y in (0.29, 0.58):
+            m.lathe([(0.6012, y), (0.6012, y + 0.007)], 40, "concrete", c * 0.6, shade=False)
+        for a in (0, 90, 180, 270):
+            with m.at(ry=a + 20):
+                m.box(-0.03, 0.03, 0.42, 0.48, 0.595, 0.603, "black", BLACK * 0.35, b=0, shade=False)
+        with m.at(ry=60):
+            m.mark(0, 1, 0, 0.7, 0.606, 0.2, 0.16, col=lin("2b2b2b"))
+
+
+def spool(m):
+    """A drum of cable on its side: 1.5 across, 0.87 high; its middle at 0."""
+    wd = lin("d8c6a6")
+    for y0, y1 in ((0.0, 0.07), (0.80, 0.87)):
+        if m.lod == 2:
+            m.cyl(0.75, y0, y1, "wood", wd, seg=48, b=0)
+            continue
+        n = 9                                                         # planks across, sawn to a round
+        for i in range(n):
+            a, b = -0.75 + 1.5 * i / n, -0.75 + 1.5 * (i + 1) / n
+            k = 6 if m.lod == 0 else 3
+            zs = np.linspace(a + 0.003, b - 0.003, k + 1)
+            half = np.sqrt(np.maximum(0.7501 ** 2 - zs ** 2, 0.0004))
+            poly = [(x, z) for x, z in zip(half, zs)] + [(-x, z) for x, z in zip(half[::-1], zs[::-1])]
+            t = 1 + 0.2 * (m.rng.random() - 0.5)
+            m.prism(poly, y0, y1, 1, "wood", wd * t, crease=30, shade=False)
+        m.shade((-0.6, y0, -0.45), (0.6, y1, 0.45)); m.shade((-0.45, y0, -0.68), (0.45, y1, 0.68))
+    m.cyl(0.42, 0.05, 0.82, "wood", wd * 0.7, seg=24, b=0)
+    k = (15, 8, 1)[m.lod]
+    prof = []
+    for i in range(k):
+        y, r = 0.07 + 0.73 * i / k, 0.73 / k / 2
+        prof += [(0.585, y)] + ([(0.585 + r * 0.8, y + r * 0.45), (0.585 + r, y + r), (0.585 + r * 0.8, y + r * 1.55)] if m.lod == 0 else [(0.585 + r, y + r)])
+    m.lathe(prof + [(0.585, 0.80)], 40, "black", BLACK * 0.8, crease=75, shade=False)
+    m.shade((-0.5, 0.07, -0.5), (0.5, 0.8, 0.5))
+    if m.lod < 2:
+        m.lathe([(0.105, 0.871), (0.105, 0.876), (0.05, 0.876), (0.045, 0.84), (0, 0.84)], 20, "steel", WHITE * 0.6, shade=False)
+        for i in range(6):
+            a = math.radians(60 * i + 15)
+            m.cyl(0.017, 0.87, 0.883, "steel", WHITE * 0.7, (math.sin(a) * 0.36, 0, math.cos(a) * 0.36), 6, b=0.003, shade=False)
+        with m.at(0, 0.8715, 0, rx=-90):
+            m.mark(0, 1, 0.0, 0.52, 0.0, 0.3, 0.24, col=lin("3a1c10"))
+
+
+def skip(m):
+    """A builder's skip full of rubble, 3.6 by 1.8 and 1.2 high, ribbed, on skids; x from the middle, z from its back edge."""
+    w, d, h = 1.8, 1.8, 1.2
+    grey = lin("55504a")
+    m.box(-w, w, 0.03, 0.16, 0.0, d, "paint", WHITE * 0.7, b=0.01)
+    for z in (0.35, d - 0.45):
+        m.box(-w - 0.01, w + 0.01, 0.0, 0.06, z, z + 0.1, "coat", grey, b=0.01)
+    t = 0.05
+    m.box(-w, w, 0.16, h - 0.04, 0.0, t, "paint", b=0.008); m.box(-w, w, 0.16, h - 0.04, d - t, d, "paint", b=0.008)
+    m.box(-w, -w + t, 0.16, h - 0.04, t, d - t, "paint", b=0.008); m.box(w - t, w, 0.16, h - 0.04, t, d - t, "paint", b=0.008)
+    for z in (0.0, d):                                                # the rolled rim
+        m.box(-w - 0.03, w + 0.03, h - 0.07, h + 0.02, z - 0.03 if z == 0 else z - 0.09, z + 0.09 if z == 0 else z + 0.03, "paint", b=0.018)
+    for x in (-w, w):
+        m.box(x - 0.03 if x < 0 else x - 0.09, x + 0.09 if x < 0 else x + 0.03, h - 0.07, h + 0.02, 0.09, d - 0.09, "paint", b=0.018)
+    if m.lod < 2:
+        for i in range(7):                                            # ribs, front and back; two at each end
+            x = -1.62 + 3.24 * i / 6
+            m.box(x - 0.045, x + 0.045, 0.1, h - 0.07, d, d + 0.03, "paint", WHITE * 0.92, b=0.01)
+            m.box(x - 0.045, x + 0.045, 0.1, h - 0.07, -0.03, 0.0, "paint", WHITE * 0.92, b=0.01)
+        for s in (-1, 1):
+            for z in (0.45, d - 0.45):
+                m.box(s * w, s * (w + 0.03), 0.1, h - 0.07, z - 0.045, z + 0.045, "paint", WHITE * 0.92, b=0.01)
+            for z in (0.16, d - 0.16):                                # lifting lugs
+                with m.at(s * (w + 0.02), 0.78, z, rz=90):
+                    m.cyl(0.045, -0.03, 0.03, "coat", grey, seg=14)
+        m.mark(0, 1, 1.35, 0.62, d + 0.004, 0.36, 0.30, col=lin("f3f1ea"))
+        m.mark(0, 1, -1.35, 0.62, -0.004, 0.36, 0.30, face="-z", col=lin("f3f1ea"))
+    g = m.rng
+    m.box(-w + t, w - t, 0.16, 0.92, t, d - t, "gravel", lin("d9cfc0"), b=0)
+    if m.lod == 2:
+        return m.box(-1.3, 1.2, 0.92, 1.18, 0.35, 1.45, "gravel", lin("d9cfc0"), b=0)
+    for k in range(46 if m.lod == 0 else 16):                         # broken concrete, bricks, laths
+        x, z = g.uniform(-1.62, 1.62), g.uniform(0.18, 1.62)
+        y = 0.93 + 0.16 * (1 - abs(x) / 1.8) * (1 - abs(z - 0.9) / 0.9) + g.uniform(-0.03, 0.05)
+        q = g.random()
+        with m.at(x, y, z, rx=g.uniform(-32, 32), ry=g.uniform(0, 180), rz=g.uniform(-32, 32)):
+            if q < 0.45:
+                a, b, c = g.uniform(0.09, 0.26), g.uniform(0.04, 0.09), g.uniform(0.08, 0.2)
+                m.box(-a, a, -b, b, -c, c, "concrete", WHITE * g.uniform(0.75, 1.0), b=0.012)
+            elif q < 0.85:
+                m.box(-0.1, 0.1, -0.033, 0.033, -0.05, 0.05, "coat", lin(("9a4a34", "a85a40", "82402f")[k % 3]), b=0.004)
+            elif abs(x) < 1.2 and 0.55 < z < 1.25:
+                m.box(-0.4, 0.4, -0.012, 0.012, -0.045, 0.045, "wood", WHITE * 0.8, b=0.003)
+
+
+def toilet(m):
+    """A portable toilet: 1.2 square, 2.38 high, its door to +z; x from the middle, z from its back."""
+    ivory = lin("dcdad2")
+    m.box(-0.6, 0.6, 0.0, 0.12, 0.0, 1.2, "black", BLACK * 2.2, b=0.015)
+    for z in (0.12, 0.95):
+        m.box(-0.62, 0.62, 0.0, 0.07, z, z + 0.12, "black", BLACK * 1.6, b=0.01)
+    m.box(-0.57, 0.57, 0.12, 2.24, 0.03, 1.15, "plastic", b=0.03)
+    if m.lod < 2:
+        for s in (-1, 1):                                             # pressed panels and corner posts
+            for z in (0.03, 1.09):
+                m.box(s * 0.545, s * 0.6, 0.12, 2.26, z, z + 0.085, "plastic", WHITE * 0.9, b=0.018)
+            for i in range(5):
+                z = 0.2 + i * 0.19
+                m.box(s * 0.57, s * 0.585, 0.25, 1.72, z, z + 0.09, "plastic", b=0.007)
+            for i in range(6):                                        # vents high up
+                m.box(s * 0.57, s * 0.574, 1.86 + i * 0.045, 1.88 + i * 0.045, 0.24, 0.96, "black", BLACK, b=0, shade=False)
+        for i in range(5):
+            x = -0.45 + i * 0.2
+            m.box(x, x + 0.1, 0.25, 2.05, 0.012, 0.03, "plastic", b=0.007)
+        m.box(-0.47, 0.47, 0.13, 2.2, 1.15, 1.165, "black", ivory * 0.85, b=0.004)          # the door in its frame
+        m.box(-0.42, 0.42, 0.17, 2.14, 1.16, 1.19, "plastic", WHITE * 1.05, b=0.012)
+        for y0, y1 in ((0.28, 1.0), (1.25, 1.72)):
+            m.box(-0.32, 0.32, y0, y1, 1.19, 1.198, "plastic", WHITE * 1.02, b=0.006)
+        for i in range(5):
+            m.box(-0.27, 0.27, 1.88 + i * 0.04, 1.898 + i * 0.04, 1.19, 1.192, "black", BLACK, b=0, shade=False)
+        for y in (0.4, 1.15, 1.9):
+            m.cyl(0.014, y, y + 0.12, "steel", WHITE * 0.7, (-0.435, 0, 1.19), 8, b=0)
+        m.box(0.27, 0.37, 1.04, 1.18, 1.19, 1.21, "black", BLACK, b=0.006)
+        m.box(0.295, 0.345, 1.13, 1.15, 1.21, 1.212, "coat", lin("3aa35a"), b=0, shade=False)
+        m.bent([(0.32, 1.06, 1.205), (0.32, 1.06, 1.235), (0.24, 1.06, 1.235)], 0.009, "steel", WHITE * 0.8, 8)
+        m.cyl(0.045, 2.2, 2.52, "black", BLACK * 1.4, (0.38, 0, 0.18), 14)
+    # The roof: a pale shallow dome that lets the light in.
+    m.box(-0.63, 0.63, 2.24, 2.30, -0.03, 1.23, "black", ivory, b=0.02)
+    m.prism([(-0.58, 2.30), (-0.42, 2.355), (0.0, 2.38), (0.42, 2.355), (0.58, 2.30)], 0.03, 1.17, 2, "black", ivory * 1.05, crease=40)
+
+
+def lumber(m):
+    """Sawn boards on their pallet, seven high with laths between, strapped: 2.3 by 0.94, from 0.16 to 1.14; its middle at 0."""
+    pine = lin("fff2dc")
+    if m.lod == 2:
+        return m.box(-1.15, 1.15, 0.16, 1.14, -0.46, 0.46, "wood", pine, b=0, grain=0)
+    m.box(-1.08, 1.08, 0.17, 1.1, -0.42, 0.42, "black", BLACK * 0.4, b=0, shade=False)
+    n = 6
+    for k in range(7):
+        y = 0.16 + k * 0.14
+        for x in (-0.9, 0.0, 0.9):
+            m.box(x - 0.025, x + 0.025, y, y + 0.022, -0.46, 0.46, "wood", pine * 0.7, b=0, grain=2, shade=False)
+        for i in range(n):
+            if k == 6 and i == 4:
+                continue
+            if m.lod and 0 < i < n - 1 and k < 6:
+                continue
+            z = -0.46 + 0.92 * i / n
+            j = m.rng.random() - 0.5
+            for s in range(2 if m.lod == 0 else 1):
+                a = y + 0.022 + s * 0.059
+                m.box(-1.15 + 0.03 * j, 1.15 + 0.04 * (m.rng.random() - 0.5), a, a + (0.057 if m.lod == 0 else 0.117), z + 0.002, z + 0.92 / n - 0.002, "wood", pine * (0.86 + 0.22 * m.rng.random()), b=0.003, grain=0)
+    for x in (-0.6, 0.6):
+        m.box(x - 0.016, x + 0.016, 0.1, 1.146, 0.462, 0.4645, "black", BLACK, b=0, shade=False)
+        m.box(x - 0.016, x + 0.016, 0.1, 1.146, -0.4645, -0.462, "black", BLACK, b=0, shade=False)
+        m.box(x - 0.016, x + 0.016, 1.1425, 1.146, -0.4645, 0.4645, "black", BLACK, b=0, shade=False)
+
+
 def park_bins(m):
     """Two bins in a timber surround with a roof: 1.6 m wide."""
     boards(m, -0.8, 0.8, 0.03, 1.1, 0.02, 9, "wood", GREYED, True, t=0.02, tone=0.12)
@@ -1525,6 +1817,9 @@ PROPS = {
     "dr_bags": lambda m: bags(m, 2), "dr_bags_half": lambda m: bags(m, 1), "dr_sandbag": sandbag, "dr_cartons": cartons, "dr_pallet": pallet,
     "dr_flamingo": flamingo, "dr_picket": picket, "dr_birdbath": birdbath, "dr_hoop": hoop, "dr_lounger": lounger,
     "dr_table_top": table_top, "dr_park_bins": park_bins,
+    "dr_heap_sand": lambda m: heap(m, "sand", 1.6), "dr_heap_gravel": lambda m: heap(m, "gravel", 1.5), "dr_heap_soil": lambda m: heap(m, "soil", 1.3),
+    "dr_bale": bale, "dr_block": block, "dr_twall": twall, "dr_ring": ringed, "dr_spool": spool, "dr_skip": skip,
+    "dr_toilet": toilet, "dr_lumber": lumber,
 }
 
 

@@ -75,8 +75,9 @@ def half(a):
     return a.reshape(h // 2, 2, w // 2, 2, -1).mean((1, 3))
 
 
-def save(name, d, n, rough, metal, ao=None, paint=False):
+def save(name, d, n, rough, metal, ao=None, paint=False, fine=True):
     ao = np.ones_like(rough) if ao is None else ao
+    n = n if fine else half(n)
     write_ktx(os.path.join(OUT, f"dr_{name}{'_paint' if paint else ''}_d.ktx"), rgba(d), "bc1_srgb")
     write_ktx(os.path.join(OUT, f"dr_{name}_n.ktx"), rgba(n * 0.5 + 0.5), "bc5")
     arm = half(np.stack([ao, rough, metal], -1))
@@ -142,7 +143,7 @@ def coat(n=1024):
     c = mix(c, np.array([0.55, 0.55, 0.54]), np.clip(scratch, 0, 1) * 0.5)
     h = noise(n, 0.006, 0.006, 40) * 0.05 + ring * 0.8 - chip * 1.5 + chip * noise(n, 0.004, 0.004, 41) * 0.5 + 0.7 * noise(n, 0.12, 0.12, 42)
     rough = np.clip(0.40 + 0.09 * smooth(-1, 2, grime) + 0.12 * run + 0.45 * np.maximum(chip, bleed * 0.5) + 0.02 * fine, 0, 1)
-    return save("coat", np.clip(c, 0, 1), normal_from(h, 0.8), rough, chip * 0.15, paint=True)
+    return save("coat", np.clip(c, 0, 1), normal_from(h, 0.8), rough, chip * 0.15, paint=True, fine=False)
 
 
 def steel(n=512):
@@ -276,7 +277,7 @@ def concrete(n=512):
     holes = smooth(2.7, 3.2, noise(n, 0.006, 0.006, 113))
     w = np.abs(fbm(n, 0.3, 5, 114))
     crack = smooth(0.012, 0.0, w) * smooth(0.6, 1.4, fbm(n, 0.4, 3, 115))
-    c = np.array([0.60, 0.585, 0.55]) * (1 + 0.07 * a + 0.035 * b)[..., None] * (1 - 0.45 * np.maximum(holes, crack))[..., None]
+    c = np.array([0.60, 0.585, 0.55]) * (1 + 0.036 * a + 0.03 * b)[..., None] * (1 - 0.45 * np.maximum(holes, crack))[..., None]
     return save("concrete", np.clip(c, 0, 1), normal_from(b * 0.12 - holes * 1.6 - crack * 1.2, 0.9), np.clip(0.86 + 0.03 * a, 0, 1), np.zeros((n, n)))
 
 
@@ -288,6 +289,58 @@ def soil(n=512):
     bits = smooth(2.5, 2.9, noise(n, 0.02, 0.003, 123)) + smooth(2.6, 3.0, noise(n, 0.003, 0.018, 124))
     c = mix(c, np.array([0.50, 0.40, 0.27]), np.clip(bits, 0, 1) * 0.7)
     return save("soil", np.clip(c, 0, 1), normal_from(h * 1.2 + crumb * 0.9 + bits, 0.8), np.full((n, n), 0.95), np.zeros((n, n)), np.clip(0.75 + 0.2 * h, 0.4, 1))
+
+
+def hay(n=512):
+    """The side of a hay bale, half a metre across: stalks pressed flat, mostly along x, dark in the gaps."""
+    g = np.random.default_rng(161)
+    im = Image.new("L", (n * 2, n * 2), 0)
+    hi = Image.new("L", (n * 2, n * 2), 0)
+    d, e = ImageDraw.Draw(im), ImageDraw.Draw(hi)
+    for i in range(5200):
+        x, y = g.random(2) * n * 2
+        a, L, t = g.normal(0, 0.42) + (np.pi / 2 if g.random() < 0.06 else 0), g.uniform(40, 190), int(g.integers(3, 7))
+        v, h = int(g.uniform(120, 255)), int(60 + 195 * i / 5200)
+        for ox in (-2 * n, 0, 2 * n):
+            for oy in (-2 * n, 0, 2 * n):
+                if -200 < x + ox < 2 * n + 200 and -200 < y + oy < 2 * n + 200:
+                    q = [(x + ox, y + oy), (x + ox + np.cos(a) * L, y + oy + np.sin(a) * L)]
+                    d.line(q, fill=v, width=t); e.line(q, fill=h, width=t)
+    k, h = (np.asarray(q.resize((n, n), Image.LANCZOS), float) / 255 for q in (im, hi))
+    c = mix(np.array([0.24, 0.17, 0.08]), np.array([0.83, 0.70, 0.42]), smooth(0.1, 1.0, k * (0.55 + 0.45 * h)))
+    c = c * (1 + 0.07 * fbm(n, 0.3, 4, 162))[..., None]
+    return save("hay", np.clip(c, 0, 1), normal_from(h * 5 + k * 2, 0.7), np.full((n, n), 0.9), np.zeros((n, n)), np.clip(0.45 + 0.6 * h, 0, 1))
+
+
+def gravel(n=512):
+    """Crushed stone, half a metre across: chips of greys and a few browns, dark between."""
+    g = np.random.default_rng(171)
+    k = 900
+    p, r, o = g.random((k, 2)), g.uniform(0.8, 1.35, k), g.random(k)
+    y, x = np.mgrid[0:n, 0:n] / n
+    a, b, w = np.full((n, n), 9.0), np.full((n, n), 9.0), np.zeros((n, n), int)
+    for i in range(k):
+        dx, dy = np.abs(x - p[i, 0]), np.abs(y - p[i, 1])
+        dx, dy = np.minimum(dx, 1 - dx), np.minimum(dy, 1 - dy)
+        q = np.maximum(np.maximum(dx, dy), (dx + dy) * 0.74) * r[i]
+        m = q < a
+        b = np.where(m, a, np.minimum(b, q)); w[m] = i; a = np.minimum(a, q)
+    edge = smooth(0.0005, 0.007, b - a)
+    tone = np.array([[0.50, 0.49, 0.47], [0.62, 0.61, 0.58], [0.40, 0.40, 0.41], [0.55, 0.49, 0.42], [0.70, 0.69, 0.66]])[(o * 5).astype(int)][w]
+    tilt = (g.random((k, 2)) - 0.5)[w]
+    h = edge * (0.6 + 0.7 * o[w]) + ((x * n) % n * 0)
+    c = tone * (0.30 + 0.70 * edge)[..., None] * (1 + 0.05 * noise(n, 0.004, 0.004, 172))[..., None]
+    nm = normal_from(h * 4 + 0.4 * noise(n, 0.01, 0.01, 173), 0.8)
+    nm[..., :2] += tilt * 0.8 * edge[..., None]
+    nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
+    return save("gravel", np.clip(c, 0, 1), nm, np.full((n, n), 0.88), np.zeros((n, n)), 0.35 + 0.65 * edge)
+
+
+def sand(n=256):
+    """Builder's sand, a third of a metre across: grains, damp patches, little slips."""
+    f, g = fbm(n, 0.3, 5, 181), noise(n, 0.006, 0.006, 182)
+    c = mix(np.array([0.60, 0.48, 0.33]), np.array([0.79, 0.67, 0.49]), smooth(-2, 2, f + 0.7 * g))
+    return save("sand", np.clip(c, 0, 1), normal_from(f * 1.5 + g * 0.35, 0.8), np.full((n, n), 0.93), np.zeros((n, n)))
 
 
 def marks(n=1024):
@@ -380,9 +433,9 @@ def marks(n=1024):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     gloss()
-    sheets = [pine(), coat(), steel(), rubber(), marks(), plastic(), canvas(), from_game("brick", "brick"), concrete(), shingle(), soil(), burlap(), card()]
+    sheets = [pine(), coat(), steel(), rubber(), marks(), plastic(), canvas(), from_game("brick", "brick"), concrete(), shingle(), soil(), burlap(), card(), hay(), gravel(), sand()]
     if len(sys.argv) > 1:
-        o = Image.new("RGB", (1024 * 3, 5120))
+        o = Image.new("RGB", (1024 * 3, 6144))
         for i, s in enumerate(sheets):
             o.paste(Image.fromarray(s).resize((1024, 1024)), ((i % 3) * 1024, (i // 3) * 1024))
         o.save(sys.argv[1], quality=90)

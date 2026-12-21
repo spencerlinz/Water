@@ -57,8 +57,10 @@ static float3 propWreck(float3 p, float seed) {
     float roof = smoothstep(0.75, 1.35, p.y);
     float n = propNoise(float3(p.x * 1.4, seed * 31.0, p.z * 1.4));
     float n2 = propNoise(float3(p.x * 4.0, p.y * 4.0 + seed * 9.0, p.z * 4.0));
-    p.y -= roof * (0.05 + 0.20 * n * n) + smoothstep(0.35, 0.8, p.y) * 0.05 * n2;
-    p.x += (n2 - 0.5) * 0.05 * smoothstep(0.3, 0.7, p.y);
+    // (A lorry's box or a bus is ribbed and stands: it only buckles.)
+    float tall = smoothstep(1.45, 1.9, p.y);
+    p.y -= roof * (0.05 + 0.20 * n * n) * (1.0 - 0.75 * tall) + smoothstep(0.35, 0.8, p.y) * 0.05 * n2 * (1.0 - 0.6 * tall);
+    p.x += (n2 - 0.5) * 0.05 * smoothstep(0.3, 0.7, p.y) * (1.0 - 0.6 * tall);
     p.y -= 0.07 * smoothstep(0.1, 0.4, p.y);
     return p;
 }
@@ -340,13 +342,19 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
         float n3 = rich ? propNoise(p * 26.0 + in.seed * 50.0) : n2;
         float high = smoothstep(0.35, 1.1, p.y + (n - 0.5) * 0.5);
         float3 soot = float3(0.020, 0.018, 0.017) * (0.7 + 0.9 * grey) * (0.7 + 0.6 * n3);
-        float3 rust = mix(float3(0.17, 0.066, 0.026), float3(0.26, 0.125, 0.055), n3) * (0.55 + 0.6 * n2);
+        float3 rust = mix(float3(0.135, 0.060, 0.030), float3(0.215, 0.118, 0.066), n3) * (0.60 + 0.5 * n2) * (0.65 + 0.6 * smoothstep(0.02, 0.5, grey));
         float3 ash = float3(0.24, 0.225, 0.21) * (0.55 + 0.5 * n3);
         float3 left = base.rgb * 0.35 + float3(0.02, 0.012, 0.008);
         bool shell = kind == 1 || kind == 0;
-        base.rgb = mix(soot, rust, smoothstep(0.38, 0.62, n * 0.6 + n2 * 0.25 + n3 * 0.15 + high * 0.12) * (shell ? 0.95 : 0.35));
+        base.rgb = mix(soot, rust, smoothstep(0.26, 0.70, n * 0.42 + n2 * 0.33 + n3 * 0.25 + high * 0.10) * (shell ? 0.95 : 0.35));
         base.rgb = mix(base.rgb, ash, smoothstep(0.62, 0.82, n2 * 0.7 + n3 * 0.3) * high * 0.75);
         if (shell) base.rgb = mix(base.rgb, left, smoothstep(0.55, 0.75, n3 * 0.35 + (1.0 - n) * 0.65) * (1.0 - high) * 0.8);
+        if (rich && shell) {
+            // Streaks run down from the roof, and bare grey steel where the scale has come away.
+            float run = propNoise(float3(p.x * 9.0, p.y * 0.8 + in.seed * 20.0, p.z * 9.0)) * (1.0 - saturate(abs(Ng.y) * 1.4));
+            base.rgb *= 1.0 - 0.45 * smoothstep(0.55, 0.8, run);
+            base.rgb = mix(base.rgb, float3(0.115, 0.108, 0.102), smoothstep(0.60, 0.72, propNoise(p * 7.0 + 31.0)) * smoothstep(0.35, 0.6, n) * 0.6);
+        }
         rough = 0.93;
         metal = 0.0;
         specular = 0.35;

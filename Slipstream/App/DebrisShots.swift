@@ -72,14 +72,23 @@ enum DebrisShots {
         }
         /// The least the frame takes the GPU of many (what other work on the machine does not add to), and the median.
         func cost(_ name: String) {
-            for q in [4, 1] {
-                renderer.quality = .preset(q)
-                for _ in 0..<10 { _ = render() }
-                let ms = (0..<60).map { _ in render() }.sorted()
-                let t0 = Date()
-                for _ in 0..<20 { _ = game.collapseDebrisVertices() }
-                print(String(format: "cost %@ step %d: GPU %.2f ms least, %.2f median; %d bits, vertices made in %.2f ms", name, q, ms[0], ms[ms.count / 2],
-                             game.collapse.debris.count, Date().timeIntervalSince(t0) * 50))
+            // (Turn about, the GPU kept busy all the while: left idle between frames it slows down, and a frame takes twice
+            // as long for no reason of its own.)
+            var ms: [Int: [Double]] = [:]
+            for round in 0..<5 {
+                for q in [4, 2, 1] {
+                    renderer.quality = .preset(q)
+                    for _ in 0..<(round == 0 ? 60 : 15) { _ = render() }
+                    ms[q, default: []] += (0..<50).map { _ in render() }
+                }
+            }
+            let t0 = Date()
+            for _ in 0..<20 { _ = game.collapseDebrisVertices() }
+            let made = Date().timeIntervalSince(t0) * 50
+            for q in [4, 2, 1] {
+                let o = ms[q]!.sorted()
+                print(String(format: "cost %@ step %d: GPU %.2f ms least, %.2f tenth, %.2f quarter, %.2f median; %d bits, %d corners, made in %.2f ms", name, q,
+                             o[0], o[o.count / 10], o[o.count / 4], o[o.count / 2], game.collapse.debris.count, frame.debris.count, made))
             }
             renderer.quality = .preset(4)
             for _ in 0..<4 { _ = render() }
@@ -235,6 +244,7 @@ enum DebrisShots {
                     cost("building_\(kind)_heap")
                     look(e2, float3(c.x, bd.base + 0.6, c.z))
                     snap("building_\(kind)_4_close")
+                    cost("building_\(kind)_close")
                     look(e2 + o * 1.5 - float3(0, 0.6, 0), face + float3(0, 0.1, 0) + o)
                     snap("building_\(kind)_5_edge")
                 }

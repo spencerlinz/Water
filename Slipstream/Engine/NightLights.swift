@@ -864,7 +864,8 @@ final class NightLights {
             let d = length(t.position - eye)
             guard d < 90 else { break }
             // The eye's own beam, seen from inside it, is only a faint veil.
-            let own = simd_clamp((d - 1) / 1.5, 0, 1) * 0.92 + 0.08
+            // (And in the air the squad's are a hint, not a wall of light somebody could hide behind.)
+            let own = (simd_clamp((d - 1) / 1.5, 0, 1) * 0.92 + 0.08) * 0.28
             hazes[hazeCount] = NightLights.light(t.position, reach: Swift.min(t.range, 20), color: t.color * own, kind: .headlight, dir: normalize(t.direction), outer: t.cosOuter, inner: t.cosInner,
                                                  lens: 0.05)
             hazeCount += 1

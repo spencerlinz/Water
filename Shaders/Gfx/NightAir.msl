@@ -74,16 +74,24 @@ fragment float4 night_air_fs(NightAirOut in [[stage_in]],
     if (rim.x > -1.0) {
         float A = dot(l.dir.xyz, -across) / h, B = dot(l.dir.xyz, v);
         float R = max(sqrt(A * A + B * B), 1e-4), turn = atan2(B, A);
-        float in3 = 0.0;
-        for (int k = 0; k < 3; ++k) {
-            float c = mix(rim.x, rim.y, (float(k) + 0.5) / 3.0);
+        // (A torch's or a headlight's beam has no edge one can see: more of them, the inner ones counting for most.)
+        bool beam = l.look.y == 5.0;
+        int steps = beam ? 6 : 3;
+        float in3 = 0.0, all3 = 0.0;
+        for (int k = 0; k < steps; ++k) {
+            float c = mix(rim.x, rim.y, (float(k) + 0.5) / float(steps));
+            float part = beam ? float(2 * k + 1) : 1.0;
+            float was = in3;
+            in3 = 0.0;
             float w2 = acos(clamp(c / R, -1.0, 1.0));
             in3 += max(min(b, turn + w2) - max(a, turn - w2), 0.0);
             // (Round the back of the circle, for a wide one.)
             in3 += max(min(b, turn - 2.0 * M_PI_F + w2) - max(a, turn - 2.0 * M_PI_F - w2), 0.0);
             in3 += max(min(b, turn + 2.0 * M_PI_F + w2) - max(a, turn + 2.0 * M_PI_F - w2), 0.0);
+            in3 = was + in3 * part;
+            all3 += part;
         }
-        sum = mix(in3 / 3.0, sum, l.shape.y);
+        sum = mix(in3 / all3, sum, l.shape.y);
     }
     float edge = 1.0 - h2 / r2;
     // Haze throws light on, forward, more than back: brighter looking toward it.

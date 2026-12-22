@@ -171,8 +171,8 @@ struct NightSigns {
         }
         for y in [foot + h * 0.2, foot + h * 0.8] { block(o, right, front, float3(-w * 0.5, y - 0.018, -0.04), float3(w * 0.5, y + 0.018, -0.005)) }
         let place = NightSigns.place(k), a = o + front * 0.05 - right * (w * 0.5) + float3(0, foot, 0), b = a + right * w, up = float3(0, h, 0)
-        // (`right` is to the right as one faces out of the wall: the other way round for one reading it from the street.)
-        quad(b, a, a + up, b + up, front, uv: place, 2)
+        // (`right` is to the right of someone in the street looking at the front: they read it from `a` to `b`.)
+        quad(a, b, b + up, a + up, front, uv: place, 2)
         signs.append(Sign(at: o + float3(0, foot + h * 0.5, 0) + front * 0.3, out: front, picture: k, part: part, vertices: first..<vertices.count, chance: chance))
     }
 }

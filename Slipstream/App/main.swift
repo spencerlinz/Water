@@ -111,6 +111,18 @@ if let i = arguments.firstIndex(of: "--mech-gait"), i + 1 < arguments.count {
 if arguments.contains("--street-light-test") {
     exit(StreetLightTest.run() ? 0 : 1)
 }
+if arguments.contains("--glass-test") {
+    exit(GlassTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--glass-shots") {
+    // (Without a folder it would go on to open the game.)
+    guard i + 1 < arguments.count else {
+        print("--glass-shots needs a folder")
+        exit(64)
+    }
+    GlassShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--door-test") {
     exit(DoorTest.run() ? 0 : 1)
 }

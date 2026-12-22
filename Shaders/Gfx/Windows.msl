@@ -486,6 +486,18 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
         return float4(applyFog(c.rgb / c.a, in.world, camDist, frame) * c.a, c.a);
     }
 
+    if ((low & 0x40u) != 0u) {
+        // A tooth of broken glass left in the frame: green where it is seen through edge on, catching the light.
+        float2 at = in.uv * size.xy;
+        float3 R = reflect(-V, outside ? Ng : -Ng);
+        float tone = 0.75 + 0.5 * facadeNoise2(at * 23.0 + seed);
+        float3 light = skyAmbient(Ng, sky) * frame.ambient + frame.sunColor * saturate(abs(dot(Ng, frame.sunDir))) * 0.12;
+        float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, max(R.y, 0.05), R.z))), level(2.0)).rgb * frame.ambient;
+        float3 c = float3(0.50, 0.66, 0.60) * light * tone + env * 0.18;
+        float a = 0.55;
+        return float4(applyFog(c, in.world, camDist, frame) * a, a);
+    }
+
     uint low5 = uint(in.ao * 255.0 + 0.5);
     uint leafAt = (pat * uint(WINDOW_LEAVES) + (low5 & 7u)) * 3u;
     float storey = size.z > 4.5 ? 0.0 : float(low5 >> 3);     // (A shop's is its sign.)

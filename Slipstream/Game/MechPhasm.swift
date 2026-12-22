@@ -244,9 +244,18 @@ extension Game {
                 bestI = i
             }
         }
-        if bestI >= 0 {
+        // A window or a door is wall to it, glass or none, with the strips over and under it too small to grip
+        // (`GlassField`): it climbs on over, and never in.
+        var plate: AABB?
+        world.glass?.eachPlate(x0: Swift.min(o.x, e.x), x1: Swift.max(o.x, e.x), z0: Swift.min(o.z, e.z), z1: Swift.max(o.z, e.z)) { s in
+            if let t = s.raycast(origin: o, invDir: inv, maxT: bestT), t > 1e-4, t < bestT {
+                bestT = t
+                plate = s
+            }
+        }
+        if bestI >= 0 || plate != nil {
             let p = o + d * bestT
-            let b = world.solids[bestI]
+            let b = plate ?? world.solids[bestI]
             let d0 = abs(p - b.min), d1 = abs(p - b.max)
             var normal = float3(0, 1, 0)
             var m: Float = .greatestFiniteMagnitude
@@ -261,8 +270,9 @@ extension Game {
 
     /// Whether PHASM's body, low on its limbs with its feet at `p` on a surface facing `n`, has room there: not into
     /// a doorway or through a window it wouldn't fit.
-    func phasmRoom(_ p: float3, _ n: float3) -> Bool {
-        let c = p + n * 1.6
+    /// `over` a roof's steps or a low thing under its belly, its limbs spanning them: only what is higher counts.
+    func phasmRoom(_ p: float3, _ n: float3, over: Bool = false) -> Bool {
+        let c = p + n * (over ? 2.15 : 1.6)
         let box = AABB(min: c - float3(repeating: 1.05), max: c + float3(repeating: 1.05))
         var hit = false
         world.eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
@@ -274,6 +284,7 @@ extension Game {
             guard Swift.max(ext.x, Swift.max(ext.y, ext.z)) >= Mech.phasmGrip, s.overlaps(box) else { return }
             hit = true
         }
+        if !hit { world.glass?.eachPlate(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { if $0.overlaps(box) { hit = true } } }
         return !hit
     }
 
@@ -443,12 +454,42 @@ extension Game {
             m.pos = p
             m.phasm.normal = n2
         }
+        // A pitched roof is built of steps a hand high, and there are low things on flat ones, that its body has no room
+        // close over or against: up onto what is there on its limbs, over them. Never into anything: what it comes
+        // onto faces up, with the room of its body clear over it.
+        func scramble() -> Bool {
+            let n = m.phasm.normal
+            var way = n.y > 0.7 ? dir : -n
+            way.y = 0
+            guard n.y > -0.3, length(way) > 0.2, n.y > 0.7 || dir.y > 0.2 else { return false }
+            way = normalize(way)
+            for ahead in n.y > 0.7 ? [piece, piece + 0.4, 1.2, 1.7, 2.2] : [Float(0.35), 0.8] {
+                // (Across a gap no wider than its limbs span, with nothing standing in it.)
+                if n.y > 0.7, ahead > 1, phasmCast(m.pos + float3(0, 1.6, 0), way, ahead + 1) != nil { return false }
+                let q = m.pos + way * ahead + float3(0, 2.6, 0)
+                guard let g = phasmCast(q, float3(0, -1, 0), 4.2), g.n.y > 0.7 else { continue }
+                let at = q - float3(0, g.t, 0)
+                guard at.y > m.pos.y - 1.3 || n.y > 0.7, phasmRoom(at, float3(0, 1, 0), over: true) else { continue }
+                if dir.y > 0, let t = world.terrain, at.y > t.height(at.x, at.z) + Mech.phasmCeiling { return false }
+                if dot(g.n, n) < 0.9999 {
+                    turn(to: g.n, at: at)
+                } else {
+                    if !replayingPrediction { m.visualOffset += m.pos + way * piece - at }
+                    m.pos = at
+                }
+                return true
+            }
+            return false
+        }
         for _ in 0..<pieces {
             let n = m.phasm.normal
             // Something ahead to go up onto (a wall from the ground, a ceiling from a wall).
             if let a = phasmCast(m.pos + n * h, dir, piece + front), dot(a.n, n) < 0.7 {
                 let at = m.pos + n * h + dir * a.t
-                guard phasmRoom(at, a.n) else { break }
+                guard phasmRoom(at, a.n) else {
+                    guard scramble() else { break }
+                    continue
+                }
                 turn(to: a.n, at: at)
                 continue
             }
@@ -470,7 +511,15 @@ extension Game {
                             break
                         }
                     }
-                    guard let f = fit else { break }
+                    guard let f = fit else {
+                        if scramble() { continue }
+                        // A ledge or a sign's board along the wall it is on is under its belly.
+                        guard abs(n.y) < 0.5, dot(g.n, n) > 0.9, g.t > h - 0.1, phasmRoom(at, g.n, over: true) else {
+                            break
+                        }
+                        m.pos = at
+                        continue
+                    }
                     if !replayingPrediction { m.visualOffset += m.pos - f.at }
                     m.pos = f.at
                     at = f.at
@@ -486,7 +535,10 @@ extension Game {
             // Over an edge: back round onto the face beyond it.
             if let w = phasmCast(next - n * 0.1, -dir, 3) {
                 let at = next - n * 0.1 - dir * w.t
-                guard phasmRoom(at, w.n) else { break }
+                guard phasmRoom(at, w.n) else {
+                    guard scramble() else { break }
+                    continue
+                }
                 turn(to: w.n, at: at)
                 continue
             }

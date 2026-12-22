@@ -260,6 +260,10 @@ extension Game {
             moveSlice(s, cmd: cmd, dt: h, crouchPressed: i == 0 && crouchPressed, usePressed: i == 0 && usePressed,
                       grapplePressed: i == 0 && grapplePressed)
         }
+        // A bot or one of the dead with a window in its way puts it through (`GameGlass.swift`).
+        if s !== player, s.brain != nil || s.zombie != nil, cmd.forward != 0 || cmd.strafe != 0 {
+            leanOnGlass(s, wish: float3(-sin(s.yaw), 0, -cos(s.yaw)) * cmd.forward + float3(cos(s.yaw), 0, -sin(s.yaw)) * cmd.strafe, dt: dt)
+        }
         // Mech Royale's walls hold everyone in their hex (`HexGame.swift`).
         if let hx = royale?.hexes { hexKeep(s, hx) }
 

@@ -404,6 +404,8 @@ final class CityModel {
     var facades: FacadeSet?
     /// The doors in its doorways (`Doors.swift`).
     var doors: DoorField?
+    /// Its windows' glass (`Glass.swift`).
+    var glass: GlassField?
     /// The buildings' insides, as they are lit and finished (`Interiors.swift`). Decoration only.
     var interiors: Interiors?
     /// Model names for `CityProp.model`, and for each tree kind.

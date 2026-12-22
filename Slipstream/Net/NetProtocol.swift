@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 96
+    static let version: UInt8 = 97
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -449,6 +449,8 @@ struct LootSyncPacket: Equatable {
     var buildings: [BuildingDown] = []
     /// And the doors that aren't shut and whole (`GameDoors.swift`), after those.
     var doors: [DoorRecord] = []
+    /// And the windows broken (`GameGlass.swift`), after those.
+    var glass: [UInt32] = []
 
     /// Items to a packet: about a thousand bytes. Wrecks and holes likewise, and buildings.
     static let perPart = 40
@@ -456,6 +458,7 @@ struct LootSyncPacket: Equatable {
     static let holesPerPart = 26
     static let buildingBytesPerPart = 1000
     static let doorsPerPart = 250
+    static let glassPerPart = 250
 
     func encode() -> Data {
         var w = ByteWriter(kind: .lootSync)
@@ -479,16 +482,20 @@ struct LootSyncPacket: Equatable {
         w.u8(UInt8(clamping: holes.count))
         for h in holes.prefix(255) { h.encode(&w) }
         // (Only in a part that carries some: the others stay the size they were.)
-        if !buildings.isEmpty || !doors.isEmpty {
+        if !buildings.isEmpty || !doors.isEmpty || !glass.isEmpty {
             w.u8(UInt8(clamping: buildings.count))
             for b in buildings.prefix(255) { b.encode(&w) }
         }
-        if !doors.isEmpty {
+        if !doors.isEmpty || !glass.isEmpty {
             w.u8(UInt8(clamping: doors.count))
             for d in doors.prefix(255) {
                 w.u16(d.door)
                 w.u8(d.state)
             }
+        }
+        if !glass.isEmpty {
+            w.u8(UInt8(clamping: glass.count))
+            for k in glass.prefix(255) { w.u32(k) }
         }
         return w.data
     }
@@ -517,12 +524,13 @@ struct LootSyncPacket: Equatable {
                 doors.append(DoorRecord(door: k, state: r.u8()))
             }
         }
+        if r.remaining > 0 { for _ in 0..<Int(r.u8()) { glass.append(r.u32()) } }
         if !r.ok || parts == 0 || part >= parts { return nil }
     }
 
     /// The parts that carry `items`, then `wrecks`, `holes` and `buildings`, all with the same match and event number.
     static func parts(matchId: UInt16, seq: UInt32, items: [Item], wrecks: [UInt32] = [], holes: [WallHole] = [],
-                      buildings: [BuildingDown] = [], doors: [DoorRecord] = []) -> [LootSyncPacket] {
+                      buildings: [BuildingDown] = [], doors: [DoorRecord] = [], glass: [UInt32] = []) -> [LootSyncPacket] {
         var out: [LootSyncPacket] = stride(from: 0, to: Swift.max(items.count, 1), by: perPart).map { k in
             var p = LootSyncPacket()
             p.items = Array(items[k..<Swift.min(k + perPart, items.count)])
@@ -553,6 +561,11 @@ struct LootSyncPacket: Equatable {
         for k in stride(from: 0, to: doors.count, by: doorsPerPart) {
             var p = LootSyncPacket()
             p.doors = Array(doors[k..<Swift.min(k + doorsPerPart, doors.count)])
+            out.append(p)
+        }
+        for k in stride(from: 0, to: glass.count, by: glassPerPart) {
+            var p = LootSyncPacket()
+            p.glass = Array(glass[k..<Swift.min(k + glassPerPart, glass.count)])
             out.append(p)
         }
         // At most 255 parts: what doesn't fit is left out (some fifty thousand items).
@@ -898,6 +911,8 @@ enum NetEvent: Equatable {
     /// outward; and one broken, with what is gone of it (`DoorPose.gone`).
     case door(door: UInt16, state: UInt8)
     case doorBroken(door: UInt16, gone: UInt8)
+    /// Windows broken, by their places in `GlassField.panes`, by something that came from a point (`GameGlass.swift`).
+    case glassBroken(panes: [UInt32], from: float3)
     /// A red barrel on a team map gone up (tag 70), by its place in `GameMap.props`.
     case barrelBlown(prop: UInt16, pos: float3)
     /// Another barrel shoved (71): where it has got to, how it is sliding and turning, and how far over it has tipped
@@ -1032,6 +1047,10 @@ enum NetEvent: Equatable {
             w.u8(83); w.u16(door); w.u8(state)
         case let .doorBroken(door, gone):
             w.u8(84); w.u16(door); w.u8(gone)
+        case let .glassBroken(panes, from):
+            w.u8(85); w.u8(UInt8(clamping: panes.count))
+            for k in panes.prefix(255) { w.u32(k) }
+            w.vec(from)
         case let .barrelBlown(prop, pos):
             w.u8(70); w.u16(prop); w.vec(pos)
         case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):
@@ -1180,6 +1199,9 @@ enum NetEvent: Equatable {
         case 84:
             let k = r.u16()
             self = .doorBroken(door: k, gone: r.u8())
+        case 85:
+            let ks = (0..<Int(r.u8())).map { _ in r.u32() }
+            self = .glassBroken(panes: ks, from: r.vec())
         case 70:
             let prop = r.u16(), pos = r.vec()
             self = .barrelBlown(prop: prop, pos: pos)

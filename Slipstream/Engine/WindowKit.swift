@@ -137,7 +137,7 @@ final class WindowKit {
     private static let mark: UInt32 = 1 << 17
     private static let signMaterial: UInt32 = 12
 
-    static func emit(_ p: FacadePiece, lod: Int, seed: UInt32, into d: inout FacadeMesher.Data) {
+    static func emit(_ p: FacadePiece, lod: Int, seed: UInt32, broken: Bool = false, into d: inout FacadeMesher.Data) {
         guard let u = unit(p.module) else { return }
         let right = p.face.right, out = p.face.out
         for g in u.lods[lod] where has(p.options, g.id) {
@@ -149,7 +149,69 @@ final class WindowKit {
                 let info = mat | UInt32(p.paint) << 8 | mark | (v.info >> 8 & 3) << 18 | (mat == signMaterial ? UInt32(p.sign) : seed & 0xFF) << 24
                 d.vertices.append(FacadeVertex(px: w.x, py: w.y, pz: w.z, nrm: FacadeMesher.pack(n, ao: v.ao), u: v.uv.x, v: v.uv.y, info: info))
             }
+            if broken {
+                for t in stride(from: 0, to: g.indices.count - 2, by: 3) {
+                    let i = g.indices[t], j = g.indices[t + 1], k = g.indices[t + 2]
+                    if goesWithGlass((g.vertices[Int(i)].p + g.vertices[Int(j)].p + g.vertices[Int(k)].p) / 3, p, u.size) { continue }
+                    d.indices.append(contentsOf: [i + base, j + base, k + base])
+                }
+                continue
+            }
             d.indices.append(contentsOf: g.indices.map { $0 + base })
+        }
+    }
+
+    /// Whether what is round a point of a unit goes when its glass does: the bars and sashes across the opening, so that
+    /// nothing is drawn in the way of whoever climbs through. A shop front's middle post and the rail over it stay, as they
+    /// are still in the way (`FacadePlanner.storefront`).
+    private static func goesWithGlass(_ q: float3, _ p: FacadePiece, _ size: float2) -> Bool {
+        guard q.z < 0.03, abs(q.x) < size.x * 0.5 - 0.1, q.y > 0.1, q.y < size.y - 0.1 else { return false }
+        switch p.module {
+        case .shopTimber, .shopTimber3, .shopSlim:
+            if abs(q.y - (size.y - 0.62)) < 0.07 || (size.x > 2.2 && abs(q.x) < 0.07) { return false }
+        default: break
+        }
+        return true
+    }
+
+    /// What is left of a broken window's glass: teeth of it round the frame.
+    static func emitShards(_ p: FacadePiece, seed: UInt32, into d: inout FacadeMesher.Data) {
+        guard let k = p.module.windowUnit, let u = shared?.units[k], let g = u.glass.first(where: { has(p.options, $0.group) }) else { return }
+        let right = p.face.right, out = p.face.out
+        var lo = float2(repeating: .greatestFiniteMagnitude), hi = -lo
+        // (The whole opening's, a sash pushed up or not.)
+        for q in u.glass { for a in q.at { lo = simd_min(lo, a); hi = simd_max(hi, a) } }
+        lo += 0.035
+        hi -= 0.035
+        let z = (g.p[0].z + g.p[2].z) * 0.5
+        let tail = UInt32(p.glass & 7) << 8 | UInt32(p.paint & 15) << 11 | UInt32(p.look) << 16 | (seed & 0xFF) << 24
+        let nrm = FacadeMesher.pack(out, ao: 0) | (g.leaf | UInt32(p.storey) << 3) << 24
+        var r = SplitMix(UInt64(seed) &* 0x9E37_79B9 &+ UInt64(bitPattern: Int64(p.origin.x * 64 + p.origin.y * 4096 + p.origin.z * 7)))
+        func put(_ a: float2) {
+            let w = p.origin + right * ((a.x - u.size.x * 0.5) * p.scale.x) + float3(0, a.y * p.scale.y, 0) + out * (z * p.scale.z)
+            d.vertices.append(FacadeVertex(px: w.x, py: w.y, pz: w.z, nrm: nrm, u: a.x / u.size.x, v: a.y / u.size.y, info: 0xC0 | UInt32(k) | tail))
+        }
+        // Along each side of the frame, from corner to corner, the way in from it.
+        let corners = [lo, float2(hi.x, lo.y), hi, float2(lo.x, hi.y)]
+        for s in 0..<4 {
+            let a = corners[s], e = corners[(s + 1) % 4] - a, l = length(e)
+            guard l > 0.1 else { continue }
+            let along = e / l, inward = float2(-along.y, along.x)
+            var at: Float = 0
+            while at < l - 0.02 {
+                let w = Swift.min(r.range(0.05, 0.22), l - at)
+                if r.chance(0.72) {
+                    // (Longest in the corners, where the frame holds it on two sides.)
+                    let corner = Swift.max(0, 1 - Swift.min(at, l - at) / 0.25)
+                    let h = r.range(0.025, 0.09) + corner * r.range(0, 0.1) + (r.chance(0.1) ? 0.07 : 0)
+                    let base = UInt32(d.vertices.count)
+                    put(a + along * at)
+                    put(a + along * (at + w))
+                    put(a + along * (at + w * r.range(0.1, 0.9)) + inward * h)
+                    d.indices.append(contentsOf: [base, base + 1, base + 2])
+                }
+                at += w
+            }
         }
     }
 

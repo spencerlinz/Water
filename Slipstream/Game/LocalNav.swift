@@ -25,6 +25,8 @@ final class LocalNav {
     static let stepUp: Float = 0.47
     static let climbUp: Float = 1.4
     static let headroom: Float = 1.85
+    /// Each square through a window with its glass in costs this many metres more.
+    static let glass: Float = 9
     /// How much every solid is grown across: a little under a body's half width (0.3), so a 1.6 m doorway keeps two
     /// squares open and a 1.4 m window one or two.
     static let body: Float = 0.24
@@ -38,7 +40,8 @@ final class LocalNav {
     /// How many floors each square has, and their heights (layer-major: node = layer * n + square).
     private let count: UnsafeMutablePointer<UInt8>
     private let height: UnsafeMutablePointer<Float>
-    /// Per node: 1 the floor is a solid (only solids can be climbed onto), 2 close to an edge or a wall.
+    /// Per node: 1 the floor is a solid (only solids can be climbed onto), 2 close to an edge or a wall, 4 in a window
+    /// with its glass in.
     private let flag: UnsafeMutablePointer<UInt8>
     private let dist: UnsafeMutablePointer<Float>
     private let from: UnsafeMutablePointer<Int32>
@@ -295,6 +298,18 @@ final class LocalNav {
                 count[k] = UInt8(layers)
             }
         }
+        // In a window whose glass is whole: a way through, but one to be broken first, so a door is worth a fair walk.
+        world.glass?.eachWhole(x0: mx, x1: x1, z0: mz, z1: z1) { b in
+            guard b.max.y > lo, b.min.y < hi else { return }
+            let (i0, i1) = span(b.min.x - LocalNav.body, b.max.x + LocalNav.body, mx), (j0, j1) = span(b.min.z - LocalNav.body, b.max.z + LocalNav.body, mz)
+            guard i0 <= i1 && j0 <= j1 else { return }
+            for j in j0...j1 {
+                for i in i0...i1 {
+                    let k = j * s + i
+                    for l in 0..<Int(count[k]) where height[l * n + k] > b.min.y - 0.3 && height[l * n + k] < b.max.y { flag[l * n + k] |= 4 }
+                }
+            }
+        }
         // Close to a wall or an edge: some square beside has no floor level with this one.
         for j in 0..<s {
             for i in 0..<s {
@@ -482,6 +497,7 @@ final class LocalNav {
                         if extra != 0 || walkLayer(cj * s + ni, y) < 0 || walkLayer(nj * s + ci, y) < 0 { continue }
                     }
                     if flag[next] & 2 != 0 { extra += 0.6 }
+                    if flag[next] & 4 != 0 { extra += LocalNav.glass }
                     let ng = dist[cur] + (di != 0 && dj != 0 ? diag : cs) + extra
                     if stamp[next] != st || ng < dist[next] {
                         stamp[next] = st

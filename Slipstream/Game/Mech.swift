@@ -2135,6 +2135,7 @@ extension Game {
             let len = length(step)
             let dir = step / Swift.max(len, 1e-5)
             let wall = world.shotCast(origin: r.pos, dir: dir, maxT: len)
+            glassStruck(from: r.pos, dir: dir, len: wall?.t ?? len)
             var t = wall?.t
             var struckWall = wall != nil
             for s in soldiers where s.alive && s.id != r.shooter && s.mechID == nil && !s.kit.aboard {

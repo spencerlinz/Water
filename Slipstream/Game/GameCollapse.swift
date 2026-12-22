@@ -255,6 +255,7 @@ extension Game {
     /// down what it breaks.
     func hurtStructure(at p: float3, damage: Float, reach: Float, by owner: Soldier?) {
         blastDoors(at: p, damage: damage, reach: reach)
+        if damage > 0 { blastGlass(at: p, reach: reach) }
         guard role != .client, !buildingsStand, damage > 0, reach > 0, let s = map.city?.structure else { return }
         let state = world.damage.current
         for b in s.buildings(near: AABB(min: p - reach, max: p + reach)) {
@@ -810,6 +811,7 @@ extension Game {
     func updateCollapseEffects(dt: Float) {
         updateStreetLights(dt: dt)
         updateDoors(dt: dt)
+        updateGlass()
         if !collapse.pendingHeaps.isEmpty {
             var due: [Int32] = []
             for (b, t) in collapse.pendingHeaps {

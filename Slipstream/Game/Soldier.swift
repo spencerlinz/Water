@@ -645,6 +645,8 @@ enum Body {
 
 final class Soldier {
     let id: Int
+    /// How long a bot has leant on a window (`Game.leanOnGlass`): the host's alone.
+    var glassT: Float = 0
     var name: String
     let team: Team
     var isPlayer: Bool

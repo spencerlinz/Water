@@ -435,6 +435,7 @@ extension Game {
         presentSylvaraShot(from: muzzle, to: trace.point, mech: m, own: s === player)
         onNetEvent?(.sylvaraShot(mech: UInt8(truncatingIfNeeded: m.id), from: muzzle, to: trace.point))
         noiseEvents.append((muzzle, s.team, 0))
+        glassStruck(from: muzzle, dir: trace.dir, len: length(trace.point - muzzle))
         for h in trace.pierced {
             // A neat hole where it went in (and the part of the building it went through hurt: `GameCollapse`), and
             // the scorch round it.

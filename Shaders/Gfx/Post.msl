@@ -298,12 +298,14 @@ fragment float4 glint_fs(GlintOut in [[stage_in]], depth2d<float> depth [[textur
 // ------------------------------------------------------------------ temporal anti-aliasing
 
 // Colours are weighed squeezed into 0..1 (as exposed), so one blinding sample doesn't outvote the rest.
+// How hard: more smooths the edge of a bright thing better, less keeps a lamp a pixel wide as bright as it is.
+constant float squeezed = 0.2;
 static float3 squeezeLight(float3 c, float e) {
     c = min(max(c, 0.0) * e, 2000.0);
-    return c / (1.0 + max(c.r, max(c.g, c.b)));
+    return c / (1.0 + squeezed * max(c.r, max(c.g, c.b)));
 }
 static float3 openLight(float3 c, float e) {
-    return c / (max(1.0 - max(c.r, max(c.g, c.b)), 5e-4) * e);
+    return c / (max(1.0 - squeezed * max(c.r, max(c.g, c.b)), 5e-4) * e);
 }
 static float3 toYCoCg(float3 c) {
     return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);

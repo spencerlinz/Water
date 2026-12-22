@@ -3,7 +3,7 @@ import Metal
 import simd
 
 /// `--room-shots <dir>`: rooms on Big Austin as they are fought in, rendered with no window: your gun in your hands, and
-/// two others standing in the room, one six metres off and one across it. By day, at sunset, by night and in the rain
+/// two others standing in the room, one six metres off and one across it. By day, at sunset, by night and under cloud
 /// (`NN_<room>_<weather>.png`). For looking at the light on people and guns indoors (`roomLight`, Interiors.msl), and prints
 /// how much each of the two stands out: the difference in brightness between them and what is right behind them, from two
 /// pictures, with them there and without.
@@ -49,11 +49,20 @@ enum RoomShots {
             guard let (eye, at) = InteriorBuilding.corner(of: kind, n, floor: floor, in: map.city) else { continue }
             let ahead = simd_normalize(float3(at.x - eye.x, 0, at.z - eye.z)), right = float3(-ahead.z, 0, ahead.x)
             let feet = eye.y - 1.65
-            for weather in [Weather.midday, .goldenHour, .night, .storm] {
+            for weather in [Weather.midday, .goldenHour, .night, .overcast] {
                 map.setWeather(weather)
                 renderer.apply(environment: map.environment, area: map.playArea)
                 me.pos = float3(eye.x, feet, eye.z)
                 me.vel = .zero
+                if shot == 0 {
+                    // Long enough to have the gun up.
+                    for _ in 0..<120 {
+                        r.damage = 0
+                        game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: 0))
+                    }
+                    me.pos = float3(eye.x, feet, eye.z)
+                    me.vel = .zero
+                }
                 (me.yaw, me.pitch) = FrameBench.look(from: eye, at: float3(at.x, eye.y - 0.25, at.z))
                 var seen: [[Float]] = []
                 for here in [false, true] {

@@ -1152,7 +1152,7 @@ None of these opens a window.
 | `Slipstream --frame-bench [--map austin-compact]` | Frame times on the full Austin map (or Austin Compact) along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
 | `Slipstream --gfx-shots <dir> --spec <file> [--only <text>] [--map <id>] [--size WxH] [--quality 0-4]` | Any list of views, one to a line in the file: `name \| weather or own \| eye x,y,z \| target x,y,z \| fov` (`~h` for a height is h over the ground there). It prints each view's GPU time. `Tools/gfx/views.txt` is the standard before-and-after list |
-| `Slipstream --room-shots <dir>` | Six rooms on Big Austin as they are fought in, by day, at sunset, by night and in a storm: your gun up and two people in the room. Prints how far each stands out from what is behind them. |
+| `Slipstream --room-shots <dir>` | Six rooms on Big Austin as they are fought in, by day, at sunset, by night and under cloud: your gun up and two people in the room. Prints how far each stands out from what is behind them. |
 | `Slipstream --hill-shots <dir> [--only <name>]` | Hill Country from the air, down the canyon, off a mesa, along a zipline, and each of its twelve places from the ground (the `--map hill-country` options of the other tools work too) |
 | `Slipstream --facade-shots <dir> [--map austin-compact]` | Buildings from the street, close and from 100 m: downtown towers, Sixth Street, a house street, East Side warehouses, brick apartments, offices, a stone building, and out through a window. `SLIPSTREAM_NOFACADES=1` leaves the facades bare to compare |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |

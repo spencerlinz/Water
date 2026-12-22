@@ -117,7 +117,7 @@ final class InteriorField {
 
     /// Every encoder given those uniforms needs this too (what they point to has to be there).
     func use(_ enc: MTLRenderCommandEncoder) {
-        enc.useResources([squares, buildings, floors, cells, colour, relief], usage: .read, stages: .fragment)
+        enc.useResources([squares, buildings, floors, cells, colour, relief], usage: .read, stages: [.vertex, .fragment])
     }
 
     /// Buildings with parts down let the daylight in: how much of each has gone.

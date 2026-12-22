@@ -555,7 +555,7 @@ static RoomLook roomCeilingFinish(uint kind, uint seed, thread const RoomPoint &
             float on = roomLampDead(seed, uint(i.x), uint(i.y)) ? 0.0 : (b.divider.w > 0.5 && (i.y + 0.5) * cell.y > mid ? on2.y : on2.x);
             float3 glow = roomLampColour(kind);
             emit += glow * (on * face * grain * tubes * smoothstep(0.0, 0.05, e - frameW + 0.03) * 4.2);
-        } else if (th % 19u == 3u) {
+        } else if (th % 29u == 3u) {
             // An air grille: four rings of louvres.
             float2 c = abs(fract(g / 0.6) - 0.5) * 0.6;
             float m = max(c.x, c.y);
@@ -563,7 +563,7 @@ static RoomLook roomCeilingFinish(uint kind, uint seed, thread const RoomPoint &
                 float k = fract(m / 0.052);
                 float slot = smoothstep(0.55, 0.62, k) * (1.0 - smoothstep(0.93, 1.0, k));
                 slot = mix(slot, 0.38, smoothstep(0.01, 0.04, f.px));
-                o.albedo = mix(float3(0.74, 0.74, 0.72), float3(0.26, 0.26, 0.25), slot);
+                o.albedo = mix(float3(0.74, 0.74, 0.72), float3(0.34, 0.34, 0.33), slot);
                 o.slope = 0.0;
                 o.rough = 0.5;
             }

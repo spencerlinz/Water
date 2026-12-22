@@ -107,7 +107,11 @@ vertex VegOut veg_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                      texture2d<float> lodSizes [[texture(10)]],
                      texture2d<float> lodHeights [[texture(11)]]) {
     VegInstance I = inst[iid];
-    return vegTransform(verts[vid], I, mat, vf, frame.viewProj, groundShift(float2(I.r0.w, I.r2.w), gl, lodSizes, lodHeights));
+    VegOut o = vegTransform(verts[vid], I, mat, vf, frame.viewProj, groundShift(float2(I.r0.w, I.r2.w), gl, lodSizes, lodHeights));
+    // A tree by a house keeps its leaves out of the rooms.
+    RoomPoint r;
+    if (mat.kind == 1.0 && roomAt(o.world, 0.0, frame, r)) o.ao = -1.0;
+    return o;
 }
 
 vertex VegOut veg_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -171,7 +175,7 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
                        depth2d_array<float> shadowMap [[texture(4)]],
                        texture2d<float> tileTex [[texture(12)]]) {
     float d = ditherAt(in.position.xy);
-    if (d < in.fade.x || d >= in.fade.y) discard_fragment();
+    if (d < in.fade.x || d >= in.fade.y || in.ao < 0.0) discard_fragment();
     float4 base = albedoTex.sample(linearRepeat, in.uv);
     float3 Ng = normalize(in.normal);
     // Mech Royale: in a hex bombed flat the leaves are burnt off and the rest is charred.

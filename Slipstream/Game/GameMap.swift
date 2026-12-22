@@ -914,7 +914,7 @@ final class MapBuilder {
                     }
                     sum /= Float(dirs.count)
                     // (Never so much that it counts as out in the rain.)
-                    verts[i].ao = Swift.max(v.ao, Swift.min(v.ao + sum.w * 0.55 + 0.06, 0.29))
+                    verts[i].ao = Swift.max(v.ao, Swift.min(v.ao + sum.w * 0.6 + 0.1, 0.29))
                     verts[i].lr += sum.x * 0.4
                     verts[i].lg += sum.y * 0.36
                     verts[i].lb += sum.z * 0.3

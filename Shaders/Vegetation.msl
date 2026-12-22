@@ -42,7 +42,7 @@ struct VegMaterial {
 
 struct ImpInstance {
     float4 posScale;      // xyz foot of the tree, w scale
-    float4 info;          // x layer (variant), y yaw, z sky light, w unused
+    float4 info;          // x layer (variant), y yaw, z sky light, w its share of the distance (1 over the CPU's sizeFactor)
 };
 
 struct ImpLayer {
@@ -224,6 +224,7 @@ struct BakeOut {
     float3 normal;
     float2 uv;
     float ao;
+    float3 at;
 };
 
 vertex BakeOut veg_bake_vs(uint vid [[vertex_id]],
@@ -235,6 +236,7 @@ vertex BakeOut veg_bake_vs(uint vid [[vertex_id]],
     o.normal = float3(v.nrm);
     o.uv = float2(v.uv);
     o.ao = v.ao;
+    o.at = float3(v.pos);
     return o;
 }
 
@@ -250,6 +252,11 @@ fragment BakeTargets veg_bake_fs(BakeOut in [[stage_in]], bool front [[front_fac
     // The views are small: keep the leaves' coverage as their texture shrinks, or only the branches would be left.
     if (mat.kind == 1.0 && leafClear(albedoTex, in.uv, base.a, mat.alphaCut, 1.0)) discard_fragment();
     float3 n = normalize(in.normal);
+    // The way each spray itself faces, or the crown would be lit as smooth as a ball.
+    if (mat.kind == 1.0) {
+        float3 f = normalize(cross(dfdx(in.at), dfdy(in.at)));
+        n = normalize(n + f * (dot(f, n) < 0.0 ? -0.9 : 0.9));
+    }
     BakeTargets t;
     // Colour and normal are stored premultiplied by coverage (1 here, 0 where nothing was drawn), so their mip levels
     // stay right; the normal's w is sky light.
@@ -281,7 +288,7 @@ static ImpOut impostorVertex(uint vid, ImpInstance I, constant ImpLayer *layers,
     float3 foot = I.posScale.xyz + float3(0.0, lift, 0.0);
     float3 C = foot + float3(0.0, L.x * s, 0.0);
     float R = L.y * s;
-    float dist = length(eye - foot) * vf.imp.w;
+    float dist = length(eye - foot) * vf.imp.w * I.info.w;   // as the mesh is faded out by, or a big tree is gone for 60 m
     float g = smoothstep(vf.imp.x, vf.imp.y, dist);
     o.fade = g;
     if (g <= 0.0) {
@@ -414,7 +421,7 @@ fragment float4 imp_fs(ImpOut in [[stage_in]],
     float2 texel = in.uv * (float(albedoArr.get_width()) / vf.imp.z);
     float2 cell = floor(texel * exp2(-round(max(0.5 * log2(max(length_squared(dfdx(texel)), length_squared(dfdy(texel)))), 0.0)))) + floor(in.foot);
     float3 h = float3(treeHash(cell), treeHash(cell + float2(29.0, 7.0)), treeHash(cell + float2(11.0, 67.0)));
-    if (s.albedo.a < 0.34 + 0.32 * h.x) discard_fragment();
+    if (s.albedo.a < 0.30 + 0.45 * h.x) discard_fragment();
     float inv = 1.0 / max(s.albedo.a, 1e-3);
     float3 albedo = s.albedo.rgb * inv * (1.0 - 0.88 * hexRuin(in.world, frame));
     float3 nl = normalize(s.normal.xyz * inv * 2.0 - 1.0);
@@ -426,7 +433,7 @@ fragment float4 imp_fs(ImpOut in [[stage_in]],
     float3 sp = in.shadowPos + frame.sunDir * length(in.world - in.shadowPos) * 0.6;
     float shadow = shadowAt(sp, N, frame.sunDir, length(frame.cameraPos - in.world), frame, shadowMap);
     // Its own leaves' shade on it, which the shadow map can't give a card: the side away from the sun, and deep in.
-    shadow *= saturate(0.25 + 0.75 * dot(N, frame.sunDir) + 0.35) * smoothstep(0.1, 0.75, ao);
+    shadow *= saturate(0.70 + 0.70 * dot(N, frame.sunDir)) * smoothstep(0.05, 0.6, ao);
     LeafLook look = {0.45, 0.5, 0.25};
     return float4(lightLeaves(leafTint(albedo, in.foot, in.world), N, in.world, ao * in.yawSky.y, shadow, look, frame, sky), 1.0);
 }

@@ -103,7 +103,9 @@ final class PropField {
     private var dressParts: [(placed: Int32, part: UInt32)] = []
     /// The graphics slider's step: how far off the finer levels are kept, and whether big props cast the wide shadow.
     var step = GraphicsQuality.top
-    private var rich: Bool { step >= 3 }
+    private var rich: Bool { step >= 3 && !PropField.plain }
+    /// `SLIPSTREAM_PLAIN_PROPS=1`: as they were before the clear coat and the dressed pieces, for measuring and comparing.
+    static let plain = ProcessInfo.processInfo.environment["SLIPSTREAM_PLAIN_PROPS"] != nil
     /// Whether anything goes into the wide shadow cascade.
     var castsWide: Bool { !wideBatches.isEmpty }
     private var wide: [[[Instance]]] = []
@@ -498,7 +500,7 @@ final class PropField {
 
     private func draw(for sub: Submesh, paint: Bool, cut: Float, kind: Kind? = nil, surface: Surface = .plain) -> Draw {
         Draw(metallic: sub.material.metallic, roughness: sub.material.roughness, normalStrength: sub.material.normalStrength,
-             alphaCut: cut, specular: sub.material.specular, paint: paint ? 1 : 0, kind: surface.rawValue, weather: 1,
+             alphaCut: cut, specular: sub.material.specular, paint: paint ? 1 : 0, kind: surface.rawValue, weather: PropField.plain ? -1 : 1,
              cabinLo: kind?.cabinLo ?? float4(), cabinHi: kind?.cabinHi ?? float4())
     }
 

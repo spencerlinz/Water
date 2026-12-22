@@ -9,7 +9,7 @@ enum DressCatalog {
     private static var known: [String: Bool] = [:]
 
     static func has(_ name: String) -> Bool {
-        if PropCatalog.disabled { return false }
+        if PropCatalog.disabled || PropField.plain { return false }
         if let k = known[name] { return k }
         let k = FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\(name)/\(name).gltf").path)
         known[name] = k

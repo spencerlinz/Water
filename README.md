@@ -998,7 +998,8 @@ Every one of the 5,604 buildings is furnished, and the streets, parks, lots and 
   real size (packs in centimetres or odd units are measured against what they show), packs taken apart into their
   pieces (a vehicle is its body and the wheels beside it, turned nose first by where its red tail lamps are), three
   levels of detail in one glTF, block-compressed pictures. A piece with no model keeps its boxes, so a pack plugs in
-  by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only. Sources and
+  by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only;
+  `SLIPSTREAM_PLAIN_PROPS=1` leaves out the dressed pieces and the car paint (to compare or time them). Sources and
   licences: `Docs/credits/props.md`.
 - **Dressed pieces** (`Decor/DecorDress.swift`): crates, the open container, wrecks, bins, post and news boxes,
   cabinets, meters, bollards, mailboxes, sheds, board fences, tyres, planters, food carts and food trucks are still

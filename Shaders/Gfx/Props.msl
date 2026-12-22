@@ -329,7 +329,7 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
         N = perturb(Ng, in.world, in.uv, ts, draw.normalStrength);
     }
     float camDist = length(frame.cameraPos - in.world);
-    bool rich = frame.gfx.x > 2.5;      // the two top steps of the graphics slider
+    bool rich = frame.gfx.x > 2.5 && draw.weather >= 0.0;      // the two top steps of the graphics slider
     bool near = rich && camDist < 70.0;
     float3 p = in.local;
     float outdoors = draw.weather * smoothstep(0.5, 0.75, in.skyVis);
@@ -347,10 +347,10 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
             mid = facadeNoise2(in.world.xz * 4.0 + in.world.y * 2.0 + 7.0);
         }
         bool shell = kind == 1 || kind == 0;
-        float3 c = mix(float3(0.088, 0.045, 0.028), float3(0.185, 0.092, 0.048), smoothstep(0.22, 0.78, big * 0.62 + mid * 0.38));
+        float3 c = mix(float3(0.056, 0.031, 0.022), float3(0.142, 0.067, 0.034), smoothstep(0.25, 0.75, big * 0.62 + mid * 0.38));
         float ash = saturate(Ng.y * 1.4 - 0.3) * (0.30 + 0.45 * smoothstep(0.3, 0.8, mid * 0.6 + big * 0.4));
         c = mix(c, float3(0.205, 0.188, 0.170), ash);
-        float soot = saturate(smoothstep(0.75, 0.20, p.y) * 0.55 + smoothstep(0.55, 0.85, 1.0 - big * 0.7 - mid * 0.3) * 0.6);
+        float soot = saturate(smoothstep(0.80, 0.25, p.y) * 0.6 + smoothstep(0.46, 0.72, 1.0 - big * 0.7 - mid * 0.3) * 0.85);
         if (!shell) soot = 0.85;
         c = mix(c, float3(0.022, 0.019, 0.017), soot);
         // (The picture's seams, vents and creases still show in it.)

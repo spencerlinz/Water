@@ -185,7 +185,7 @@ final class Effects {
             let t = p.age * 2.3 + p.seed * 50
             particles[i].vel += float3(sin(t * 1.3 + p.seed * 9), 0.6 * sin(t * 1.9), cos(t * 1.1)) * (p.drift * dt)
         }
-        if p.trail > 0, p.age < 1.1, particles.count < 1300 {
+        if p.trail > 0, p.age < 1.1, particles.count < 700 {
             let went = p.trailed + length(p.vel) * dt
             guard went > p.trail * 2.2 else { particles[i].trailed = went; return }
             particles[i].trailed = 0

@@ -140,9 +140,20 @@ enum EffectShots {
                         build(1 / 60, 3.1 + t)
                         if moment - t < 0.1 { _ = draw() }
                     }
-                    let gpu = (0..<10).map { _ in draw() }.sorted()[5]
+                    // (With the effects and without, turn about: what else the GPU is doing falls on both alike.)
+                    let effectsNow = frame.fx
+                    var gpu: [Double] = [], more: [Double] = []
+                    for _ in 0..<16 {
+                        frame.fx = EffectFrame()
+                        let without = draw()
+                        frame.fx = effectsNow
+                        gpu.append(draw())
+                        more.append(gpu.last! - without)
+                    }
+                    gpu.sort()
+                    more.sort()
                     renderer.savePNG(to: "\(directory)/\(s.name)_\(key)_\(k).png")
-                    print(String(format: "%@ %@ %.2f s  GPU %.2f ms (%.2f without)  %d soft %d sharp %d chips %d marks", s.name.padding(toLength: 12, withPad: " ", startingAt: 0), key, moment, gpu, bare,
+                    print(String(format: "%@ %@ %.2f s  GPU %.2f ms (effects %.2f; the bare street %.2f)  %d soft %d sharp %d chips %d marks", s.name.padding(toLength: 12, withPad: " ", startingAt: 0), key, moment, gpu[8], more[8], bare,
                                  frame.fx.soft.count, frame.fx.sharp.count, frame.fx.chips.reduce(0) { $0 + $1.count }, frame.fx.marks.count))
                 }
             }

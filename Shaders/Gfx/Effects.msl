@@ -267,7 +267,7 @@ fragment FxSoftColors fx_soft_fs(FxSoftOut in [[stage_in]],
     float3 c = light * cover;
     if (in.look.w > 0.0 && kind == FX_FIREBALL) {
         float h = b.a * in.look.w * (0.72 + 0.56 * n);
-        c += fxFire(h) * seen * saturate(in.info.w * 1.5) * (0.15 + 0.85 * in.hides);
+        c += fxFire(h) * seen * saturate(in.info.w * 1.5) * min(0.03 + 1.2 * in.hides, 1.0);
     }
     out.color = float4(c * (1.0 - in.fog) + frame.fogColor * (in.fog * cover), cover);
     out.cover = float4(cover, 0.0, 0.0, cover);

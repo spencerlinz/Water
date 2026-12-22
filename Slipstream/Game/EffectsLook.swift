@@ -277,6 +277,8 @@ extension Effects {
                soil: float3 = float3(0.36, 0.32, 0.26), heat: Float = 1.12, bulges: Int = 4, clears: Float = 0) {
         let floor = ground ?? p.y - 3
         let eyeline = Swift.max(p.y + 0.7 * s, (ground ?? p.y) + 2.2)
+        // (Each of two dozen at once has to thin much further, for all of them together to be seen through.)
+        let low: Float = heat < 1.05 ? 0.03 : 0.1
         // The flash. (A cooler one is one of two dozen at once, PHASM's bomblets: together they are to be fire, not white.)
         let glare: Float = heat < 1.05 ? 0.25 : 1
         var f = Particle(pos: p + float3(0, 0.25 * s, 0), vel: .zero, life: 0.05, maxLife: 0.05, size: s * 0.85, growth: s * 8, color: float4(5, 3.6, 2, 0) * glare, gravity: 0, drag: 0)
@@ -298,6 +300,8 @@ extension Effects {
             b.turn = fx(-0.25, 0.25)
             b.clears = clears > 0 ? clears - wait : 0
             b.eyeline = eyeline
+            b.keepsLow = low
+            if heat < 1.05 { b.keepsHigh = 0.2 }
             put(b)
         }
         let pace = 0.75 + 0.22 * s
@@ -326,6 +330,7 @@ extension Effects {
                 if heat < 1.05 { b.keepsHigh = 0.22 }
                 b.clears = Swift.max(0.02, clears - b.wait)
                 b.eyeline = eyeline
+                b.keepsLow = low
             }
             b.fire = 2.2
             b.cools = 0.55 * pace
@@ -356,7 +361,7 @@ extension Effects {
                     b.vel.y *= 0.4
                     b.clears = clears
                     b.eyeline = 1e6
-                    b.keepsLow = heat < 1.05 ? 0.22 : 0.42
+                    b.keepsLow = heat < 1.05 ? 0.06 : 0.42
                 }
                 put(b)
             }
@@ -373,6 +378,7 @@ extension Effects {
                     b.page = 0.05
                     b.clears = clears
                     b.eyeline = eyeline
+                    b.keepsLow = low
                     put(b)
                 }
             }

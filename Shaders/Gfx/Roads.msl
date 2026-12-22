@@ -59,6 +59,13 @@ static float roadBand(float x, float hw, float w) {
     return saturate((x + hw) / w + 0.5) - saturate((x - hw) / w + 0.5);
 }
 
+// A soft bump, 1 at 0 and gone at 2: near enough exp(-x*x), for a good deal less.
+static float roadHill(float x) {
+    float t = saturate(1.0 - 0.25 * x * x);
+    t *= t;
+    return t * t;
+}
+
 // A line on for the first `on` metres of every `period`, averaged over `w`.
 static float roadDash(float x, float period, float on, float w) {
     float a = (x - w * 0.5) / period, b = (x + w * 0.5) / period;
@@ -75,6 +82,13 @@ static float roadHash(float2 p) {
     float3 q = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
+}
+
+// The wear and the grain, sampled more plainly at the lower steps of graphics.
+constexpr sampler roadPlain(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(2));
+
+static float4 roadTex(texture2d_array<float> t, float2 uv, uint layer, constant FrameUniforms &frame) {
+    return frame.gfx.x >= 3.0 ? t.sample(linearRepeat, uv, layer) : t.sample(roadPlain, uv, layer);
 }
 
 static RoadField roadField(float2 p, float y, constant uint *list, uint count, constant RoadLink *links) {
@@ -167,7 +181,9 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
     if (f.best >= 0) {
         // The kerb, seen in relief.
         float rise = 0.0;
-        if (abs(f.D) < 4.0 && h.dist < 160.0) rise = roadKerbH * roadKerbAt(links[f.best], f.s) * smoothstep(160.0, 90.0, h.dist);
+        // How far off it is still seen: it is a pixel high by then.
+        float seen = frame.gfx.x >= 3.0 ? 160.0 : 55.0;
+        if (f.D > -1.7 && f.D < 4.0 && h.dist < seen) rise = roadKerbH * roadKerbAt(links[f.best], f.s) * smoothstep(seen, seen * 0.55, h.dist);
         // Drives come down through it.
         for (uint i = 0; i < count && rise > 0.0; ++i) {
             constant RoadLink &l = links[list[i]];
@@ -180,7 +196,14 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
             float2 slide = toCam.xz / max(dot(toCam, Ng), 0.02 * h.dist) * rise;
             float len = length(slide);
             slide *= min(1.0, 1.6 / max(len, 1e-3));
-            RoadField t = roadField(world.xz + slide, y, list, count, links);
+            RoadField t = f;
+            if (f.D < 1.7) {
+                t = roadField(world.xz + slide, y, list, count, links);
+            } else {
+                // Well onto the pavement: the same street, that much further on.
+                float2 dir = links[f.best].a.zw;
+                t.s += dot(slide, dir); t.v += slide.y * dir.x - slide.x * dir.y; t.D += dot(slide, f.n); t.W += dot(slide, f.nw);
+            }
             float wt = roadWidth(t.n, h.ax, h.ay), wf = roadWidth(f.n, h.ax, h.ay);
             h.top = saturate(t.D / wt + 0.5);
             h.face = (1.0 - h.top) * saturate(f.D / wf + 0.5);
@@ -260,11 +283,11 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     float2 dir = l.a.zw, right = float2(-dir.y, dir.x);
     float ws = roadWidth(dir, h.ax, h.ay), wv = roadWidth(right, h.ax, h.ay), fine = max(ws, wv);
     float along = l.d.x + s;
-    bool best = frame.gfx.x >= 2.0;
+    bool best = frame.gfx.x >= 3.0;
 
     // Laid in lengths, each with its own age; blotched, cracked, sealed.
     float2 uv = float2(along, v + l.f.w * 61.0);
-    float4 wear = wearTex.sample(linearRepeat, uv / 24.0, 0);
+    float4 wear = roadTex(wearTex, uv / 24.0, 0, frame);
     float4 wide = best ? wearTex.sample(linearRepeat, uv.yx / 67.0 + 0.37, 0) : float4(wear.rgb, 1.0);
     float block = floor(along / 58.0 + l.f.w * 7.0), age = roadHash(float2(block, l.f.w * 131.0));
     RoadLook o;
@@ -283,7 +306,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     uint after = 0u;
     for (int k = 0; k < 4; ++k) {
         uint st = (style >> (4 * k)) & 15u;
-        if (st == 0u) continue;
+        if (st == 0u) break;
         if (av > l.e[k]) { lo = l.e[k]; after = st; } else hi = min(hi, l.e[k]);
     }
     if (centre == 5u && av < 1.6) { lo = -1.6; hi = 1.6; }
@@ -300,12 +323,12 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     float open = saturate(min(u0, u1) + 0.5);          // 0 out in the junction
     if (drive && kind != roadLot) {
         float amt = (kind == roadSide ? 0.55 : 1.0) * open;
-        float track = exp(-pow((abs(x) - 0.82) / 0.30, 2.0)) * amt;
+        float track = roadHill((abs(x) - 0.82) / 0.30) * amt;
         o.albedo *= 1.0 + 0.20 * track * old;
         o.rough -= 0.14 * track;
         o.bump = 1.0 - 0.45 * track;
-        float drip = exp(-pow(x / 0.36, 2.0)) * amt * (0.35 + 0.65 * wide.b);
-        drip *= 0.42 + 0.58 * exp(-max(stopping, 0.0) / 16.0);
+        float drip = roadHill(x / 0.36) * amt * (0.35 + 0.65 * wide.b);
+        drip *= 0.42 + 0.58 * roadHill(max(stopping, 0.0) / 24.0);
         o.albedo *= 1.0 - 0.42 * drip;
         o.rough -= 0.10 * drip;
         // Somebody braked late: two black streaks to the stop line.
@@ -350,7 +373,23 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
         }
     }
 
-    // ---- paint. `keep` is how much of it the tyres have left.
+    // ---- paint, where there may be any: by a line, at a junction's end, or where a lane has its arrow.
+    bool painted = kind == roadLot || (centre != 0u && av < 1.8 + wv) || any(abs(av - l.e) < 0.12 + wv);
+    if (!painted) {
+        for (int k = 0; k < 4; ++k) {
+            uint st = (style >> (4 * k)) & 15u;
+            if (st == 0u) break;
+            if ((st == 3u || st == 4u) && av > l.e[k]) painted = true;
+        }
+        for (int k = 0; k < 2; ++k) {
+            uint e = k == 0 ? e0 : e1;
+            if ((e & 3u) == 0u) continue;
+            float b = (k == 0 ? u0 : u1) - ((e & 3u) == 1u ? 1.6 + float(e >> 6) * 0.1 : 1.2);
+            if (b < 0.9 + ws || (abs(x) < 1.7 + wv && ((b > 2.7 - ws && b < 7.2 + ws) || (b > 19.7 - ws && b < 24.2 + ws)))) painted = true;
+        }
+    }
+    if (painted) {
+    // `keep` is how much of it the tyres have left.
     float chips = 0.19 + grain * 0.36 + wear.b * 0.9 + (wide.b - 0.5) * 0.5;
     float keep = mix(smoothstep(0.42, 0.95, chips), 0.72, smoothstep(0.05, 0.4, fine));
     float white = 0.0, yellow = 0.0, green = 0.0, bold = 0.0;
@@ -379,7 +418,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
             }
             // Oil where the engines stand.
             float cx = abs(fract(from / stall) - 0.5) * stall;
-            float oil = exp(-pow(cx / 0.42, 2.0) - pow((min(edge, spine) - 1.6) / 0.9, 2.0)) * step(min(edge, spine), deep) * ends;
+            float oil = roadHill(cx / 0.42) * roadHill((min(edge, spine) - 1.6) / 0.9) * step(min(edge, spine), deep) * ends;
             o.albedo *= 1.0 - 0.5 * oil * roadHash(float2(bay, floor(v / 6.0)));
         }
     } else if (kind != roadSide || (e0 | e1) != 0u) {
@@ -440,7 +479,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
         }
         for (int k = 0; k < 4; ++k) {
             uint st = (style >> (4 * k)) & 15u;
-            if (st == 0u) continue;
+            if (st == 0u) break;
             float d = av - l.e[k];
             if (st == 1u) white = max(white, lines * roadBand(d, 0.06, wv) * dashW);
             else if (st == 5u && kind == roadOneWay && v < 0.0) yellow = max(yellow, lines * roadBand(d, 0.075, wv));
@@ -462,13 +501,14 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
             }
         }
     }
-    float worn = keep * (drive && kind != roadLot ? 1.0 - 0.35 * exp(-pow((abs(x) - 0.82) / 0.34, 2.0)) : 1.0);
+    float worn = keep * (drive && kind != roadLot ? 1.0 - 0.35 * roadHill((abs(x) - 0.82) / 0.34) : 1.0);
     o.albedo = mix(o.albedo, float3(0.055, 0.235, 0.115) * mix(1.0, grain, 0.5), green * worn * 0.85);
     o.albedo = mix(o.albedo, float3(0.66, 0.46, 0.055) * mix(1.0, grain, 0.25), saturate(yellow) * min(1.0, keep * 1.06));
     o.albedo = mix(o.albedo, float3(0.68, 0.675, 0.65) * mix(1.0, grain, 0.25), saturate(white) * mix(keep, worn, bold));
     float paint = saturate(max(max(white, yellow), green)) * worn;
     o.rough = mix(o.rough, 0.62, paint);
     o.bump *= 1.0 - 0.8 * paint;
+    }
 
     if (fine < 0.3 && best && kind != roadLot) {
         // Manholes, in the middle of a lane; a ring of newer asphalt round each.
@@ -528,7 +568,7 @@ static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, textu
     float ws = roadWidth(dir, h.ax, h.ay), wv = roadWidth(right, h.ax, h.ay), fine = max(ws, wv);
     float wd = roadWidth(h.f.n, h.ax, h.ay);
     float along = l.d.x + s;
-    float4 wear = wearTex.sample(linearRepeat, h.p / 17.0 + l.f.w, 0);
+    float4 wear = roadTex(wearTex, h.p / 17.0 + l.f.w, 0, frame);
     float walk = v < 0.0 ? l.b.z : l.b.w;
     float out = abs(v) - l.b.y;                         // across the pavement, from the kerb
     RoadLook o;
@@ -640,9 +680,9 @@ static RoadLook roadSlab(RoadHit h, constant RoadLink &l, float grain, texture2d
         t.occl = 1.0; t.bump = 1.4; t.rough = 0.95;
         float4 blot = wearTex.sample(linearRepeat, h.p / 7.0, 0);
         float3 stone = albedoArr.sample(linearRepeat, h.p / 3.1, 27).rgb;
-        float trod = l.b.y > 2.2 ? exp(-pow((abs(v) - 0.95) / 0.42, 2.0)) : exp(-pow(v / (l.b.y * 0.62), 2.0));
+        float trod = l.b.y > 2.2 ? roadHill((abs(v) - 0.95) / 0.42) : roadHill(v / (l.b.y * 0.62));
         t.albedo = stone * mix(1.0, grain, 0.45) * (0.62 + 0.42 * wear.b + 0.26 * blot.b) * (0.80 + 0.30 * trod);
-        float crown = l.b.y > 2.2 ? exp(-pow(v / 0.34, 2.0)) : 0.0;
+        float crown = l.b.y > 2.2 ? roadHill(v / 0.34) : 0.0;
         float side = smoothstep(-0.9, 0.0, h.f.D);
         t.albedo = mix(t.albedo, float3(0.120, 0.112, 0.055) * (0.6 + 0.8 * blot.b) * mix(1.0, grain, 0.6),
                        saturate(max(crown * 0.75, side * 0.6) * smoothstep(0.30, 0.62, blot.b + (grain - 1.0) * 0.15)));
@@ -660,7 +700,7 @@ static RoadLook roadSlab(RoadHit h, constant RoadLink &l, float grain, texture2d
     c *= 1.0 - 0.6 * joint;
     c *= 1.0 - 0.6 * wear.g * smoothstep(0.3, 0.06, fine);
     if (drive) {
-        float oil = exp(-pow(v / 0.5, 2.0)) * smoothstep(0.35, 0.65, wear.b + 0.15);
+        float oil = roadHill(v / 0.5) * smoothstep(0.35, 0.65, wear.b + 0.15);
         c *= 1.0 - 0.28 * oil;
     }
     // Grass and dirt creep over the edges.
@@ -685,7 +725,8 @@ static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant Fram
     // The stone in it (`road_grain`), 1 on average, and how it leans.
     // Turned from the streets' own directions, or its rows show along them.
     float2 lay = float2(0.8387, 0.5446);
-    float3 tex = wearTex.sample(linearRepeat, float2(h.p.x * lay.x - h.p.y * lay.y, h.p.x * lay.y + h.p.y * lay.x) / 2.6, 1).rgb;
+    float3 tex = 0.5;
+    if (fine < 0.30) tex = roadTex(wearTex, float2(h.p.x * lay.x - h.p.y * lay.y, h.p.x * lay.y + h.p.y * lay.x) / 2.6, 1, frame).rgb;
     // Fading all the way out, so that no line shows where it ends, and gone before the tile can be seen to repeat.
     float close = 0.026 / (0.022 + max(fine, 0.004)) * smoothstep(0.30, 0.06, fine);
     float grain = mix(1.0, tex.r * 2.0, close);

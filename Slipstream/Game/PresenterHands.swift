@@ -84,14 +84,17 @@ extension Presenter {
 
 extension BodyKit {
     /// Which way an elbow goes so that the wrist stays as straight as the arm lets it: the forearm in line behind the
-    /// hand, held back toward where the elbow hangs by itself (`pole`).
-    func steadyPole(left: Bool, wrist: float3, hand: simd_quatf, pole: float3, ease: Float = 0.45) -> float3 {
+    /// hand, held back toward where the elbow hangs by itself (`pole`), and
+    /// never across the chest (`out`: away from it on that side).
+    func steadyPole(left: Bool, wrist: float3, hand: simd_quatf, pole: float3, ease: Float = 0.45, out: float3) -> float3 {
         let (up, low, end) = left ? (rig.lArm, rig.lFore, rig.lHand) : (rig.rArm, rig.rFore, rig.rHand)
         let shoulder = p[rig.parents[up]] + q[rig.parents[up]].act(offset[up])
         let straight = (hand * bind[end].inverse).act(normalize(rig.bindGlobal[end].translation - rig.bindGlobal[low].translation))
         let away = wrist - shoulder, d = away / Swift.max(length(away), 1e-4)
         let elbow = wrist - straight * foreArm - shoulder
-        let want = elbow - d * dot(elbow, d), hang = pole - d * dot(pole, d)
+        var want = elbow - d * dot(elbow, d)
+        want += out * Swift.max(0, -0.05 - dot(want, out))
+        let hang = pole - d * dot(pole, d)
         guard length_squared(hang) > 1e-6 else { return pole }
         return normalize(hang) * ease + want * (1 / Swift.max(length(want), 0.08))
     }

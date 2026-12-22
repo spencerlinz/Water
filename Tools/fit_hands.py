@@ -460,17 +460,17 @@ GUNS = {
     "pistolShotgun": dict(lean=31, web=(-0.008, 0.020), trigger=(0.064, 0.016), frame=(0.082, 0.032, 0.036), thumb=(0.044, 0.010, -0.027), turn=-2, up=29, firm=0.08, side=0.002),
 }
 GUNS |= {
-    "rifle": dict(lean=18, web=(-0.018, 0.038), trigger=(0.056, 0.048), frame=(0.082, 0.066, 0.026), thumb=(0.046, 0.046, -0.027), turn=2, up=34, firm=0.07, side=0.0),
-    "carbine": dict(lean=30, web=(-0.002, 0.040), trigger=(0.067, 0.030), frame=(0.090, 0.046, 0.022), thumb=(0.052, 0.040, -0.026), turn=2, up=40, firm=0.07, side=0.0),
-    "smg": dict(lean=10, web=(-0.030, 0.028), trigger=(0.058, 0.026), frame=(0.082, 0.046, 0.026), thumb=(0.040, 0.038, -0.027), turn=2, up=28, firm=0.07, side=0.0),
+    "rifle": dict(lean=18, web=(-0.018, 0.038), trigger=(0.056, 0.048), frame=(0.082, 0.066, 0.026), thumb=(0.046, 0.046, -0.027), turn=22, up=42, firm=0.03, side=0.0),
+    "carbine": dict(lean=30, web=(-0.002, 0.040), trigger=(0.067, 0.030), frame=(0.090, 0.046, 0.022), thumb=(0.052, 0.040, -0.026), turn=14, up=40, firm=0.05, side=0.0),
+    "smg": dict(lean=10, web=(-0.030, 0.028), trigger=(0.058, 0.026), frame=(0.082, 0.046, 0.026), thumb=(0.040, 0.038, -0.027), turn=26, up=28, firm=0.03, side=0.0),
     "machineGun": dict(lean=10, web=(-0.033, 0.020), trigger=(0.058, 0.018), frame=(0.080, 0.036, 0.028), thumb=(0.036, 0.030, -0.027), turn=2, up=26, firm=0.07, side=0.0),
-    "fal": dict(lean=22, web=(-0.020, 0.032), trigger=(0.080, 0.032), frame=(0.092, 0.050, 0.028), thumb=(0.044, 0.040, -0.029), turn=2, up=38, firm=0.07, side=0.0),
+    "fal": dict(lean=22, web=(-0.020, 0.032), trigger=(0.080, 0.032), frame=(0.092, 0.050, 0.028), thumb=(0.044, 0.040, -0.029), turn=18, up=44, firm=0.03, side=0.0),
     # (No pistol grip: the narrow wrist of the stock, thumb over the top.)
-    "marksman": dict(lean=55, web=(-0.142, 0.036), trigger=(-0.086, 0.003), frame=(-0.060, 0.016, 0.018), thumb=(-0.105, 0.028, -0.029), turn=2, up=30, firm=0.07, side=-0.004, at=-0.11),
-    "fifty": dict(lean=18, web=(-0.018, 0.036), trigger=(0.079, 0.038), frame=(0.088, 0.054, 0.032), thumb=(0.046, 0.044, -0.031), turn=2, up=34, firm=0.07, side=0.0),
-    "pumpShotgun": dict(lean=18, web=(-0.015, 0.036), trigger=(0.066, 0.032), frame=(0.088, 0.048, 0.026), thumb=(0.046, 0.042, -0.027), turn=2, up=34, firm=0.07, side=0.0),
-    "autoShotgun": dict(lean=20, web=(-0.015, 0.036), trigger=(0.069, 0.033), frame=(0.088, 0.050, 0.028), thumb=(0.046, 0.042, -0.027), turn=2, up=36, firm=0.07, side=0.0),
-    "rocketLauncher": dict(lean=14, web=(-0.022, 0.032), trigger=(0.045, 0.030), frame=(0.078, 0.048, 0.034), thumb=(0.036, 0.034, -0.026), turn=2, up=30, firm=0.07, side=0.0),
+    "marksman": dict(lean=55, web=(-0.142, 0.036), trigger=(-0.086, 0.003), frame=(-0.060, 0.016, 0.018), thumb=(-0.105, 0.028, -0.029), turn=14, up=30, firm=0.05, side=-0.004, at=-0.11),
+    "fifty": dict(lean=18, web=(-0.018, 0.036), trigger=(0.079, 0.038), frame=(0.088, 0.054, 0.032), thumb=(0.046, 0.044, -0.031), turn=18, up=40, firm=0.03, side=0.0),
+    "pumpShotgun": dict(lean=18, web=(-0.015, 0.036), trigger=(0.066, 0.032), frame=(0.088, 0.048, 0.026), thumb=(0.046, 0.042, -0.027), turn=18, up=40, firm=0.03, side=0.0),
+    "autoShotgun": dict(lean=20, web=(-0.015, 0.036), trigger=(0.069, 0.033), frame=(0.088, 0.050, 0.028), thumb=(0.046, 0.042, -0.027), turn=22, up=40, firm=0.03, side=0.0),
+    "rocketLauncher": dict(lean=14, web=(-0.022, 0.032), trigger=(0.045, 0.030), frame=(0.078, 0.048, 0.034), thumb=(0.036, 0.034, -0.026), turn=20, up=40, firm=0.03, side=0.0),
 }
 # A pistol's support hand: the way its fingers and knuckles run, where the middle of its palm goes, and its thumb's end.
 SUPPORT = {
@@ -484,7 +484,7 @@ SUPPORT |= {n: dict(x=x, across=z) for n, x, z in (("rifle", 0.295, 0), ("carbin
                                                    ("fal", 0.36, 0), ("fifty", 0.35, 0), ("pumpShotgun", 0.3786, 0), ("autoShotgun", 0.37, 0))}
 SUPPORT["machineGun"]["far"] = SUPPORT["pumpShotgun"]["far"] = 0      # (the bipod's leg; the short pump)
 # (Closed round the launcher's upright foregrip.)
-SUPPORT["rocketLauncher"] = dict(fingers=(0.90, 0.05, 0.43), thumb=(-0.05, 1, 0), palm=(0.200, 0.004, -0.018), tip=(0.232, 0.040, 0.004), x=0.207,
+SUPPORT["rocketLauncher"] = dict(fingers=(0.72, 0.16, 0.67), thumb=(-0.12, 1, -0.10), palm=(0.200, 0.004, -0.018), tip=(0.232, 0.040, 0.004), x=0.207,
                                  curls={"Index": (62, 62, 34), "Middle": (62, 62, 34), "Ring": (62, 62, 34), "Pinky": (62, 62, 34)})
 SKINS = ["fp_hale", "fp_osei", "body_hale"]
 BOX = ((-0.10, -0.10, -0.085), (0.14, 0.09, 0.085))

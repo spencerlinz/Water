@@ -210,7 +210,8 @@ enum HandCheck {
         presenter.buildFrame(frame, dt: 1e-5)
         let wantGuns = list("--guns"), wantPoses = list("--poses"), who = list("--as") ?? ["hale"]
         let poses = ["ready", "aimed", "low", "kneel", "walk", "jog", "sprint", "card0", "card1", "card2"]
-        let views: [(String, float3)] = [("right", float3(0.02, 0.06, 0.62)), ("left", float3(0.05, 0.03, -0.62)), ("front", float3(0.55, 0.1, -0.28)), ("behind", float3(-0.45, 0.3, 0.32))]
+        let views: [(String, float3)] = [("right", float3(0.02, 0.06, 0.62)), ("left", float3(0.05, 0.03, -0.62)), ("front", float3(0.55, 0.1, -0.28)), ("behind", float3(-0.45, 0.3, 0.32)),
+                                       ("whole", float3(0.5, 0.2, 1.5)), ("above", float3(-0.35, 1.3, 0.55))]
         for id in who {
             guard let index = CharacterRoster.all.firstIndex(where: { $0.id == id }), let outfit = rig.outfit(id: id, distance: nil) else { print("no \(id)"); continue }
             let hands = skin(outfit, rig)
@@ -244,6 +245,16 @@ enum HandCheck {
                     let r = grip(rig, hands, left: false, globals: g, gun: gun, triangles: tris, alsoOtherHand: false)
                     let l = grip(rig, hands, left: true, globals: g, gun: gun, triangles: tris, alsoOtherHand: w.isHandgun)
                     print(line("\(id) \(name) \(pose)", r, l) + (ahead > 0 ? String(format: "; at most %.0f° right, %.0f° left through the stride", worst.0, worst.1) : ""))
+                    if arguments.contains("--arms") {
+                        // Where each arm comes from, in the gun's space: what a wrist has to work with.
+                        let back = gun.inverse
+                        for left in [false, true] {
+                            let (up, low, end) = left ? (rig.lArm, rig.lFore, rig.lHand) : (rig.rArm, rig.rFore, rig.rHand)
+                            let line = (simd_quatf(back * g[end]) * simd_quatf(rig.bindGlobal[end]).inverse).act(normalize(rig.bindGlobal[end].translation - rig.bindGlobal[low].translation))
+                            let at = [up, low, end].map { back.transformPoint(g[$0].translation) } + [line, back.transformDir(float3(0, 1, 0))]
+                            print("  \(left ? "left" : "right") shoulder, elbow, wrist, straight, up: " + at.map { String(format: "(%.3f %.3f %.3f)", $0.x, $0.y, $0.z) }.joined(separator: " "))
+                        }
+                    }
                     if !arguments.contains("--print") {
                         let root = presenter.rootMatrix(s), baked = float4(0.05, 0.05, 0.05, 1)
                         let middle = w.isHandgun || pose == "sprint" ? gun.transformPoint(float3(0.02, -0.01, 0)) : gun.transformPoint(float3(w.support.x * 0.45, w.support.y * 0.4, 0))
@@ -252,7 +263,7 @@ enum HandCheck {
                             frame.vmItems.removeAll(); frame.vmSkins.removeAll()
                             frame.skins.append(SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit, baked: baked, dualQuaternion: true))
                             frame.items.append(DrawItem(model: presenter.weaponModels[kind.rawValue], matrix: root * gun * w.align, baked: baked))
-                            let at = root.transformPoint(middle), eye = root.transformPoint(middle + from * (w.isHandgun ? 1 : 1.35))
+                            let at = root.transformPoint(middle), eye = root.transformPoint(middle + from * (w.isHandgun || length(from) > 1 ? 1 : 1.35))
                             let to = normalize(at - eye)
                             frame.eye = eye
                             frame.yaw = atan2(-to.x, -to.z)

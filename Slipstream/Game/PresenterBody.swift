@@ -1109,8 +1109,10 @@ extension Presenter {
         let shoulders = (k.p[a.lArm] + k.p[a.rArm]) * 0.5
         let end = butt(w)
         let onShoulder = w.kind == .rocketLauncher || w.kind == .grenadeLauncher
-        // The pocket of the right shoulder, where a stock goes.
-        let pocket = k.p[a.rArm] + chest.act(float3(0.075, 0.005, -0.050))
+        // The pocket of the right shoulder, where a stock goes: on the front of it for a short one, which otherwise folds the
+        // arm up behind the gun until neither the elbow nor the wrist has anywhere to go.
+        let short = simd_clamp(0.48 + end.x, 0, 0.11)
+        let pocket = k.p[a.rArm] + chest.act(float3(0.075 + short, 0.005, -0.050))
 
         var at: float3, turn: simd_quatf
         func toward(_ p: float3, _ q: simd_quatf, _ t: Float) {
@@ -1130,7 +1132,7 @@ extension Presenter {
             at = shouldered(q, drop: 0.045)
         } else if onShoulder {
             turn = about(0.05, -0.12 + s.pitch * 0.6)
-            at = shoulders + float3(0.24, -0.02, 0.13)
+            at = shoulders + float3(0.31, -0.045, 0.13)
         } else {
             // (No steeper than the forearms run, so the wrists stay straight behind it.)
             let q = about(0.10, -0.52 + s.pitch * 0.5)
@@ -1142,13 +1144,13 @@ extension Presenter {
             if long && !onShoulder {
                 toward(shouldered(level, drop: 0.0), level, Swift.max(ready, aimW))
             } else if onShoulder {
-                toward(shoulders + level.act(float3(0.25, 0.0, 0.12)), level, Swift.max(ready, aimW))
+                toward(shoulders + level.act(float3(0.31, -0.03, 0.12)), level, Swift.max(ready, aimW))
             } else {
                 toward(shoulders + level.act(float3(0.50, -0.01, 0.02)), level, Swift.max(ready, aimW))
             }
         }
         // Carried easy (`Ease.carry`): across the body, muzzle down to the left; muzzle down in the right hand by the leg with
-        // the left on the handguard; or stock on the hip, muzzle up.
+        // the left on the handguard; or in the right hand alone, stock under the arm, muzzle up.
         var leftFree: Float = 0
         if b.easy > 0.001 {
             let e = b.easy * (1 - ready)
@@ -1159,8 +1161,8 @@ extension Presenter {
                     toward(shoulders + chest.act(float3(0.19, -0.27, 0.13)), q, e)
                 case 2:
                     // (The elbow bent and the muzzle no steeper than the wrist can hold it.)
-                    let q = chest * about(-0.08, 0.72, 0.1)
-                    toward(shoulders + chest.act(float3(0.27, -0.25, 0.21)), q, e * (1 - 0.8 * b.move))
+                    let q = chest * about(0.08, 0.42, 0.15)
+                    toward(shoulders + chest.act(float3(0.245, -0.11, 0.19)), q, e * (1 - 0.8 * b.move))
                     leftFree = e * (1 - b.move)
                 default:
                     let q = chest * about(0.72, -0.72, 0.1)
@@ -1178,8 +1180,8 @@ extension Presenter {
         var rightFree: Float = 0
         if sprint > 0.001 {
             if long {
-                let q = chest * about(0.82 + swing * 0.10, 0.62 + 0.05 * step2, 0.25 + 0.08 * swing)
-                toward(shoulders + chest.act(float3(0.20 + 0.012 * step2, -0.215 + 0.018 * step2, 0.09 - 0.035 * swing)), q, sprint)
+                let q = chest * about(0.56 + swing * 0.10, 0.38 + 0.05 * step2, 0.15 + 0.08 * swing)
+                toward(shoulders + chest.act(float3(0.26 + 0.012 * step2, -0.15 + 0.018 * step2, 0.05 - 0.035 * swing)), q, sprint)
             } else {
                 leftFree = Swift.max(leftFree, sprint)
                 rightFree = sprint
@@ -1225,6 +1227,17 @@ extension Presenter {
         at += up * (0.008 * step2 * bobbing + breath * 0.0018 * bobbing - landing * 0.12) + float3(0, 0, -0.009 * over * bobbing)
         turn = turn * about(0.018 * swing * bobbing, 0.010 * step2 * bobbing)
         at -= turn.act(float3(s.anim.fireKick * 0.03, 0, 0))
+
+        // Out of the off hand's reach (the body turned away from the gun): the gun comes back to it, a long one's stock then
+        // under the arm.
+        if long && !onShoulder && fittedGrips[w.kind.rawValue] != nil {
+            let away = at + turn.act(h.leftWrist) - k.p[a.lArm], bore = turn.act(float3(1, 0, 0)), most = (k.upperArm + k.foreArm) * 0.985
+            let far = length_squared(away) - most * most, along = dot(away, bore)
+            if far > 0, along > 0, along * along > far {
+                let back = Swift.min(0.18, along - (along * along - far).squareRoot()) * (1 - leftFree) * (1 - b.reload)
+                at += chest.act(float3(0, -0.8, 0.15)) * Swift.max(0, back - short) * (1 - aimW) - bore * back
+            }
+        }
 
         // The hands: each on the gun's own hold, or somewhere else.
         var rightWrist = at + turn.act(h.rightWrist), rightHand = turn * h.rightHand
@@ -1317,9 +1330,9 @@ extension Presenter {
         }
         let fit = fittedGrips[w.kind.rawValue]
         if fit != nil {
-            rightPole = mix(normalize(k.steadyPole(left: false, wrist: rightWrist, hand: rightHand, pole: rightPole, ease: 0.25)), normalize(rightPole), rightFree)
+            rightPole = mix(normalize(k.steadyPole(left: false, wrist: rightWrist, hand: rightHand, pole: rightPole, ease: 0.25, out: chest.act(float3(0, 0, 1)))), normalize(rightPole), rightFree)
             let away = Swift.max(leftFree, b.reload)
-            leftPole = mix(normalize(k.steadyPole(left: true, wrist: leftWrist, hand: leftHand, pole: leftPole)), normalize(leftPole), away)
+            leftPole = mix(normalize(k.steadyPole(left: true, wrist: leftWrist, hand: leftHand, pole: leftPole, out: chest.act(float3(0, 0, -1)))), normalize(leftPole), away)
         }
         k.arm(left: false, wrist: rightWrist, hand: rightHand, pole: rightPole)
         s.anim.supportMiss = k.arm(left: true, wrist: leftWrist, hand: leftHand, pole: leftPole)

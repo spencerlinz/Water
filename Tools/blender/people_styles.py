@@ -42,7 +42,7 @@ STYLES = {
              "hair": "ponytail01", "front": "medic", "back": "medic", "side": "zip", "bag": 0.020},
     "osei": {"colours": {"NAVY": [0.090, 0.104, 0.122], "KNIT": [0.082, 0.094, 0.110], "TROUSERS": [0.064, 0.073, 0.087],
                          "CORDURA": [0.062, 0.070, 0.080], "WEBBING": [0.076, 0.085, 0.096], "HELMET": [0.092, 0.105, 0.122],
-                         "LEATHER": [0.055, 0.045, 0.038], "BOOT_NYLON": [0.058, 0.060, 0.064], "HAIR": [0.150, 0.145, 0.140]},
+                         "LEATHER": [0.055, 0.045, 0.038], "BOOT_NYLON": [0.058, 0.060, 0.064], "HAIR": [0.082, 0.078, 0.074]},
              "camo": [([0.042, 0.050, 0.062], 0.030, 0.56, 4.5), ([0.150, 0.165, 0.182], 0.024, 0.66, 4.0)],
              "patches": ("OSEI", "O POS|30", "COUNTER TERROR UNIT", "CTU|30", "OVERWATCH"), "headset": False, "beard": 0.42, "sleeve": "rolled",
              "head": "boonie", "scarf": "shemagh", "bag": 0.014, "back": "slim", "side": "mags", "knees": "left"},

@@ -1768,7 +1768,8 @@ class Gear:
             lift = lift + bulge(A[None, :] / A[-1] + 0 * B[:, None], B[:, None] / B[-1] + 0 * A[None, :])
         top = P + N * lift[..., None] - out * rho
         V = [[self.bm.verts.new(top[r, c]) for c in range(C)] for r in range(R)]
-        flip = float(np.dot(np.cross(P[0, -1] - P[0, 0], P[-1, 0] - P[0, 0]), N.reshape(-1, 3).mean(axis=0))) < 0
+        # (Over the whole of it: one that goes right round, like a scarf, ends where it began.)
+        flip = float((np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0)) * N).sum()) < 0
         for r in range(R - 1):
             for c in range(C - 1):
                 self.face([V[r][c], V[r][c + 1], V[r + 1][c + 1], V[r + 1][c]], chart,
@@ -3426,7 +3427,7 @@ def drape(kit, head_ob, shirt, kind):
             P[i, j] = cling(p, lift)[0]
     # In front it hangs from under the chin over whatever stands out furthest, and does not follow anything back in.
     for j, f in enumerate(phis):
-        share = float(smooth(1.25, 0.75, abs(f)))
+        share = float(smooth(1.75, 1.25, abs(f)) if wide else smooth(1.25, 0.75, abs(f)))
         if share <= 0:
             continue
         x0, y0, z0 = P[0, j]

@@ -669,6 +669,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     if (skin) {
         // Shaded by a blue sky alone skin looks bruised: light scattered under it comes back out warm.
         ambient = mix(ambient, ambientLum * float3(1.07, 0.97, 0.88), 0.75);
+    } else if (isPeople) {
+        ambient = peopleShade(ambient, ambientLum);
     } else if (draw.viewModel > 0.5) {
         // The gun and arms fill the screen: the sky's full blue in their shade reads as purple on tan cloth.
         ambient = mix(ambient, float3(ambientLum), 0.45);

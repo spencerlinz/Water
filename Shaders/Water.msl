@@ -120,8 +120,13 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
                     mix(terrainHeightAt(heights, h0 + int2(0, 1)), terrainHeightAt(heights, h0 + int2(1, 1)), hf.x), hf.y);
     if (bed > P.y + 0.3) discard_fragment();
     // How steeply the bed shelves here: how far off the bank is, from how deep it is.
-    float bedN = terrainHeightAt(heights, h0), bedX = terrainHeightAt(heights, h0 + int2(1, 0)), bedZ = terrainHeightAt(heights, h0 + int2(0, 1));
-    float shelf = max(length(float2(bedX - bedN, bedZ - bedN)) / city.heightCell, 0.03);
+    // (Only near enough for its lapping edge to be drawn.)
+    bool lapping = length_squared(frame.cameraPos - P) < 160.0 * 160.0;
+    float shelf = 0.03;
+    if (lapping) {
+        float bedN = terrainHeightAt(heights, h0), bedX = terrainHeightAt(heights, h0 + int2(1, 0)), bedZ = terrainHeightAt(heights, h0 + int2(0, 1));
+        shelf = max(length(float2(bedX - bedN, bedZ - bedN)) / city.heightCell, 0.03);
+    }
 
     float step = frame.gfx.x;
     float3 toCam = frame.cameraPos - P;
@@ -232,7 +237,7 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
     // algae, more in some reaches than others: its bed shows for a metre or two off the bank and is gone. A spring is
     // clear to the bottom, blue-green. Bubbles in white water cloud it.
     // Silt hangs in drifts a street or two long, and lies thickest over the shallows along the banks.
-    float drifts = detail.sample(linearRepeat, P.xz / 420.0 + float2(0.37, 0.11)).b;
+    float drifts = low ? offset * 0.5 : detail.sample(linearRepeat, P.xz / 420.0 + float2(0.37, 0.11)).b;
     float murk = 0.55 + 0.9 * smoothstep(0.25, 0.75, drifts * 0.7 + offset * 0.15) + 0.5 * (1.0 - smoothstep(0.4, 2.4, P.y - bed));
     float3 sigmaT = mix(float3(0.95, 0.42, 0.72) * murk, float3(0.36, 0.062, 0.082), smoothstep(0.1, 1.0, clarity));
     float3 T = exp(-sigmaT * (thick + depth) * (1.0 + 3.0 * white));
@@ -248,7 +253,7 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
 
     // The foam: a wash of it lapping at the banks and round whatever stands in the water; white water; and what white
     // water upstream left floating on the pools below.
-    float swell = detail.sample(linearRepeat, P.xz / 11.0 + time * 0.013).b;
+    float swell = lapping ? detail.sample(linearRepeat, P.xz / 11.0 + time * 0.013).b : 0.45;
     float bank = depth0 / shelf;
     float lap = 0.12 + 0.11 * sin(time * 1.15 + swell * 11.0);
     float shore = (1.0 - smoothstep(lap, lap + 0.3 + 0.3 * saturate(speed), bank)) * saturate(0.5 + speed * 0.5);
@@ -290,11 +295,13 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
     reflected *= mix(0.55, 1.0, smoothstep(0.0, 0.07, Rs.y));
     if (F > 0.025) {
         bool best = step > 3.5;
-        int steps = best ? 32 : (step > 2.5 ? 24 : (low ? 11 : 14));
-        ScreenHit hit = traceScreen(P, R, 1100.0, steps, step > 2.5 ? 0.6 : 0.4 + 0.6 * jitter, frame, sceneDepth);
+        // Fewer steps, and less of a blur, where the water hardly mirrors at all (looking down into it).
+        bool faint = F < 0.09;
+        int steps = best ? (faint ? 14 : 24) : (step > 2.5 ? (faint ? 12 : 18) : (low ? 11 : 14));
+        ScreenHit hit = traceScreen(P, R, 1100.0, steps, 0.6, frame, sceneDepth);
         if (hit.sure > 0.0) {
             float spread = (0.006 + sigma * 0.75) * hit.t / (hit.t + camDist);
-            float3 seen = smearedScene(sceneColor, hit.uv, spread, step > 2.5 ? (best ? 6 : 4) : (low ? 1 : 2), jitter);
+            float3 seen = smearedScene(sceneColor, hit.uv, spread, step > 2.5 ? (best && !faint ? 6 : 4) : 1, jitter);
             reflected = mix(reflected, seen, hit.sure);
         }
     }
@@ -305,11 +312,15 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
     float dd = NoH * NoH * (a2 - 1.0) + 1.0;
     float D = a2 / (M_PI_F * dd * dd);
     float Fs = 0.02 + 0.98 * pow(1.0 - saturate(dot(V, H)), 5.0);
-    // It breaks into sparks, there one moment and gone the next.
-    float spark = detail.sample(linearRepeat, P.xz / 1.31 + time * float2(0.21, 0.13), level(0.0)).b
-                * detail.sample(linearRepeat, P.xz / 1.07 - time * float2(0.17, 0.19), level(0.0)).b;
-    float glitter = mix(0.35, 1.0, smoothstep(0.10, 0.30, spark)) * mix(1.0, smoothstep(0.14, 0.40, spark) * 3.0, saturate(sigma * 9.0));
-    float3 glint = frame.sunColor * (D * Fs * 0.25 / max(NoV, 0.05) * glitter * saturate(dot(N, frame.sunDir)) * shadow);
+    float3 glint = frame.sunColor * (D * Fs * 0.25 / max(NoV, 0.05) * saturate(dot(N, frame.sunDir)) * shadow);
+    // It breaks into sparks, there one moment and gone the next. (Looked up only where there is any glint to break up:
+    // far off, at full detail, it is dear.)
+    if (max(glint.r, max(glint.g, glint.b)) > 0.004) {
+        float fine = low ? 2.0 : 0.0;
+        float spark = detail.sample(linearRepeat, P.xz / 1.31 + time * float2(0.21, 0.13), level(fine)).b
+                    * detail.sample(linearRepeat, P.xz / 1.07 - time * float2(0.17, 0.19), level(fine)).b;
+        glint *= mix(0.35, 1.0, smoothstep(0.10, 0.30, spark)) * mix(1.0, smoothstep(0.14, 0.40, spark) * 3.0, saturate(sigma * 9.0));
+    }
     // Bright enough to bloom, and still the sun's own colour.
     glint *= min(1.0, 7.0 / max(max(glint.r, glint.g), max(glint.b, 1e-3)));
     if (frame.lampInfo.x > 0.0) glint += waterLamps(P, N, V, NoV, max(a2, 0.004), frame);

@@ -37,14 +37,16 @@ static ScreenHit traceScreen(float3 P, float3 R, float reach, int steps, float j
     float prev = 0.0, prevZ = c0.w;
     for (int i = 0; i < steps; ++i) {
         float f = (float(i) + jitter) / float(steps);
-        f = f * (0.35 + 0.65 * f) * end;
+        // The last at the very end: what stands hundreds of metres off is met in the last few hundredths of the line.
+        f = i == steps - 1 ? end : f * (0.35 + 0.65 * f) * end;
         float2 q = a + d * f;
         float z = 1.0 / mix(k0, k1, f);
         float sz = sceneViewZ(depthTex, q, near);
         if (z > sz && sz > 0.0) {
             if (z - sz < (z - prevZ) + 0.5 + 0.03 * z) {
                 float lo = prev, hi = f;
-                for (int k = 0; k < 5; ++k) {
+                // (Halved as often as it takes to land within the tolerance below: more after a longer step.)
+                for (int k = 0; k < (steps < 16 ? 8 : 6); ++k) {
                     float m = (lo + hi) * 0.5;
                     float zm = 1.0 / mix(k0, k1, m);
                     if (zm > sceneViewZ(depthTex, a + d * m, near)) hi = m; else lo = m;

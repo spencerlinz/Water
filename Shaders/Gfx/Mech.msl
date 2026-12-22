@@ -102,6 +102,53 @@ static float mechLine(float d, float w, float px) {
     return (1.0 - smoothstep(s * 0.7, s * 0.7 + max(px, w * 0.35), abs(d))) * min(1.0, w / s);
 }
 
+/// The numbers and names stencilled big on the hulls (MechNumbers.msl), at every step: `code` is eight times the first of this
+/// part's, and how many it has. Sharp at any distance, its edges bitten and its paint flaking, a breath of overspray round it.
+static void mechNumbers(thread float3 &albedo, thread float &rough, thread float &metal, float3 at, float3 n, int code,
+                        texture2d<float> grunge, texture2d<float> decals) {
+    float3 ax = dfdx(at), ay = dfdy(at);
+    for (int i = code / 8, end = min(i + code % 8, 18); i < end; ++i) {
+        constant MechNumber &m = MECH_NUMBERS[i];
+        float3 v = at - m.at.xyz, out = cross(m.across.xyz, m.up.xyz);
+        if (abs(dot(v, out)) > 0.02 || dot(n, out) < 0.9) continue;
+        // In half rows of the sheet, down it.
+        float2 l = float2(dot(v, m.across.xyz), -dot(v, m.up.xyz)) / m.at.w;
+        float wide = m.up.w > 0.5 ? 4.0 : 2.0;
+        if (abs(l.x) > wide * 0.98 || abs(l.y) > 0.98) continue;
+        float2 lx = float2(dot(ax, m.across.xyz), -dot(ax, m.up.xyz)) / m.at.w, ly = float2(dot(ay, m.across.xyz), -dot(ay, m.up.xyz)) / m.at.w;
+        float in_ = (decals.sample(linearClamp, float2(m.across.w, m.up.w) + l * 0.125, gradient2d(lx * 0.125, ly * 0.125)).g - 0.5) * 48.0;
+        float size = m.at.w * 3.0;
+        float2 w = l * size + float(i) * 0.37;
+        float4 near_ = grunge.sample(mechTile, w / 0.70, gradient2d(lx * size / 0.70, ly * size / 0.70));
+        float broad = grunge.sample(mechTile, w / 2.9 + 0.4, gradient2d(lx * size / 2.9, ly * size / 2.9)).r;
+        // (`in_` is in the sheet's own pixels, some three millimetres each on the biggest.)
+        float bitten = in_ - 6.0 * smoothstep(0.62, 0.98, near_.r) - 2.5 * (near_.a - 0.5);
+        float dot_ = max(max(length(lx), length(ly)) * 128.0, 0.6);
+        float paint = saturate(bitten / dot_ + 0.5);
+        float worn = 0.07 + 0.30 * smoothstep(0.45, 0.95, broad);
+        paint *= 1.0 - 0.92 * smoothstep(1.0 - worn, 1.0 - worn + 0.05, near_.r);
+        paint = max(paint * 0.95, 0.10 * exp(min(in_, 0.0) / 5.0) * step(-20.0, in_));
+        float3 ink = m.up.w > 0.8 ? float3(0.50, 0.31, 0.03) : float3(0.49, 0.47, 0.41);
+        albedo = mix(albedo, ink * (0.74 + 0.40 * near_.a) * (1.0 - 0.22 * smoothstep(0.35, 0.9, broad)), paint);
+        rough = mix(rough, 0.62, paint * 0.7);
+        metal *= 1.0 - paint;
+    }
+}
+
+/// A run of oil or rust down painted steel, one place in `apart` metres: some have one (`share`) and each its own length and
+/// width; it starts sharply at `from` under the seam (a screw, or the seam itself), wanders, breaks up and gives out.
+static float mechRun(float x, float down, float from, float apart, float astray, float share, float id, float pix, float4 g1, float4 g3) {
+    float k = round(x / apart);
+    float h = mechHash(id * 131.7 + k * 7.31), h2 = fract(h * 57.7), h3 = fract(h * 131.9), h4 = fract(h * 313.7);
+    if (h > share) return 0.0;
+    float t = (down - from) / mix(0.16, 1.05, h2 * h2);
+    if (t < 0.0 || t > 1.0) return 0.0;
+    float off = x - (k + astray * (h3 - 0.5)) * apart + ((g1.a - 0.5) * 0.020 + sin(down * 8.0 + h2 * 40.0) * 0.006) * t;
+    float w = mix(0.010, 0.036, h4) * (1.0 - 0.5 * t), broad = max(w, pix * 0.8);
+    float broken = smoothstep(0.20, 0.60, mix(g3.r, g1.r, 0.4) + 0.55 * (1.0 - t));
+    return exp(-off * off / (broad * broad)) * (w / broad) * pow(1.0 - t, 1.2) * broken * mix(0.35, 1.0, fract(h * 711.3));
+}
+
 /// Whether it gave the surface's own light (`glow`), rather than leave it to its picture.
 static bool mechSurface(thread float3 &albedo, thread float &rough, thread float &metal, thread float &ao, thread float &specular,
                         thread float3 &N, thread float3 &glow, SceneOut in, float camDist,
@@ -132,6 +179,13 @@ static bool mechSurface(thread float3 &albedo, thread float &rough, thread float
             return true;
         }
         glow = e * draw.hairChain.w;
+    }
+    float muddy = draw.mech.w;
+    if (!inside && muddy >= 2.0) {
+        int code = int(muddy * 0.5);
+        muddy -= 2.0 * float(code);
+        float3x3 R = float3x3(draw.model[0].xyz, draw.model[1].xyz, draw.model[2].xyz);
+        mechNumbers(albedo, rough, metal, in.local, normalize(in.normal * R), code, grunge, decals);
     }
     // The rest is for the two top steps of the graphics slider.
     if (frame.gfx.x < 2.5) return lights;
@@ -371,6 +425,24 @@ static bool mechSurface(thread float3 &albedo, thread float &rough, thread float
     float down = upright * T.grime;
     float runs = down * saturate(g1.b * (0.20 + 1.15 * exp(-top / 0.42)) + g2.b * (0.30 + 0.35 * exp(-top / 0.9)) * 0.8);
     float film = T.grime * (0.10 + 0.22 * smoothstep(0.45, 0.95, g2.r) + 0.30 * edging * g1.r);
+    // On paint that shows it, nothing so even: single runs from a screw here and a seam there, dirt in patches and under the
+    // seams, clean steel between. (An even grain down a pale plate looks like planks.)
+    float pale = inside ? 0.0 : painted * smoothstep(0.035, 0.075, lum);
+    if (pale > 0.0) {
+        float single = 0.0, under = 0.0;
+        if (plated > 0.01 && upright > 0.0) {
+            float x = p.at.x + p.half_.x;
+            if (T.bolt > 0.0 && fract(p.id * 5.7) < 0.78) {
+                float inset = T.gap + T.bolt * 2.6, along = 2.0 * (p.half_.x - inset);
+                single = mechRun(x - inset, top, inset, along / max(floor(along / (T.bolt * 13.0)), 1.0), 0.0, 0.36, p.id, pix, g1, g3);
+            }
+            single = max(single, mechRun(x, top, 0.0, 0.37, 0.55, 0.50, p.id + 3.3, pix, g1, g3)) * plated * upright;
+            under = exp(-top / 0.09) * smoothstep(0.40, 0.85, mix(g1.r, g2.r, 0.5)) * plated * upright;
+        }
+        float patch_ = smoothstep(0.55, 0.95, g2.r) * (0.35 + 0.65 * g1.r);
+        runs = mix(runs, single * min(T.grime * 2.6, 0.95), pale);
+        film = mix(film, T.grime * (0.06 + 0.50 * patch_ + 0.75 * under + 0.30 * edging * g1.r), pale);
+    }
     float runShow = saturate(runs * 0.85 + film * (inside ? 0.4 : 0.8));
     albedo = mix(albedo, mix(T.run, albedo * T.run * 4.0, 0.35), runShow);
     rough = mix(rough, coat <= 2 ? 0.42 : 0.72, runShow * 0.6);
@@ -383,12 +455,12 @@ static bool mechSurface(thread float3 &albedo, thread float &rough, thread float
     metal *= 1.0 - saturate(lies) * 0.7;
 
     // Mud: caked round the feet, thinning to splashes up the shins.
-    if (draw.mech.w > 0.0 && !inside) {
+    if (muddy > 0.0 && !inside) {
         float high = in.local.y * 3.0;
-        float m = draw.mech.w * (1.0 - smoothstep(0.1, 2.1, high));
+        float m = muddy * (1.0 - smoothstep(0.1, 2.1, high));
         float f = mix(g1.r, g2.r, 0.45);
         float caked = smoothstep(1.0 - m * 0.72 - soft * 0.7, 1.02 - m * 0.72 + soft * 0.7, f) * step(0.01, m);
-        float haze = draw.mech.w * (1.0 - smoothstep(0.2, 3.6, high)) * (0.35 + 0.5 * g2.a);
+        float haze = muddy * (1.0 - smoothstep(0.2, 3.6, high)) * (0.35 + 0.5 * g2.a);
         float3 mud = float3(0.150, 0.117, 0.080) * (0.55 + 0.85 * g1.a);
         albedo = mix(albedo, mud * 1.12, saturate(haze) * 0.62);
         albedo = mix(albedo, mud, caked);

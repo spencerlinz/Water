@@ -540,6 +540,7 @@ static void zombieSurface(thread float3 &albedo, thread float &rough, thread flo
 
 #include "Gfx/MechScreens.msl"
 #include "Gfx/MechCab.msl"
+#include "Gfx/MechNumbers.msl"
 #include "Gfx/Mech.msl"
 
 fragment float4 scene_fs(SceneOut in [[stage_in]],

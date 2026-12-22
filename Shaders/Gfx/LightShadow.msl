@@ -2,6 +2,9 @@
 // shade falls (percentage-closer soft shadows), over three cascades: the close one, a middle one (`frame.shadowMid`,
 // slice 2) and the wide one. `shadowAt` (Shaders.msl) hands over to `sunShadow` there.
 
+// Kept a call of its own: put into every shader that uses it, it slows the steps that never take it as well.
+#define LIGHT_APART __attribute__((noinline))
+
 // A pattern that is different from each pixel to the next and evens out over a few: turns the taps below.
 static float lightNoise(float3 world, constant FrameUniforms &frame) {
     float4 c = frame.viewProj * float4(world, 1.0);
@@ -62,7 +65,7 @@ static float sunShadowIn(float3 world, float3 n, int slice, constant matrix_floa
 }
 
 // `leaves`: a crown's worth of small ragged surfaces, drawn many deep, where a few taps look like many.
-static float sunShadow(float3 world, float3 n, float camDist, constant FrameUniforms &frame, depth2d_array<float> map, bool leaves = false) {
+LIGHT_APART static float sunShadow(float3 world, float3 n, float camDist, constant FrameUniforms &frame, depth2d_array<float> map, bool leaves = false) {
     float noise = lightNoise(world, frame);
     int looks = leaves ? 4 : 8;
     int taps = leaves ? 5 : camDist > 45.0 ? 7 : frame.gfx.x > 3.5 ? 14 : 9;

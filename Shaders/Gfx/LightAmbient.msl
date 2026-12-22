@@ -2,6 +2,9 @@
 // sunlight thrown back up by the ground and walls round about (a volume of it round the eye at the top steps,
 // `LightBounce.msl`; a plain guess elsewhere).
 
+// Whether a pixel is lit the plain way (steps 0 to 2).
+#define LIGHT_PLAIN(frame) ((frame).gfx.x < 2.5)
+
 // The sky's light, and what the ground gives back of it, on a surface facing `n`: as a radiance, so a surface shows
 // albedo times this.
 static float3 skyLight(float3 n, constant FrameUniforms &frame) {
@@ -76,12 +79,8 @@ static float2 mirrorShare(float rough, float NoV) {
 
 static float3 wetHorizon(float3 env, float3 R, float3 geomN, constant FrameUniforms &frame);   // Rain.msl
 
-// All the light on a surface that isn't the sun's or a lamp's: diffuse, and the sky and the ground mirrored in it.
-// `grey`: how much of the sky's blue its reflection loses, for want of any scenery in it. `warm`: a colour the light on it
-// is drawn toward (rgb) and how far (a), for skin, cloth and the gun in hand, and `gain` how much more they get. `glass`: a
-// building's glass, whose own shader takes the plain sky's reflection off again to put the street in: it gets just that.
-// `street`: standing in the open, so what is wet and flat mirrors the street's skyline. `light`: the diffuse light, given back.
-static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
+// `indirectLight` (below) at the top two steps.
+LIGHT_APART static float3 indirectFull(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
                             float3 V, float NoV, float3 world, float grey, float4 warm, float gain, bool glass, bool street,
                             constant FrameUniforms &frame, texture2d<float> sky, thread float3 &light) {
     Bounce b = bounceAt(world, geomN, frame);
@@ -118,9 +117,39 @@ static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float ro
     return color + env * (F0 * ab.x + ab.y * spec);
 }
 
+// All the light on a surface that isn't the sun's or a lamp's: diffuse, and the sky and the ground mirrored in it.
+// `grey`: how much of the sky's blue its reflection loses, for want of any scenery in it. `warm`: a colour the light on it
+// is drawn toward (rgb) and how far (a), for skin, cloth and the gun in hand, and `gain` how much more they get. `glass`: a
+// building's glass, whose own shader takes the plain sky's reflection off again to put the street in: it gets just that.
+// `street`: standing in the open, so what is wet and flat mirrors the street's skyline. `light`: the diffuse light, given back.
+static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
+                            float3 V, float NoV, float3 world, float grey, float4 warm, float gain, bool glass, bool street,
+                            constant FrameUniforms &frame, texture2d<float> sky, thread float3 &light) {
+    if (LIGHT_PLAIN(frame)) {
+        // Steps 0 to 2: the same light with nothing known of what stands round about, for no more than it used to cost.
+        float shut = 0.5 * saturate(1.0 - skyVis);
+        float3 under = frame.groundSun.rgb * (frame.groundSun.w * skyVis);
+        light = skyLight(N, frame) * (frame.ambient * skyVis) + under * (0.5 - 0.5 * N.y)
+            + float3(frame.skySH[0].w, frame.skySH[1].w, frame.skySH[2].w) * (frame.ambient * shut);
+        light = mix(light, dot(light, float3(0.3, 0.6, 0.1)) * warm.rgb, warm.a) * gain;
+        float3 R = reflect(-V, N);
+        float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
+        env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), grey);
+        if (street && frame.weather.x > 0.0) env = wetHorizon(env, R, geomN, frame);
+        float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
+        float3 down = glass ? skyAmbient(float3(0.0, -1.0, 0.0), sky) * (0.55 * frame.ambient)
+                            : float3(frame.skySH[0].w - frame.skySH[0].y, frame.skySH[1].w - frame.skySH[1].y, frame.skySH[2].w - frame.skySH[2].y) * frame.ambient + under;
+        env = mix(env * frame.ambient, max(down, 0.0), below) * (max(skyVis, 0.35) * occl);
+        float2 ab = mirrorShare(rough, NoV);
+        return diffuseColor * light * occl + env * (F0 * ab.x + ab.y * spec);
+    }
+    return indirectFull(diffuseColor, F0, spec, rough, occl, skyVis, N, geomN, V, NoV, world, grey, warm, gain, glass, street, frame, sky, light);
+}
+
 // How much of a pixel's light is this kind, for the occlusion and contact shadows laid over the picture afterwards
 // (`light_apply_fs`): goes in the picture's alpha. `all` is before the haze, `keep` how much of it the haze leaves.
 static float indirectShare(float3 indirect, float3 all, float keep, constant FrameUniforms &frame) {
+    if (frame.gfx.x < 1.5) return 1.0;    // (nothing is laid over it there)
     const float3 l = float3(0.3, 0.6, 0.1);
     return saturate(dot(indirect, l) * keep / max(dot(all, l) * keep + dot(frame.fogColor, l) * (1.0 - keep), 1e-5));
 }

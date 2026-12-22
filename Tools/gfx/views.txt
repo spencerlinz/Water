@@ -11,17 +11,17 @@ st_sixth_night       | night    | 188,~1.65,-218    | 214,~4,-227
 st_sixth_storm       | storm    | 188,~1.65,-218    | 260,~4,-222
 st_rainey            | own      | 400,~1.65,292     | 398,~8,160
 # Buildings
-bl_tower_foot        | own      | -20,~1.7,112      | -46,61,82
-bl_tower_glass       | golden   | 100,~1.7,58       | 122,46,85
-bl_brick             | own      | -222.5,~1.7,-298  | -228.5,26,-312
-bl_office            | overcast | -394,~1.7,-45     | -399,24,-33
-bl_capitol           | own      | -4,~1.7,-864      | 0,42,-846
-bl_house             | own      | 731,~1.7,1704     | 734,47,1715
-bl_house_street      | golden   | 654,~2.5,1655     | 734,48,1720
-bl_warehouse         | own      | 954,~1.7,-585     | 959,22.7,-572
-in_office            | own      | -284,26.6,-236    | -278,26.2,-233
-in_looking_out       | own      | -225.1,24.85,-314.6 | -224.5,24.95,-311.6
-in_night             | night    | -284,26.6,-236    | -278,26.2,-233
+bl_tower_foot        | own      | -20,~1.7,112      | -46,~43,82
+bl_tower_glass       | golden   | 100,~1.7,58       | 122,~28,85
+bl_brick             | own      | -222.5,~1.7,-298  | -228.5,~8,-312
+bl_office            | overcast | -394,~1.7,-45     | -399,~6,-33
+bl_capitol           | own      | -4,~1.7,-864      | 0,~11,-846
+bl_house             | own      | 731,~1.7,1704     | 734,~4,1715
+bl_house_street      | golden   | 654,~2.5,1655     | 734,~5,1720
+bl_warehouse         | own      | 954,~1.7,-585     | 959,~3.4,-572
+in_office            | own      | -225.1,42,-312.5 | -231,41.6,-317
+in_looking_out       | own      | -225.1,42,-314.6 | -224.5,42.1,-311.6
+in_night             | night    | -225.1,42,-312.5 | -231,41.6,-317
 # Nature and water
 na_liveoak           | own      | -848,~1.7,-1867.5 | -863,~6,-1872
 na_street_of_trees   | morning  | -784,~8,-1860     | -820,~4,-1880

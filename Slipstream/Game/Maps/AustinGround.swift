@@ -228,7 +228,8 @@ enum AustinRelief {
                 let wf = smoothstep(-812, -1080, x)
                 if wf > 0 {
                     let (r, k) = AustinRelief.ridges(x / 0.7, z / 0.7)
-                    h += (20 + 42 * r + 18 * k) * wf
+                    // (Lower round Mount Bonnell, so that it stands clear with its lookout at the very top.)
+                    h += (20 + (42 * r + 18 * k) * (1 - 0.85 * AustinRelief.gauss(x + 900, z + 620, 130, 170))) * wf
                 }
                 h += 16 * smoothstep(600, 760, z) * smoothstep(-700, -840, x)
                 h += 82 * AustinRelief.gauss(x + 900, z + 620, x < -900 ? 75 : 60, 120)
@@ -236,9 +237,9 @@ enum AustinRelief {
                 let wf = smoothstep(-1165, -1640, x)
                 if wf > 0 {
                     let (r, k) = AustinRelief.ridges(x, z)
-                    h += (28 + 58 * r + 24 * k) * wf
+                    h += (28 + (58 * r + 24 * k) * (1 - 0.85 * AustinRelief.gauss(x + 1560, z + 820, 190, 260))) * wf
                 }
-                h += 100 * AustinRelief.gauss(x + 1560, z + 820, x < -1560 ? 95 : 105, 235)
+                h += 104 * AustinRelief.gauss(x + 1560, z + 850, x < -1560 ? 95 : 105, z < -850 ? 160 : 235)
             }
             // Past the edge of the map the ground climbs into ranges of hills that close the view all round, the highest
             // in the west.

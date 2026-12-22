@@ -140,7 +140,7 @@ final class LightField {
         // What a whole sky gives is less than these pictures' brightest part makes it look, and a camera out in it is set
         // for it: any day's sky is raised, most under a bright sun (see `sun`), so shade keeps its colours. Night's isn't.
         let day = simd_clamp((dot(u.sunColor, float3(0.3, 0.6, 0.1)) - 0.3) / 1.5, 0, 1)
-        let gain = 1.25 + 0.6 * simd_clamp((skyUp - 0.02) / 0.08, 0, 1) + 0.25 * day
+        let gain = 1.25 + 0.25 * simd_clamp((skyUp - 0.02) / 0.08, 0, 1) + 0.2 * day
         withUnsafeMutableBytes(of: &u.skySH) { $0.copyBytes(from: skyPacked.map { $0 * gain }.withUnsafeBytes { Array($0) }) }
         let up = Swift.max(u.sunDir.y, 0)
         u.groundSun = float4(LightField.groundAlbedo * u.sunColor * (up / .pi), sunlitGround)

@@ -1556,7 +1556,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
                 emit *= 1.0 - soot;
             }
             if (burnt > 0.0) emit += emberGlow(in.world, frame.time) * burnt;
-            return float4(roomShade(albedo, rough, metal, specular, occl, emit, N, in.world, Ng, frame, sky, shadowMap), 1.0);
+            return float4(roomShade(albedo, rough, metal, specular, occl, emit, N, in.world, Ng, frame, sky, shadowMap), 0.8);   // (the rest is its lamps')
         }
     }
     float3 albedo, N;

@@ -75,7 +75,8 @@ fragment float4 light_ao_fs(SkyOut in [[stage_in]],
                 if (sd > 0.55) continue;
                 float3 v = lpPos(side == 0 ? uv + off : uv - off, sd, lp) - P;
                 float dist = length(v);
-                float w = saturate((1.0 - dist / R) * 1.6);
+                // (What hangs well in front, a duct under a ceiling seen aslant, is not solid all the way back to it.)
+                float w = saturate((1.0 - dist / R) * 1.6) * (1.0 - smoothstep(0.35, 1.1, dot(v, V)));
                 h[side] = max(h[side], mix(low[side], dot(v, V) / max(dist, 1e-4), w));
             }
         }
@@ -85,7 +86,8 @@ fragment float4 light_ao_fs(SkyOut in [[stage_in]],
         float cn = cos(n), sn = sin(n);
         sum += len * ((cn + 2.0 * h0 * sn - cos(2.0 * h0 - n)) + (cn + 2.0 * h1 * sn - cos(2.0 * h1 - n))) * 0.25;
     }
-    float ao = saturate(sum / float(slices));
+    // (Never black: what is nearest gives back some light of its own.)
+    float ao = mix(0.2, 1.0, saturate(sum / float(slices)));
 
     // Toward the sun a few tens of centimetres: does anything drawn stand in the way?
     float contact = 1.0;

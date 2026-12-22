@@ -62,7 +62,10 @@ static float3 nightLight(float3 world, float3 N, float3 V, float NoV, float roug
         float3 L = d * rsqrt(max(d2, 1e-4));
         if (dot(L, N) <= 0.0) continue;
         if (l.shape.z >= 0.0) fall *= nightClear(l.shape.z, -d.xz, frame);
-        if (fall > 0.0) sum += brdf(L, l.color.rgb * fall, N, V, NoV, max(rough, 0.12), F0, diffuseColor, spec);
+        if (fall <= 0.0) continue;
+        // (Below step 3 without its shine, which costs more than all the rest.)
+        if (frame.gfx.x > 2.5) sum += brdf(L, l.color.rgb * fall, N, V, NoV, max(rough, 0.12), F0, diffuseColor, spec);
+        else sum += diffuseColor * l.color.rgb * (fall * dot(L, N) / M_PI_F);
     }
     sum += diffuseColor * round * 0.022;
     return sum;
@@ -73,7 +76,8 @@ static float3 nightLeaves(float3 world, float3 N, float3 albedo, float through, 
     float2 g = (world.xz - frame.nightGrid.xy) * frame.nightGrid.z;
     if (g.x < 0.0 || g.y < 0.0 || g.x >= frame.nightGrid.w || g.y >= frame.nightGrid.w) return float3(0.0);
     uint cell = frame.nightCells[uint(g.y) * uint(frame.nightGrid.w) + uint(g.x)];
-    uint n = min(cell & 0xFFu, min(uint(frame.nightInfo.w), 10u)), first = cell >> 8;
+    bool full = frame.gfx.x > 2.5;
+    uint n = min(cell & 0xFFu, full ? 10u : 3u), first = cell >> 8;
     float3 sum = float3(0.0);
     for (uint k = 0; k < n; ++k) {
         constant NightLightGPU &l = frame.nightLights[frame.nightIndex[first + k]];
@@ -81,7 +85,7 @@ static float3 nightLeaves(float3 world, float3 N, float3 albedo, float through, 
         float d2 = dot(d, d);
         float fall = nightReach(l, world, d, d2, frame);
         if (fall <= 0.0) continue;
-        if (l.shape.z >= 0.0) fall *= nightClear(l.shape.z, -d.xz, frame);
+        if (full && l.shape.z >= 0.0) fall *= nightClear(l.shape.z, -d.xz, frame);
         float NoL = dot(N, d) * rsqrt(max(d2, 1e-4));
         sum += l.color.rgb * fall * (saturate((NoL + 0.4) / 1.4) + saturate(-NoL) * 0.45 * through);
     }
@@ -92,7 +96,7 @@ static float3 nightLeaves(float3 world, float3 N, float3 albedo, float through, 
 // `R` leads, `rough` how far it is smeared. For what mirrors: past where a lamp's light reaches, its reflection is still there.
 static float3 nightGleam(float3 world, float3 R, float rough, constant FrameUniforms &frame) {
     float3 sum = float3(0.0);
-    int n = int(frame.lampInfo.x);
+    int n = min(int(frame.lampInfo.x), frame.gfx.x > 2.5 ? 64 : 8);
     float a = max(rough * rough, 0.012);
     float p = 2.0 / (a * a) * 0.25;
     for (int k = 0; k < n; ++k) {

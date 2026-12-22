@@ -341,7 +341,8 @@ extension Presenter {
         let seed = Float((s.id &* 7919) % 997) / 997
         let t = s.anim.idleT
         let w = s.heldWeapon
-        let suited = s.kit.suit
+        // In the anti-mech suit; and in it with its own pair or the katana in hand (any other gun is held as out of it).
+        let worn = s.kit.suit, suited = s.suitHeld
         let knifeOnly = s.knifeInHand
         let long = !w.isHandgun
         let staged = s.id >= Presenter.lineUpIDBase && s.id < Presenter.emptySuitIDBase
@@ -380,7 +381,7 @@ extension Presenter {
         }
         b.move = damp(b.move, walking ? 1 : 0, walking ? 12 : 9, dt)
         let moveW = b.move
-        b.kneel = damp(b.kneel, crouch * (walking ? 0 : 1) * (suited ? 0.999 : 1), walking ? 11 : 8, dt)
+        b.kneel = damp(b.kneel, crouch * (walking ? 0 : 1) * (worn ? 0.999 : 1), walking ? 11 : 8, dt)
         let kneelW = b.kneel * (1 - special)
 
         // Aimed down the sights; busy with a magazine, a grenade or getting a gun out.
@@ -399,7 +400,7 @@ extension Presenter {
         if s.scoped || s.anim.fireKick > 0.3 || s.anim.hitT < 0.1 || s.triggerHeld || foe { b.calm = 0 }
         let up2: Bool = b.calm < 2.5
         b.ready = damp(b.ready, up2 && !staged ? 1 : 0, up2 ? 16 : 3, dt)
-        let sprinting = suited ? 0 : smoothstep(5.0, 6.4, speed) * (b.calm > 0.35 && !busy && !s.melee.active ? 1 : 0) * (abs(travel) < 1.2 && direction > 0 ? 1 : 0)
+        let sprinting = worn ? 0 : smoothstep(5.0, 6.4, speed) * (b.calm > 0.35 && !busy && !s.melee.active ? 1 : 0) * (abs(travel) < 1.2 && direction > 0 ? 1 : 0)
         b.sprint = damp(b.sprint, grounded ? sprinting : b.sprint, 9, dt)
         let easing = staged || (s.npc && b.calm > 4)
         b.easy = damp(b.easy, easing ? 1 : 0, easing ? 2.5 : 12, dt)
@@ -412,7 +413,7 @@ extension Presenter {
         // The knife's slash and the katana (`PresenterKnife.swift`, `PresenterKatana.swift`).
         s.anim.knifeDraw = knifeOnly ? Swift.min(1, s.anim.knifeDraw + dt / Knife.drawShown) : 0
         s.anim.katanaGuard = damp(s.anim.katanaGuard, s.katana.guarding ? 1 : 0, 16, dt)
-        let cut = knifeOnly ? KnifeSlash.frame(s.melee, ready: true, draw: s.anim.knifeDraw) : s.knifeOut && !suited ? KnifeSlash.frame(s.melee) : SlashFrame()
+        let cut = knifeOnly ? KnifeSlash.frame(s.melee, ready: true, draw: s.anim.knifeDraw) : s.knifeOut && !worn ? KnifeSlash.frame(s.melee) : SlashFrame()
 
         // MARK: in the air and coming down
 
@@ -451,7 +452,7 @@ extension Presenter {
         var g = Gait.at(speed, Gait.upright)
         if crouch > 0.001 { g = Gait.mix(g, Gait.at(speed, Gait.crouched), crouch) }
         // The anti-mech suit bounds along.
-        if suited {
+        if worn {
             g.stride *= lerp(1, 1.3, saturate((speed - 2.5) / 3))
             g.width += 0.05
         }
@@ -684,7 +685,7 @@ extension Presenter {
         let still = (1 - moveW) * (1 - airW) * (1 - special)
         let shift = wander(t * 0.42, seed) * still * lerp(0.35, 1, 1 - ready)
         var drop = lerp(lerp(0.026, 0.016, b.easy), g.drop, moveW)
-        if suited { drop += 0.02 }
+        if worn { drop += 0.02 }
         if knifeOnly { drop += 0.03 * (1 - moveW) }
         drop += 0.012 * aimW * (long ? 1 : 0)
         drop -= g.bob * step2
@@ -892,10 +893,10 @@ extension Presenter {
             s.anim.globals[j] = float4x4(q: k.q[j], t: k.p[j])
         }
         if suited && !handsFree {
-            if (s.katana.drawn || s.katana.drawT > 0) && s.anim.downW < 0.5 {
+            if s.katanaOut && s.anim.downW < 0.5 {
                 s.anim.katana = holdKatana(s, guardW: s.anim.katanaGuard, pose: &pose, globals: &s.anim.globals)
             } else {
-                let guns = holdSuitGuns(pitch: s.pitch, kick: (left: s.anim.fireKick, right: s.anim.rocketKick), pose: &pose, globals: &s.anim.globals)
+                let guns = holdSuitGuns(s, kick: (left: s.anim.fireKick, right: s.anim.rocketKick), pose: &pose, globals: &s.anim.globals)
                 s.anim.suitGunL = guns.left
                 s.anim.suitGunR = guns.right
             }

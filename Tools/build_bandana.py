@@ -17,6 +17,9 @@ import struct
 import sys
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import human_bin  # noqa: E402
 from PIL import Image, ImageFilter
 
 ROOT = os.path.abspath(sys.argv[1])
@@ -193,8 +196,7 @@ def main():
         if "@" in o["id"]:
             continue
         n = o["vertices"]
-        raw = np.fromfile(os.path.join(HUMAN, o["id"] + ".bin"), dtype=np.float32, count=n * 20)
-        verts, skin = raw[:n * 12].reshape(n, 12), raw[n * 12:].reshape(n, 8)
+        verts, skin, _ = human_bin.read(os.path.join(HUMAN, o["id"] + ".bin"), n, o["indices"])
         lead = skin[np.arange(n), np.argmax(skin[:, 4:], axis=1)].astype(int)
         p, nn, uv, idx = build(verts[lead == head, :3].astype(np.float64))
         write("bandana_" + o["id"], p, nn, uv, idx)

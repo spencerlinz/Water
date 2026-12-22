@@ -468,6 +468,7 @@ static void zombieSurface(thread float3 &albedo, thread float &rough, thread flo
 #include "Gfx/MechCab.msl"
 #include "Gfx/MechNumbers.msl"
 #include "Gfx/Mech.msl"
+#include "Gfx/People.msl"
 
 fragment float4 scene_fs(SceneOut in [[stage_in]],
                          constant FrameUniforms &frame [[buffer(1)]],
@@ -568,6 +569,10 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     // Indoors: lit by the room (`room.k` how far in).
     RoomLight room = roomLight(in.world, normalize(in.normal), N, V, rough, true, frame, sky);
     in.light.a *= 1.0 - room.k;
+    // Skin, cloth, a gun: what people are made of (Gfx/People.msl).
+    PeopleLook people;
+    bool isPeople = draw.cloak.z > 0.5;
+    if (isPeople) people = peopleSurface(albedo, rough, metal, sceneSpecular, ao, N, normalize(in.normal), in, arm, camDist, hairCover, frame, draw);
     // Out in the rain: wet, and the map's own floors (drawn without a model's baked light) with puddles on them.
     if (frame.weather.x > 0.0 && draw.viewModel < 0.5) {
         rainSurface(albedo, rough, sceneSpecular, N, normalize(in.normal), in.world, in.light.a, camDist,
@@ -585,7 +590,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     if (draw.viewModel > 0.5) shadow *= vmShadowAt(in.world, normalize(in.normal), frame, vmShadowMap);
     color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     bool skin = subsurface > 0.5;
-    if (subsurface > 0.0) {
+    if (subsurface > 0.0 && !isPeople) {
         // Skin: sunlight carries on a little past the shadow line, reddened by the blood under it.
         float NoLs = dot(N, frame.sunDir);
         float bleed = max(saturate((NoLs + 0.45) / 1.45) - saturate(NoLs), 0.0);
@@ -602,6 +607,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     if (skin) {
         // Shaded by a blue sky alone skin looks bruised: light scattered under it comes back out warm.
         ambient = mix(ambient, ambientLum * float3(1.07, 0.97, 0.88), 0.75);
+    } else if (isPeople) {
+        ambient = peopleShade(ambient, ambientLum);
     } else if (draw.viewModel > 0.5) {
         // The gun and arms fill the screen: the sky's full blue in their shade reads as purple on tan cloth.
         ambient = mix(ambient, float3(ambientLum), 0.45);
@@ -647,6 +654,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         fall = fall * fall / (1.0 + dist * dist * 0.5);
         if (fall > 0.0) color += brdf(d / max(dist, 1e-3), frame.lightColor[i].rgb * fall, N, V, NoV, rough, F0, diffuseColor, spec);
     }
+
+    if (isPeople) color += peopleLight(people, N, normalize(in.normal), V, NoV, albedo, rough, shadow, ambient, skyVis, ao, in.world, in.uv, sky, frame, draw);
 
     // A faint light round the silhouette, brighter where the surface turns away: how a squadmate stands out a little.
     if (draw.rim.a > 0.0) {

@@ -1686,6 +1686,19 @@ enum Headless {
         print(String(format: "%@: hands %@, closest %@ at %.1f mm", name, closest.0 < 0 ? "OVERLAP" : "clear", closest.1, closest.0 * 1000))
     }
 
+    /// With `--time`, prints what a picture costs the GPU: the middle of 24 tries.
+    private static func timed(_ name: String, _ renderer: Renderer, _ frame: RenderFrame, _ width: Int, _ height: Int) {
+        guard CommandLine.arguments.contains("--time") else { return }
+        var ms: [Double] = []
+        for _ in 0..<24 {
+            guard let cb = renderer.render(frame: frame, width: width, height: height) else { return }
+            cb.commit()
+            cb.waitUntilCompleted()
+            ms.append((cb.gpuEndTime - cb.gpuStartTime) * 1000)
+        }
+        print(String(format: "gpu %.2f ms  %@", ms.sorted()[ms.count / 2], name))
+    }
+
     static func fpShots(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -1726,6 +1739,7 @@ enum Headless {
                 cb.commit()
                 cb.waitUntilCompleted()
                 renderer.savePNG(to: "\(directory)/\(name).png")
+                timed(name, renderer, frame, W, H)
             }
         }
         func place(_ at: float3, yaw: Float) {
@@ -2157,6 +2171,10 @@ enum Headless {
         }
         let who = argument("--as") ?? CharacterRoster.all[CharacterRoster.all.count - 1].id
         let beside = argument("--beside")
+        if let weather = argument("--weather").flatMap({ Weather(key: $0) }) {
+            map.setWeather(weather)
+            renderer.apply(environment: map.environment, area: map.playArea)
+        }
         let pistol = CommandLine.arguments.contains("--pistol")
         presenter.showLineUp = true
         for _ in 0..<60 { presenter.buildFrame(frame, dt: 1 / 30) }
@@ -2196,6 +2214,7 @@ enum Headless {
                 cb.commit()
                 cb.waitUntilCompleted()
                 renderer.savePNG(to: "\(directory)/\(who)_\(name).png")
+                timed("\(who)_\(name)", renderer, frame, 2560, 1440)
             }
         }
         func joint(_ j: Int) -> float3 {
@@ -2206,6 +2225,9 @@ enum Headless {
         for (name, turn) in [("full_front", Float(0)), ("full_quarter", 0.7), ("full_left", .pi / 2), ("full_back", .pi), ("full_right", -.pi / 2)] {
             shot(name, at: middle, turn: turn, distance: 3.3, fov: 0.6)
         }
+        // The lighter versions drawn further off, seen through a long lens.
+        shot("far_10m", at: middle, turn: 0.7, distance: 10, fov: 0.2)
+        shot("far_25m", at: middle, turn: 0.7, distance: 25, fov: 0.08)
         place(apart: false)
         let head = joint(rig.head) + float3(0, 0.085, 0.02)
         let chest = joint(rig.spine2) + float3(0, 0.02, 0)

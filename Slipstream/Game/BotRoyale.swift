@@ -556,7 +556,7 @@ extension BotBrain {
                 cands.append((i, value, length(item.pos - me.pos)))
             }
         }
-        if up { cands.removeAll { abs(r.loot[$0.i].pos.y - me.pos.y) > 3 } }
+        if up { cands.removeAll { abs(r.loot[$0.i].pos.y - me.pos.y) > 1.5 || $0.d > 30 } }
         guard !cands.isEmpty else { return nil }
         cands.sort { $0.value / (1 + $0.d * 0.08) > $1.value / (1 + $1.d * 0.08) }
         let local = r.local
@@ -580,6 +580,9 @@ extension BotBrain {
                     continue
                 }
                 walk = w
+            } else if up {
+                // (Maybe on the next roof over.)
+                continue
             } else if let nav = r.nav, !nav.passable(item.pos) {
                 continue
             }

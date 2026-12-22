@@ -350,7 +350,8 @@ final class LocalNav {
         if down >= 0 && columnFree(k, height[down] + 0.02, y + LocalNav.headroom) {
             let fall = y - height[down]
             if fall <= 1.2 { return (down, 1.5) }
-            if columnFree(k, y + LocalNav.headroom, y + 60) { return (down, 8) }
+            // (Or a long way down, from a ledge under an overhang: no stairwell is that deep.)
+            if fall > 8 || columnFree(k, y + LocalNav.headroom, y + 60) { return (down, 8) }
         }
         return (-1, 0)
     }

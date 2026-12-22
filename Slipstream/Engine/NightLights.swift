@@ -126,6 +126,7 @@ final class NightLights {
             }
         }
         guard !sources.isEmpty else { return }
+        if let c = map.city { hangOnWalls(c) }
         let walls = map.city.map { NightLights.wallRows($0, &sources) } ?? NightLights.wallRows(map.world, &sources)
         let half = map.city?.half ?? Swift.max(abs(map.playArea.min.x), abs(map.playArea.max.x), abs(map.playArea.min.z), abs(map.playArea.max.z)) + 30
         let (cells, index) = NightLights.gridded(sources, walls: walls, half: half)
@@ -420,6 +421,32 @@ final class NightLights {
         }
 
         findCars(c)
+    }
+
+    /// A building's lights whose pane or door wasn't told which part it is in go out with the wall nearest them: a shop
+    /// window's or an entrance's lamp left on shone on in the rubble.
+    private func hangOnWalls(_ c: CityModel) {
+        guard let st = c.structure else { return }
+        var hung = 0, loose = 0
+        for k in sources.indices where sources[k].part == 0 && sources[k].lamp < 0 && sources[k].prop < 0 {
+            switch sources[k].kind {
+            case .window, .door, .wash, .beacon, .billboard, .neon: break
+            default: continue
+            }
+            let g = sources[k].gpu.pos, p = float3(g.x, g.y, g.z)
+            var best: UInt32 = 0
+            var near: Float = 3
+            for b in st.buildings(near: AABB(min: p, max: p), margin: 1.5) {
+                for id in st.buildings[Int(b)].parts where st.info(id).kind.isWall {
+                    let r = st.bounds(id)
+                    let d = length(p - simd_clamp(p, r.min, r.max))
+                    if d < near { (near, best) = (d, id) }
+                }
+            }
+            sources[k].part = best
+            if best != 0 { hung += 1 } else { loose += 1 }
+        }
+        print("night lights: \(hung) hung on the wall nearest them, \(loose) on nothing that can come down")
     }
 
     /// The neon signs, and the light each throws on its wall and the pavement.

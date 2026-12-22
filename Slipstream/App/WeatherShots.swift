@@ -58,7 +58,7 @@ enum WeatherShots {
                 cb.waitUntilCompleted()
                 renderer.savePNG(to: "\(directory)/\(name).png")
             }
-            print("\(name): \(frame.particles.count / 6) streaks, \(frame.cityLamps.count) lamps, lightning \(frame.lightning.w)")
+            print("\(name): rain \(frame.rain?.amount ?? 0), \(frame.cityLamps.count) lamps, lightning \(frame.lightning.w)")
         }
         for (place, eye, target) in views {
             for (i, weather) in Weather.allCases.enumerated() where only == nil || weather.key == only {
@@ -172,12 +172,12 @@ enum WeatherShots {
                 f.reset()
                 f.eye = eye
                 fx.build(into: f, environment: map.environment, world: world, city: nil, eye: eye, dt: 1 / 60)
-                n = f.particles.count / 6
+                n = f.rain?.openCells(above: eye.y) ?? 0
             }
             return n
         }
         let outside = drops(at: open)
-        check("it rains round the eye", outside > 300, "\(outside) streaks")
+        check("it rains round the eye", outside > 300, "over \(outside) squares")
         check("the simulation's random numbers are untouched", simRandom.state == 1234)
         // Under a roof: a spot on the ground floor with a roof over it for three metres round, somewhere on the map.
         var roofed: float3?
@@ -202,7 +202,7 @@ enum WeatherShots {
         check("the map has somewhere under a roof", roofed != nil)
         if let p = roofed {
             let under = drops(at: p)
-            check("under a roof less of it falls in view, and it is heard muffled", under < outside && fx.sheltered, "\(under) streaks at \(p)")
+            check("under a roof less of it falls in view, and it is heard muffled", under < outside && fx.sheltered, "over \(under) squares at \(p)")
         }
         fx.thunder.removeAll()
         fx.begin(at: open + float3(600, 0, 0), distance: 600, bolt: true, eye: open)
@@ -218,7 +218,7 @@ enum WeatherShots {
         map.setWeather(.midday)
         f.reset()
         fx.build(into: f, environment: map.environment, world: world, city: nil, eye: open, dt: 1 / 60)
-        check("a clear day draws none of it", f.particles.isEmpty && f.lightning.w == 0 && f.cityLamps.isEmpty)
+        check("a clear day draws none of it", f.particles.isEmpty && f.rain == nil && f.lightning.w == 0 && f.cityLamps.isEmpty)
 
         // At night on Big Austin, the street lights near the eye light the street; by day none do.
         let austin = GameMap(id: .austinKillstreak)

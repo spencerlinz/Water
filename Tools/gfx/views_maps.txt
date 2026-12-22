@@ -1,0 +1,5 @@
+# The other maps: --gfx-shots <dir> --spec Tools/gfx/views_maps.txt --map saltline (eye height over the ground there)
+map_centre   | own    | 0,~1.65,0    | 20,~2,-20
+map_centre_b | own    | 0,~1.65,0    | -20,~2,20
+map_edge     | own    | 30,~1.65,30  | 0,~2,0
+map_high     | own    | 45,~28,45    | 0,~0,0

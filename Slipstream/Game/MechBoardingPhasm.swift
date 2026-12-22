@@ -278,7 +278,7 @@ extension Presenter {
         // The inside: the consoles, grips, saddle and overhead stay put; the desk under the sill rides on the hatch.
         addPiece(look, m, "cab", p.torso, put)
         addPiece(look, m, "hatch_dash", hatch, put)
-        if glassHidden != m.id { addPiece(look, m, "hatch_glass", hatch, put) }
+        addPiece(look, m, "hatch_glass", hatch, put)   // (looked out through: `dressMech` takes it out again)
         if let horns = look.parts["hatch"]?.points, let at = look.parts["torso"]?.points, let body = look.parts["hatch_ram_body"],
            let rod = look.parts["hatch_ram_rod"] {
             let up = p.torso.transformDir(float3(0, 1, 0))

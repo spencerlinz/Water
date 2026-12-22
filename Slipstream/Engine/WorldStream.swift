@@ -23,6 +23,8 @@ final class WorldStream {
         let bytes: Int
         /// A region's far mesh: each of its chunks' index range within it, so one chunk can be drawn from it alone.
         var chunkRanges: [Int: Range<Int>] = [:]
+        /// Where its towers' faces are (`TowerLook`), in order: drawn by `pTower`.
+        var towerRanges: [Range<Int>] = []
     }
 
     /// Distance to a chunk within which it is drawn in full, and within which it is drawn as shells.
@@ -30,6 +32,8 @@ final class WorldStream {
     static let shellRange: Float = 1100
     /// Trees within this are drawn as their models, props within that.
     static let treeModelRange: Float = 250
+    /// The lamps, pipes and pictures in rooms are drawn as near as this.
+    static let dressRange: Float = 35
     static let propRange: Float = 150
     /// Memory for chunk meshes: an eighth of what the GPU may use, between 768 MB and 2 GB. The decorated city needs
     /// about 1 GB around the player at street level; at 768 MB it evicts and rebuilds chunks it is still drawing.
@@ -61,6 +65,8 @@ final class WorldStream {
     let device: MTLDevice
     let city: CityModel
     private let mesher: CityMesher
+    /// The light and the finishes of rooms.
+    private(set) var interiors: InteriorField?
 
     private var heightTex: MTLTexture!
     private var coverTex: MTLTexture!
@@ -69,6 +75,10 @@ final class WorldStream {
     private var artArr: MTLTexture!
     private var normalArr: MTLTexture!
     private var armArr: MTLTexture!
+    /// The natural ground's own textures (`GroundMaterials.swift`).
+    private var ground: GroundMaterials?
+    /// What walls and roofs are made of (`WallSurfaces`, Shaders/Gfx/Walls.msl).
+    private var wallTex: MTLTexture?
     private var uniforms: MTLBuffer!
     private var gridVB: MTLBuffer!
     private var gridIB: MTLBuffer!
@@ -77,6 +87,12 @@ final class WorldStream {
     /// For chunks with holes blown in their walls (`CityDamage`): what is in a hole is left out, of the scene and of the
     /// shadows.
     private var pCityHoles, pCityShadowHoles: MTLRenderPipelineState?
+    /// The towers' faces (`Shaders/Gfx/Towers.msl`), and with holes in them; and the towers as they are seen in each
+    /// other's glass (`TowerLook.reflected`), and how many parts were down when that was last worked out.
+    private var pTower, pTowerHoles: MTLRenderPipelineState?
+    private var towersSeen: MTLBuffer?
+    private var towersSeenDown = -1
+    private lazy var towerBlocks = TowerLook.blocks(city, looks: mesher.looks)
     /// The same four for a chunk with street lights in it that aren't standing as they were built (`StreetLightField`).
     private var pCityLights, pCityShadowLights, pCityHolesLights, pCityShadowHolesLights: MTLRenderPipelineState?
     /// How every street light that isn't is drawn, each chunk's together, as last taken from the city's (a few buffers
@@ -142,6 +158,8 @@ final class WorldStream {
     private var propModels: [Model] = []
     /// The buildings' window units, trim and glass (`FacadeStream`), drawn on the chunks drawn in full.
     private(set) var facades: FacadeStream?
+    /// The doors in the buildings' doorways (`DoorStream`).
+    private(set) var doors: DoorStream?
     private var fullChunks: [Int] = []
     /// The props, drawn by their own renderer (LODs, fades) rather than as the plain instances below.
     private(set) var props: PropField?
@@ -231,6 +249,8 @@ final class WorldStream {
         uploadGround()
         let t1 = Date()
         buildMaterialArrays(queue: queue, library: library)
+        ground = GroundMaterials(device: device, queue: queue, library: library)
+        wallTex = WallSurfaces.texture(device: device, queue: queue, library: library)
         let t2 = Date()
         buildTerrainGrid()
         buildNodeLevels()
@@ -251,7 +271,9 @@ final class WorldStream {
             print(String(format: "water mesh in %.2fs", Date().timeIntervalSince(tw)))
         }
         writeUniforms()
+        interiors = InteriorField(device: device, city: city)
         facades = FacadeStream(device: device, queue: queue, library: library, city: city)
+        doors = DoorStream(device: device, queue: queue, library: library, city: city)
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
         // Every region's far mesh straight away: they are small, and they are what is drawn until anything better is ready.
         lock.lock()
@@ -295,6 +317,8 @@ final class WorldStream {
         pInst = make("inst_vs", "scene_fs")
         pInstShadow = make("inst_shadow_vs", nil)
         pCityHoles = make("city_vs", "city_holes_fs")
+        pTower = make("city_vs", "tower_fs")
+        pTowerHoles = make("city_vs", "tower_holes_fs")
         do {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "city_shadow_holes_vs")
@@ -476,6 +500,20 @@ final class WorldStream {
         uniforms = device.makeBuffer(bytes: &u, length: MemoryLayout<CityUniforms>.stride, options: .storageModeShared)
     }
 
+    /// The country past what is drawn, for the sky's pass (`SkyDome.bind`): its height, its hills', the middle of the map and
+    /// how far from it the drawn ground ends.
+    private(set) lazy var farLand: (ground: Float, hills: Float, middle: float2, reach: Float) = {
+        // The lowest quarter of the ground round the edge.
+        let n = city.heightSize
+        var edge: [Float] = []
+        for i in stride(from: 0, to: n, by: 16) {
+            edge += [city.heights[i], city.heights[(n - 1) * n + i], city.heights[i * n], city.heights[i * n + n - 1]]
+        }
+        edge.sort()
+        let extent = Float(n - 1) * city.heightCell * 0.5
+        return (edge[edge.count / 4], 95, city.heightOrigin + float2(extent, extent), extent * 1.25)
+    }()
+
     /// One patch of ground: a grid of squares, cut corner to corner as the collision cuts them, with skirts round it.
     private func buildTerrainGrid() {
         let n = WorldStream.nodeGrid
@@ -607,7 +645,8 @@ final class WorldStream {
         guard !data.indices.isEmpty,
               let vb = device.makeBuffer(bytes: data.vertices, length: data.vertices.count * MemoryLayout<CityVertex>.stride, options: .storageModeShared),
               let ib = device.makeBuffer(bytes: data.indices, length: data.indices.count * 4, options: .storageModeShared) else { return nil }
-        return GPUMesh(vb: vb, ib: ib, indexCount: data.indices.count, treeStart: data.treeStart, bytes: vb.length + ib.length, chunkRanges: ranges)
+        return GPUMesh(vb: vb, ib: ib, indexCount: data.indices.count, treeStart: data.treeStart, bytes: vb.length + ib.length, chunkRanges: ranges,
+                       towerRanges: data.towerRanges)
     }
 
     private func build(_ key: Int) -> GPUMesh? {
@@ -626,6 +665,7 @@ final class WorldStream {
                     let start = all.indices.count
                     all.vertices.append(contentsOf: m.vertices)
                     all.indices.append(contentsOf: m.indices.map { $0 + base })
+                    all.towerRanges += m.towerRanges.map { ($0.lowerBound + start)..<($0.upperBound + start) }
                     ranges[chunk] = start..<all.indices.count
                 }
             }
@@ -803,7 +843,7 @@ final class WorldStream {
                     var drawn = -1
                     if let m = chunkMeshes[chunk][desired] {
                         drawn = desired
-                        sceneDraws.append(Draw(mesh: m, start: 0, count: desired == 1 && d < WorldStream.treeModelRange ? m.treeStart : m.indexCount,
+                        sceneDraws.append(Draw(mesh: m, start: 0, count: (desired == 1 && d < WorldStream.treeModelRange) || (desired == 0 && d > WorldStream.dressRange) ? m.treeStart : m.indexCount,
                                                chunk: chunk, lod: desired))
                     } else if let m = chunkMeshes[chunk][1 - desired] {
                         drawn = 1 - desired
@@ -849,7 +889,7 @@ final class WorldStream {
                 let d = distance(eye, c.bounds)
                 if let mesh {
                     lastUsed[chunk] = frameIndex
-                    let withTrees = !(lodUsed == 1 && d < WorldStream.treeModelRange)
+                    let withTrees = lodUsed != 0 && !(lodUsed == 1 && d < WorldStream.treeModelRange)
                     shadowDraws[ci].append(Draw(mesh: mesh, start: 0, count: withTrees ? mesh.indexCount : mesh.treeStart, chunk: chunk, lod: lodUsed))
                 } else {
                     let r = (chunk / cps / WorldStream.regionSize) * rps + (chunk % cps) / WorldStream.regionSize
@@ -884,6 +924,7 @@ final class WorldStream {
         groundLOD?.update(nodes)
 
         facades?.prepare(eye: eye, viewProj: viewProj, full: fullChunks, shadowReach: cascadeReach.first ?? 60)
+        doors?.prepare(eye: eye, viewProj: viewProj, full: fullChunks, shadowReach: cascadeReach.first ?? 60) { upload($0) }
 
         // The water's tiles in view, runs of them drawn together.
         waterRanges.removeAll(keepingCapacity: true)
@@ -902,7 +943,7 @@ final class WorldStream {
         // Instances of trees and props.
         sceneInstances = gatherInstances(treeChunks: treeChunks, propChunks: propChunks, eye: eye, frustum: frustum)
         shadowInstances = [0, 1].map { ci in gatherInstances(treeChunks: shadowTreeChunks[ci], propChunks: ci == 0 ? propChunks : [], eye: eye, frustum: nil) }
-        props?.prepare(eye: eye, viewProj: viewProj)
+        props?.prepare(eye: eye, viewProj: viewProj, full: fullChunks)
         vegetation?.prepare(eye: eye, viewProj: viewProj, planes: frustum.planes, cascadeReach: cascadeReach, time: time)
 
         stats.chunksResident = chunkMeshes.reduce(0) { $0 + ($1[0] != nil ? 1 : 0) + ($1[1] != nil ? 1 : 0) }
@@ -987,6 +1028,7 @@ final class WorldStream {
         let st = damage.current
         damageRevision = st.revision
         syncHoles(st)
+        interiors?.sync(fallen: st.fallen, structure: city.structure)
         // Buildings that have changed: what they reach is built again.
         var changed: [AABB] = []
         // (A street light down is still in its chunk's mesh, and bent there: `syncLights`.)
@@ -1014,6 +1056,17 @@ final class WorldStream {
         for (b, f) in st.fallen where !f.heap.vertices.isEmpty { now[.heap(b)] = f.heap.vertices }
         syncRim(now)
         props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
+        props?.applyDown(st.down)
+    }
+
+    /// Works out the towers as they are seen in each other's glass, again whenever more of the city has come down.
+    private func syncTowersSeen() {
+        let down = city.damage?.current.down
+        guard towersSeen == nil || towersSeenDown != down?.count ?? 0 else { return }
+        towersSeenDown = down?.count ?? 0
+        let rows = TowerLook.reflected(towerBlocks.head, towerBlocks.blocks, down: down)
+        // (A new buffer: frames still being drawn may be reading the old one.)
+        towersSeen = device.makeBuffer(bytes: rows, length: rows.count * MemoryLayout<float4>.stride, options: .storageModeShared)
     }
 
     /// Takes in how the street lights that aren't as built are drawn, if that has changed.
@@ -1251,10 +1304,15 @@ final class WorldStream {
             stats.triangles += d.count / 3
         }
         facades?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
+        doors?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
         bindGround(enc)
         if cascade == 0, let props {
             enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
             props.encodeShadow(enc)
+        }
+        if cascade == 1, let props, props.castsWide {
+            enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
+            props.encodeShadow(enc, wide: true)
         }
         enc.setRenderPipelineState(pInstShadow)
         for batch in shadowInstances[cascade] {
@@ -1280,6 +1338,8 @@ final class WorldStream {
         enc.setFragmentTexture(normalArr, index: 1)
         enc.setFragmentTexture(armArr, index: 2)
         enc.setFragmentTexture(artArr, index: 7)
+        ground?.bind(enc)
+        enc.setFragmentTexture(wallTex, index: 24)
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
             enc.setRenderPipelineState(pTerrain)
             enc.setCullMode(.none)
@@ -1293,6 +1353,8 @@ final class WorldStream {
             stats.triangles += gridIndexCount / 3 * nodes.count
             enc.setCullMode(.back)
         }
+        syncTowersSeen()
+        enc.setFragmentBuffer(towersSeen, offset: 0, index: 15)
         enc.setRenderPipelineState(pCity)
         var using: MTLRenderPipelineState = pCity
         func use(_ p: MTLRenderPipelineState) {
@@ -1303,17 +1365,36 @@ final class WorldStream {
             // A chunk with street lights bent or down.
             let bent = bindLights(enc, d)
             // A chunk with holes in its walls: left out of what is drawn in full, blackened on the outsides drawn from afar.
+            let holed: Bool
             if let list = holeList(d, darken: d.lod != 0), let p = bent ? pCityHolesLights : pCityHoles, let hb = holeBuffer {
                 use(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 list.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
+                holed = true
             } else {
                 use((bent ? pCityLights : nil) ?? pCity)
+                holed = false
             }
             enc.setVertexBuffer(d.mesh.vb, offset: 0, index: 0)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: d.count, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: d.start * 4)
-            stats.drawCalls += 1
-            stats.triangles += d.count / 3
+            func draw(_ from: Int, _ to: Int) {
+                guard to > from else { return }
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: to - from, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: from * 4)
+                stats.drawCalls += 1
+                stats.triangles += (to - from) / 3
+            }
+            // Its towers' faces by their own shader, the rest of it round them.
+            var at = d.start
+            let end = d.start + d.count, own = using
+            if let tower = holed ? pTowerHoles : pTower {
+                for r in d.mesh.towerRanges where r.upperBound > at && r.lowerBound < end {
+                    draw(at, r.lowerBound)
+                    use(tower)
+                    draw(Swift.max(at, r.lowerBound), Swift.min(end, r.upperBound))
+                    use(own)
+                    at = r.upperBound
+                }
+            }
+            draw(at, end)
         }
         use(pCity)
         // The holes' broken edges (seen from either side) and rubble, the heaps, and pieces falling.
@@ -1337,6 +1418,11 @@ final class WorldStream {
             f.encodeScene(enc)
             stats.drawCalls += f.stats.drawCalls
             stats.triangles += f.stats.triangles
+        }
+        if let d = doors {
+            d.encodeScene(enc)
+            stats.drawCalls += d.drawCalls
+            stats.triangles += d.triangles
         }
         enc.setRenderPipelineState(pInst)
         for batch in sceneInstances {
@@ -1371,6 +1457,7 @@ final class WorldStream {
     /// (texture 3) and shadow map (texture 4) are already bound.
     func encodeWater(_ enc: MTLRenderCommandEncoder, sceneColor: MTLTexture?, sceneDepth: MTLTexture?) {
         facades?.encodeGlass(enc, cityUniforms: uniforms)
+        doors?.encodeGlass(enc)
         guard let w = water, let color = sceneColor, let depth = sceneDepth, waterInView else { return }
         enc.setCullMode(.none)
         enc.setVertexBuffer(w.vertexBuffer, offset: 0, index: 0)

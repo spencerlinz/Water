@@ -1,0 +1,632 @@
+// ============================================================ window units and shop fronts, close to
+//
+// Taken in by Facades.msl. The units are made by Tools/build_window_models.py and placed by Game/Windows.swift: their
+// joinery (`windowJoinery`, for facade_fs) is painted here, wear, dirt and all, from what each face is made of, with no
+// pictures but the city's own; their glass (`windowGlass`, for facade_glass_fs) reflects the street and the sky, shows
+// what hangs behind it, and draws its own bars where they are too thin to be drawn as shapes.
+//
+// What hides whom: glass hides no more than it reflects, and blinds, curtains and nets cover the same share of the same
+// windows on every step of the graphics slider, which only takes off ripples and reflections of lamps.
+
+// (WindowTable.msl comes before it, taken in by Facades.msl as well.)
+
+// Thin bars are shapes this near the eye, and past it the glass's own; what is in the room is left out past this.
+constant float WINDOW_FINE = 15.0;
+constant float WINDOW_ROOM = 34.0;
+
+// Whether a vertex is of something left out at this distance (its triangle is thrown away whole).
+static bool windowGone(uint info, float d) {
+    if ((info & 0x20000u) == 0u) return false;
+    return ((info & 0x40000u) != 0u && d > WINDOW_FINE + 3.0) || ((info & 0x80000u) != 0u && d > WINDOW_ROOM + 3.0);
+}
+
+// The share of a pixel `w` wide at x that lies between a and b.
+static float windowSpan(float x, float a, float b, float w) {
+    return saturate((min(x + w * 0.5, b) - max(x - w * 0.5, a)) / w);
+}
+
+// The share of it that is bar, for `n` panes of `cell` with bars `m` wide between them.
+static float windowBars(float x, float cell, float n, float m, float w) {
+    if (n < 1.5 || m <= 0.0) return 0.0;
+    float k = clamp(round(x / cell), 1.0, n - 1.0);
+    float one = windowSpan(x, k * cell - m * 0.5, k * cell + m * 0.5, w);
+    return mix(one, m / cell, smoothstep(0.5, 1.2, w / cell));
+}
+
+// ------------------------------------------------------------------ joinery
+
+static float windowGrain(float2 uv, float seed) {
+    return facadeNoise2(float2(uv.x * 5.0 + seed * 3.1, uv.y * 170.0)) * 0.6 + facadeNoise2(float2(uv.x * 21.0, uv.y * 420.0 + seed)) * 0.4;
+}
+
+static float3 windowStoneTone(uint accent) {
+    float3 tones[8] = {float3(0.50, 0.44, 0.34), float3(0.46, 0.42, 0.35), float3(0.42, 0.33, 0.24), float3(0.52, 0.49, 0.42),
+                       float3(0.36, 0.35, 0.33), float3(0.44, 0.36, 0.28), float3(0.40, 0.37, 0.31), float3(0.33, 0.22, 0.16)};
+    return tones[accent & 7u];
+}
+
+static float4 windowJoinery(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 *paints,
+                            texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d<float> sky, depth2d_array<float> shadowMap,
+                            texture2d<float> signs, float soot) {
+    uint mat = in.info & 0xFFu, paint = (in.info >> 8) & 15u, accent = (in.info >> 12) & 15u;
+    float seed = float((in.info >> 24) & 0xFFu);
+    float3 toCam = frame.cameraPos - in.world;
+    float camDist = length(toCam);
+    if ((in.info & 0xC0000u) != 0u) {
+        float edge = (in.info & 0x40000u) != 0u ? WINDOW_FINE : WINDOW_ROOM;
+        if (facadeDither(in.position.xy) < smoothstep(edge - 5.0, edge, camDist)) discard_fragment();
+    }
+    float3 Ng = normalize(in.normal), N = Ng;
+    float2 uv = in.uv;
+    float px = max(fwidth(uv.x) + fwidth(uv.y), 1e-5);      // metres to a pixel
+    float fine = saturate(1.0 - px * 90.0);                 // fades what is a centimetre across
+    float3 right = normalize(float3(Ng.z, 0.0, -Ng.x) + float3(1e-4, 0.0, 0.0)), up = float3(0.0, 1.0, 0.0);
+    float ao = mix(in.ao, max(in.ao, 0.8), saturate(px * 45.0));     // (A quirk a pixel wide is no black line.)
+    float3 albedo = float3(0.5);
+    float rough = 0.6, metal = 0.0, specular = 1.0, occl = 1.0;
+    float3 emit = float3(0.0);
+    float broad = facadeNoise2(in.world.xz * 1.7 + in.world.y * float2(1.3, 0.9) + seed);
+    float dirtUp = saturate(Ng.y);
+
+    if (mat == 0u || mat == 6u || mat == 7u || mat == 8u) {
+        // Painted timber: brushed on, chalking, worn through at arrises and wherever the weather sits.
+        float3 base = mat == 6u ? float3(0.62, 0.60, 0.55) : paints[mat == 0u ? paint : accent].rgb;
+        float grain = fine > 0.0 ? windowGrain(uv, seed) : 0.5;
+        float wear = 0.35 + 0.65 * facadeHash(seed * 0.37);
+        albedo = base * (0.90 + 0.16 * broad) * (0.93 + 0.14 * mix(0.5, grain, fine));
+        float lum = facadeLum(base);
+        base *= (1.0 - 0.26 * smoothstep(0.4, 0.7, lum)) * (mat == 7u || mat == 8u ? 0.62 : 1.0);
+        albedo = mix(albedo, float3(lum) * 1.15 + 0.004, 0.06 + 0.10 * wear);     // chalked
+        rough = 0.48 + 0.16 * broad;
+        if (mat != 6u && fine > 0.0) {
+            float flake = facadeNoise2(float2(uv.x * 14.0, uv.y * 55.0) + seed) * 0.6 + facadeNoise2(float2(uv.x * 47.0, uv.y * 160.0)) * 0.4;
+            float limit = 0.86 - 0.17 * wear - 0.10 * (1.0 - ao) - 0.08 * dirtUp;
+            float chip = smoothstep(limit, limit + 0.035, flake) * fine;
+            float3 wood = float3(0.23, 0.18, 0.13) * (0.7 + 0.6 * grain);
+            albedo = mix(albedo, wood, chip * 0.9);
+            rough = mix(rough, 0.92, chip);
+            N = normalize(N + (right * (grain - 0.5) + up * (grain - 0.5)) * 0.10 * fine);
+        }
+        if (mat == 8u) {
+            // Louvres: each slat lit along its top, dark under the one above.
+            float t = fract(uv.y / 0.042);
+            float lod = saturate(1.0 - px / 0.030);
+            float shade = mix(0.62, 0.30 + 0.75 * smoothstep(0.02, 0.45, t) * (1.0 - 0.35 * smoothstep(0.75, 1.0, t)), lod);
+            occl *= shade;
+            N = normalize(Ng + up * mix(0.35, 0.55, lod));
+        }
+        if (mat == 6u) specular = 0.8;
+        if (mat == 7u || mat == 8u) { specular = 0.35; rough = max(rough, 0.72); }     // (Old flat paint, not a mirror for a blue sky.)
+    } else if (mat == 1u) {
+        // Painted steel, rust bleeding where the paint has gone.
+        float3 base = paints[paint].rgb;
+        albedo = base * (0.88 + 0.2 * broad);
+        rough = 0.46 + 0.14 * broad;
+        float rust = facadeNoise2(uv * float2(9.0, 60.0) + seed * 1.7) * 0.65 + facadeNoise2(in.world.xy * 7.0 + in.world.z * 5.0) * 0.35;
+        rust = smoothstep(0.62 - 0.10 * (1.0 - ao), 0.80, rust) * (0.35 + 0.65 * facadeHash(seed * 0.71));
+        albedo = mix(albedo, float3(0.20, 0.085, 0.035) * (0.6 + 0.8 * broad), rust);
+        rough = mix(rough, 0.93, rust);
+    } else if (mat == 2u) {
+        // Anodised aluminium: a dull metal with its extrusion lines.
+        float3 base = paints[paint].rgb;
+        bool dark = facadeLum(base) < 0.2;
+        albedo = dark ? base * 2.2 + 0.02 : base;
+        metal = 0.85;
+        rough = 0.36 + 0.12 * broad;
+        N = normalize(Ng + (right + up) * (facadeNoise1(uv.y * 900.0) - 0.5) * 0.05 * fine);
+        float film = 0.10 + 0.25 * (1.0 - ao);
+        albedo = mix(albedo, float3(0.16, 0.14, 0.11), film);
+        metal *= 1.0 - film;
+    } else if (mat == 3u || mat == 4u || mat == 14u) {
+        // Dressed stone and cast concrete, from the city's own: pitted, streaked, dark where the rain sits.
+        uint layer = mat == 3u ? 9u : 0u;
+        float2 t = uv * (mat == 3u ? 0.55 : 0.45) + seed * 0.13;
+        float3 c = albedoArr.sample(linearRepeat, t, layer).rgb;
+        float mean = max(facadeLum(albedoArr.sample(linearRepeat, t, layer, level(9.0)).rgb), 0.02);
+        float3 tone = mat == 3u ? windowStoneTone(accent) : float3(0.36, 0.35, 0.33) * (0.85 + 0.3 * facadeHash(float(accent) * 3.3));
+        albedo = tone * clamp(facadeLum(c) / mean, 0.45, 1.5);
+        float3 ts = normalArr.sample(linearRepeat, t, layer).xyz * 2.0 - 1.0;
+        N = perturb(Ng, in.world, t, ts, 0.8);
+        rough = 0.86;
+        specular = 0.7;
+        float streak = facadeNoise1(uv.x * 9.0 + seed) * 0.6 + facadeNoise1(uv.x * 31.0) * 0.4;
+        float grime = saturate(dirtUp * (0.35 + 0.4 * broad) + (1.0 - dirtUp) * smoothstep(0.5, 0.85, streak) * 0.45);
+        albedo *= 1.0 - 0.6 * grime;
+    } else if (mat == 5u) {
+        // Brick on end, round an arch: u along it, v up each brick.
+        float pitch = 0.078, u = uv.x / pitch, k = floor(u), f = fract(u);
+        float3 tones[4] = {float3(0.30, 0.115, 0.065), float3(0.24, 0.085, 0.05), float3(0.34, 0.17, 0.10), float3(0.19, 0.08, 0.055)};
+        float h = facadeHash(k * 1.73 + seed);
+        float3 brick = tones[accent & 3u] * (0.65 + 0.6 * h) * (0.8 + 0.4 * facadeNoise2(uv * 60.0 + k));
+        float w = px / pitch;
+        float joint = 1.0 - windowSpan(f, 0.065, 0.935, max(w, 0.02));
+        float row = uv.y < 0.225 ? smoothstep(0.0045, 0.0015, abs(uv.y - 0.113)) * step(facadeHash(k * 3.1 + seed), 0.5) * fine : 0.0;
+        joint = max(joint, row);
+        float3 mortar = float3(0.36, 0.33, 0.28) * (0.8 + 0.3 * broad);
+        albedo = mix(brick, mortar, joint);
+        occl *= 1.0 - 0.45 * joint * fine;
+        float slope = (smoothstep(0.80, 0.94, f) - smoothstep(0.20, 0.06, f)) * fine;
+        N = normalize(Ng + right * slope * 0.55 + up * (facadeNoise2(uv * 90.0) - 0.5) * 0.3 * fine);
+        rough = 0.9;
+        specular = 0.6;
+    } else if (mat == 9u) {
+        albedo = float3(0.30, 0.13, 0.07) * (0.8 + 0.4 * broad);
+        rough = 0.9;
+    } else if (mat == 10u) {
+        // Leaves and blooms: u's whole part a slip's own number, v its tone.
+        float k = floor(uv.x);
+        bool bloom = fract(uv.x) > 0.25;
+        float3 blooms[4] = {float3(0.62, 0.035, 0.03), float3(0.66, 0.16, 0.34), float3(0.44, 0.10, 0.50), float3(0.66, 0.24, 0.03)};
+        albedo = bloom ? mix(blooms[uint(seed) & 3u], float3(0.70, 0.66, 0.58), step(0.8, facadeHash(k * 1.9))) * (0.7 + 0.5 * uv.y) : mix(float3(0.035, 0.085, 0.018), float3(0.10, 0.17, 0.035), uv.y) * (0.8 + 0.4 * facadeHash(k));
+        rough = 0.65;
+        specular = 0.5;
+    } else if (mat == 11u) {
+        // Canvas: stripes in the shop's colour or plain, faded at the front, the light coming through from above.
+        float3 a = paints[accent].rgb * 1.5 + 0.02;
+        float3 pale = float3(0.60, 0.56, 0.47);
+        bool striped = (uint(seed) & 3u) != 0u;
+        float s = striped ? windowSpan(fract(uv.x / 0.42), 0.25, 0.75, max(px / 0.42, 0.01)) : 1.0;
+        albedo = mix(pale, a, s);
+        float v = fract(uv.y);
+        albedo *= 0.86 + 0.2 * facadeNoise2(uv * float2(3.0, 5.0) + seed);
+        albedo = mix(albedo, float3(facadeLum(albedo)) * 1.2, 0.18);
+        albedo *= 1.0 - 0.25 * smoothstep(0.5, 0.9, facadeNoise2(uv * float2(8.0, 1.5) + 7.0));
+        float weave = facadeNoise2(uv * 520.0) - 0.5;
+        N = normalize(Ng + (right + up) * weave * 0.25 * fine + up * 0.10 * sin(uv.x * 14.0 + v * 3.0));
+        rough = 0.95;
+        specular = 0.25;
+        if (Ng.y < -0.2 || dot(Ng, frame.sunDir) < 0.0) emit = albedo * frame.sunColor * 0.10 * saturate(frame.sunDir.y);
+    } else if (mat == 12u) {
+        // A signboard: enamel or gold leaf on a painted ground.
+        uint k = (in.info >> 24) & 0xFFu;
+        float2 cell = float2(float(k & 1u), float(k >> 1u));
+        float2 q = float2(cell.x + clamp(uv.x, 0.004, 0.996), (cell.y + clamp(1.0 - uv.y, 0.004, 0.996)) * 146.0 / 2048.0 * 2.0) * 0.5;
+        float3 m = signs.sample(linearClamp, q).rgb;
+        float3 grounds[7] = {float3(0.028, 0.075, 0.045), float3(0.13, 0.022, 0.018), float3(0.02, 0.035, 0.085), float3(0.022, 0.021, 0.02),
+                             float3(0.47, 0.42, 0.31), float3(0.045, 0.085, 0.095), float3(0.20, 0.075, 0.03)};
+        uint g = (k >> 1u) % 7u;
+        bool pale = g == 4u;
+        float3 ground = grounds[g] * (0.88 + 0.24 * broad);
+        bool gold = !pale && ((k >> 1u) & 1u) == 0u;
+        float3 ink = pale ? float3(0.10, 0.02, 0.018) : gold ? float3(0.78, 0.52, 0.18) : float3(0.68, 0.63, 0.52);
+        albedo = mix(ground, ground * 0.25, m.b * (1.0 - m.r) * 0.8);
+        float worn = smoothstep(0.72, 0.80, facadeNoise2(uv * float2(130.0, 18.0)) * 0.6 + facadeNoise2(uv * float2(420.0, 60.0)) * 0.4) * fine;
+        float letters = max(m.r, m.g * 0.9) * (1.0 - 0.7 * worn);
+        albedo = mix(albedo, ink, letters);
+        metal = gold ? letters * 0.85 : 0.0;
+        rough = mix(0.42, gold ? 0.32 : 0.5, letters);
+        float streak = smoothstep(0.55, 0.9, facadeNoise1(uv.x * 60.0 + float(k))) * smoothstep(0.2, 1.0, uv.y);
+        albedo *= 1.0 - 0.25 * streak;
+        // Its two lamps, once the city's lights are on.
+        float cl = frame.weather.z;
+        if (cl > 0.0 && facadeHash(float(k) * 2.9 + 1.0) > 0.25) {
+            float2 a0 = float2((uv.x - 0.27) * 2.8, (1.12 - uv.y) * 0.42), a1 = float2((uv.x - 0.73) * 2.8, a0.y);
+            float pool = 0.05 / (0.05 + dot(a0, a0)) + 0.05 / (0.05 + dot(a1, a1));
+            emit = mix(albedo, ink, letters * 0.5) * float3(1.0, 0.72, 0.42) * pool * cl * 0.9;
+        }
+    } else if (mat == 13u) {
+        // A spandrel panel behind the glass line.
+        albedo = mix(city.tint[48u + (accent & 7u)].rgb * 0.18, float3(0.05), 0.4);
+        rough = 0.12;
+    }
+
+    // Dirt: in every corner, and lying on what faces up.
+    if (mat != 6u && mat != 10u && mat != 12u) {
+        float corner = 1.0 - ao;
+        float d = saturate(corner * (0.55 + 0.5 * broad) + dirtUp * 0.25 * broad);
+        albedo = mix(albedo, albedo * float3(0.32, 0.28, 0.23) + 0.006, d * 0.8);
+        rough = mix(rough, 0.95, d * 0.5);
+    }
+    if (soot > 0.0) {
+        scorch(albedo, rough, specular, soot);
+        metal *= 1.0 - soot;
+        emit *= 1.0 - soot;
+    }
+    float3 color = shadeWorld(albedo, clamp(rough, 0.08, 1.0), metal, specular, occl * mix(0.55, 1.0, ao), ao, N, Ng, in.world, frame, sky, shadowMap);
+    if (any(emit > 0.0)) {
+        float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+        color += emit * keep;
+    }
+    return float4(color, 1.0);
+}
+
+// ------------------------------------------------------------------ glass
+
+// What a pane shows of the other side of the street: the buildings over it (or a line of trees, `green`), lit by the
+// sun or not as their fronts face it, the road under them, and the sky over. It moves as the eye does, being put a
+// street's width off. `ground` is the height of the street's surface.
+static float3 windowStreet(float3 world, float3 R, float3 out, float ground, bool green, float rough, constant FrameUniforms &frame, texture2d<float> sky) {
+    float3 skyAt = sky.sample(linearClamp, equirect(normalize(float3(R.x, max(R.y, 0.015), R.z))), level(rough * 8.0)).rgb;
+    float away = max(dot(R, out), 0.03);
+    float far = green ? 34.0 : 19.0;
+    float t = min(far / away, 220.0);
+    float3 h = world + R * t;
+    float3 right = float3(out.z, 0.0, -out.x);
+    float a = dot(h, right), y = h.y - ground;
+    float3 amb = skyAmbient(-out, sky) * frame.ambient;
+    float3 sun = frame.sunColor * saturate(frame.sunDir.y * 4.0);
+    float3 c = skyAt * frame.ambient;
+    float haze = saturate(t / 260.0);
+    if (y > 0.0) {
+        float3 wall;
+        float top;
+        if (green) {
+            top = 3.0 + 6.5 * facadeNoise1(a * 0.11) + 1.6 * facadeNoise1(a * 0.9) + 0.6 * facadeNoise1(a * 3.1);
+            wall = float3(0.045, 0.075, 0.025) * (0.6 + 0.8 * facadeNoise2(float2(a, y) * 1.3));
+            wall *= amb + sun * 0.2 * saturate(dot(-out, frame.sunDir) * 0.5 + 0.5);
+        } else {
+            float b = floor(a / 15.0 + 0.31 * facadeHash(floor(a / 60.0)));
+            float hb = facadeHash(b * 1.37 + 3.0);
+            top = 5.5 + 10.0 * hb;
+            float3 tones[4] = {float3(0.30, 0.15, 0.10), float3(0.45, 0.37, 0.26), float3(0.36, 0.34, 0.31), float3(0.20, 0.10, 0.08)};
+            wall = tones[int(facadeHash(b * 7.7) * 3.99)];
+            float2 w = float2(fract(a / 2.9), fract(y / 3.6));
+            float soft = 0.02 + 0.004 * t;
+            float win = smoothstep(0.30 - soft, 0.30 + soft, w.x) * smoothstep(0.70 + soft, 0.70 - soft, w.x)
+                * smoothstep(0.25 - soft, 0.25 + soft, w.y) * smoothstep(0.76 + soft, 0.76 - soft, w.y);
+            float cl = frame.weather.z;
+            float lit = step(0.62, facadeHash(floor(a / 2.9) * 3.1 + floor(y / 3.6) * 7.7)) * cl;
+            float3 pane = mix(skyAt * frame.ambient * 0.12 + 0.05 * amb, float3(1.0, 0.7, 0.42) * 0.45, lit);
+            wall *= amb + sun * saturate(dot(-out, frame.sunDir)) * 0.32;
+            wall = mix(wall, pane, win * (1.0 - haze) * mix(0.7, 1.0, lit));
+        }
+        float edge = smoothstep(top + 0.02 * t, top - 0.02 * t, y);
+        c = mix(c, mix(wall, frame.fogColor, haze * 0.7), edge);
+    } else {
+        // The road and the far pavement.
+        float g = min((world.y - ground) / max(-R.y, 0.02), 220.0);
+        float z = g * away;
+        float walk = step(z, 3.5) + step(far - 3.5, z);
+        float3 road = green ? mix(float3(0.07, 0.10, 0.035), float3(0.09, 0.09, 0.095), step(9.0, z) * step(z, 16.0)) : mix(float3(0.085, 0.085, 0.09), float3(0.26, 0.25, 0.23), walk);
+        c = road * (skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient + frame.sunColor * saturate(frame.sunDir.y) * 0.32);
+    }
+    return c;
+}
+
+// The room behind a lit window at night: walls, a ceiling, a floor and what stands against the far wall, lit by a lamp
+// that falls off, all worked out from the way through the glass (there is nothing there but the look of it).
+static float3 windowRoom(float2 p, float3 d, float2 size, float seed, float3 lamp, bool office) {
+    float W = size.x + 1.6 + 1.6 * facadeHash(seed * 1.9), H = size.y + (office ? 1.3 : 1.25), D = 3.2 + 2.2 * facadeHash(seed * 4.7);
+    float off = (facadeHash(seed * 6.1) - 0.5) * (W - size.x - 0.3);
+    float3 o = float3(p.x - size.x * 0.5 + off, p.y + 0.85, 0.0);
+    float3 dir = float3(-d.xy, min(-d.z, -0.03));
+    float tx = ((dir.x > 0.0 ? W * 0.5 : -W * 0.5) - o.x) / (abs(dir.x) < 1e-3 ? 1e-3 : dir.x);
+    float ty = ((dir.y > 0.0 ? H : 0.0) - o.y) / (abs(dir.y) < 1e-3 ? 1e-3 : dir.y);
+    float tz = -D / dir.z;
+    float t = max(min(min(tx, ty), tz), 0.01);
+    float3 h = o + dir * t;
+    float3 papers[6] = {float3(0.52, 0.46, 0.36), float3(0.40, 0.42, 0.36), float3(0.50, 0.40, 0.32), float3(0.36, 0.40, 0.44), float3(0.55, 0.52, 0.46), float3(0.42, 0.28, 0.22)};
+    float3 wall = office ? float3(0.52, 0.52, 0.49) : papers[int(facadeHash(seed * 3.3) * 5.99)];
+    float3 c = wall, n;
+    // Where the light is: hung from the ceiling, or a lamp on a table by a wall.
+    bool hung = office || facadeHash(seed * 8.3) > 0.55;
+    float3 L = hung ? float3(0.0, H - (office ? 0.08 : 0.55), -D * 0.5) : float3((facadeHash(seed * 9.1) > 0.5 ? 0.34 : -0.34) * W, 1.25, -D * 0.72);
+    if (t == tz) {
+        n = float3(0.0, 0.0, 1.0);
+        // A picture or two, and a dark run of furniture along the foot of it, books on some of it.
+        float u = h.x / W + 0.5;
+        float f0 = facadeHash(seed * 2.3) * 0.6;
+        float tall = facadeHash(seed * 5.9) > 0.6 ? 1.9 : 0.85;
+        if (u > f0 && u < f0 + 0.34 && h.y < tall) {
+            c = float3(0.13, 0.075, 0.04);
+            if (tall > 1.0) {
+                float2 b = float2(h.x * 26.0, h.y * 3.1);
+                float3 spine = 0.10 + 0.35 * float3(facadeHash(floor(b.x) + floor(b.y) * 17.0), facadeHash(floor(b.x) * 1.7 + floor(b.y) * 5.0), facadeHash(floor(b.x) * 2.9 + 3.0));
+                if (fract(b.y) > 0.12 && fract(b.y) < 0.55 + 0.35 * facadeHash(floor(b.x) * 0.7)) c = spine * 0.6;
+            }
+        }
+        float2 q = abs(float2(u - fract(f0 + 0.62), h.y - 1.65)) - float2(0.075, 0.26);
+        if (max(q.x * W, q.y) < 0.0) c = max(q.x * W, q.y) > -0.035 ? float3(0.10, 0.07, 0.04) : mix(float3(0.20, 0.26, 0.28), float3(0.42, 0.33, 0.20), facadeNoise2(h.xy * 5.0 + seed));
+        if (h.y < 0.12) c = float3(0.45, 0.43, 0.38);
+    } else if (t == ty) {
+        n = float3(0.0, dir.y > 0.0 ? -1.0 : 1.0, 0.0);
+        c = dir.y > 0.0 ? float3(0.58, 0.56, 0.52) : float3(0.22, 0.13, 0.07) * (0.7 + 0.5 * facadeHash(floor(h.x * 9.0)));
+    } else {
+        n = float3(dir.x > 0.0 ? -1.0 : 1.0, 0.0, 0.0);
+        if (h.z < -D * 0.45 && h.z > -D * 0.45 - 0.85 && h.y < 2.05) c = float3(0.28, 0.20, 0.13);
+    }
+    float3 to = L - h;
+    float r2 = dot(to, to);
+    float lit = saturate(dot(n, to) / sqrt(r2 + 1e-4) * 0.8 + 0.2) * (hung ? 1.35 : 1.0) / (0.45 + r2);
+    float3 col = c * lamp * (lit + 0.05);
+    // The lamp itself: a shade, or a bright strip.
+    float3 v = normalize(dir);
+    float s = dot(L - o, v);
+    float3 near = o + v * s - L;
+    if (s > 0.0 && s < t + 0.2) {
+        if (office) {
+            float tc = (H - 0.06 - o.y) / (dir.y > 1e-3 ? dir.y : 1e-3);
+            float3 hc = o + dir * tc;
+            if (dir.y > 1e-3 && tc < t * 1.02 && abs(hc.x) < 0.75 && abs(fract(hc.z / 1.5) - 0.5) < 0.14) col = lamp * 1.5;
+        } else {
+            float2 sh = abs(float2(length(near.xz), near.y));
+            if (sh.x < 0.17 - near.y * 0.25 && sh.y < 0.13) col = lamp * 2.0;
+            col += lamp * 0.05 / (0.04 + dot(near, near));
+        }
+    }
+    return col;
+}
+
+// What hangs behind the glass, drawn as its own sheet a hand's breadth in: blinds let down part way, curtains drawn
+// back, a net over the lower part; in a factory, panes painted out instead. How much of the window each covers is the
+// window's own (`FacadePiece.look`), the same as it ever was.
+static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool outside, float3 Ng, float camDist, constant FrameUniforms &frame, texture2d<float> sky,
+                          depth2d_array<float> shadowMap, float on, float3 lamp) {
+    float4 size = windowSize[pat], kept = windowKept[pat];
+    float2 p = in.uv * size.xy;
+    float px = max(max(fwidth(p.x), fwidth(p.y)), 1e-5);
+    bool steel = size.z > 2.5 && size.z < 3.5;
+    float3 right = float3(Ng.z, 0.0, -Ng.x);
+    float cl = frame.weather.z;
+    float3 day = skyAmbient(Ng, sky) * frame.ambient;
+    float NoL = saturate(dot(Ng, frame.sunDir));
+    float sunlit = NoL > 0.0 && camDist < 160.0 ? shadowAt(in.world, Ng, frame.sunDir, camDist, frame, shadowMap) : 1.0;
+    float cover = 0.0;
+    float3 cloth = float3(0.0), N = Ng;
+    float through = 0.35;       // how much light comes through it
+    float shade = 1.0;
+    if ((look & 1u) != 0u) {
+        float drop = size.y - mix(kept.w, kept.y, float((look >> 4) & 7u) / 8.0);
+        float y = size.y - p.y;      // down from the head
+        if (steel) {
+            // Whitewashed panes, streaked where it has run.
+            if (y < drop) {
+                float n = facadeNoise2(p * float2(26.0, 7.0) + seed) * 0.5 + facadeNoise2(p * 60.0) * 0.5;
+                cloth = mix(float3(0.42, 0.43, 0.40), float3(0.28, 0.29, 0.26), n);
+                cover = 0.97;
+                through = 0.6;
+            }
+        } else if (y < drop) {
+            // Venetian blinds: wooden slats or metal ones, a head rail and a bottom rail, cords and tapes.
+            float kind = facadeHash(seed * 0.93);
+            float pitch = kind > 0.45 ? 0.046 : 0.027;
+            float3 tone = kind > 0.8 ? float3(0.17, 0.085, 0.04) : kind > 0.45 ? float3(0.52, 0.49, 0.42) : float3(0.42, 0.43, 0.42);
+            float f = fract(y / pitch), lod = saturate(1.0 - px / (pitch * 0.6));
+            float curve = (f - 0.5) * 2.0;
+            shade = mix(0.72, 0.50 + 0.5 * smoothstep(0.0, 0.35, f) - 0.42 * smoothstep(0.80, 0.98, f), lod);
+            N = normalize(Ng + float3(0.0, 1.0, 0.0) * mix(0.0, 0.75 - curve * 0.35, lod));
+            cloth = tone * (0.92 + 0.16 * facadeHash(floor(y / pitch) + seed));
+            float tape = min(abs(p.x - size.x * 0.16), abs(p.x - size.x * 0.84));
+            tape = min(tape, size.x > 1.6 ? abs(p.x - size.x * 0.5) : 1.0);
+            float t = windowSpan(tape, -0.013, 0.013, px);
+            cloth = mix(cloth, tone * 1.15, t * 0.8);
+            shade = mix(shade, 0.85, t * 0.7);
+            if (drop - y < 0.026 || y < 0.075) {
+                cloth = tone * 0.95;
+                N = Ng;
+                shade = 0.9 - 0.4 * smoothstep(0.010, 0.0, abs(y - 0.075)) * lod;
+            }
+            cover = 0.97;
+            through = kind > 0.8 ? 0.06 : 0.22;
+        }
+    } else if ((look & 2u) != 0u) {
+        float w = mix(kept.x, kept.z, 0.16 + 0.22 * facadeHash(seed * 0.71));
+        float side = min(p.x, size.x - p.x);
+        if (steel) {
+            if (side < w) {
+                cloth = float3(0.36, 0.36, 0.33) * (0.7 + 0.5 * facadeNoise2(p * 18.0 + seed));
+                cover = 0.98;
+                through = 0.6;
+            }
+        } else {
+            // Curtains drawn back to either side, falling in folds that open toward the hem.
+            float flare = 0.004 * sin(p.y * 5.0 + seed);
+            if (side < w + flare) {
+                float q = side / w;
+                float wob = facadeNoise1(q * 5.0 + seed * 1.7) * 2.2 + 0.35 * sin(p.y * 2.1 + seed);
+                float ph = q * (26.0 + 8.0 * facadeHash(seed * 1.3)) * w + wob;
+                float ph2 = ph * 2.3 + 1.7;
+                float slope = cos(ph * 6.2832 * 0.42) * 0.8 + cos(ph2 * 2.6) * 0.35;
+                float valley = 0.5 + 0.5 * sin(ph * 6.2832 * 0.42);
+                float lod = saturate(1.0 - px * 26.0);
+                N = normalize(Ng + right * slope * 1.05 * lod * (p.x < size.x * 0.5 ? 1.0 : -1.0));
+                shade = mix(0.72, 0.42 + 0.62 * valley, lod);
+                float3 cols[8] = {float3(0.50, 0.44, 0.34), float3(0.20, 0.045, 0.035), float3(0.075, 0.11, 0.17), float3(0.56, 0.54, 0.49),
+                                  float3(0.13, 0.17, 0.10), float3(0.38, 0.26, 0.15), float3(0.30, 0.31, 0.32), float3(0.46, 0.40, 0.36)};
+                cloth = cols[uint(seed) & 7u] * (0.94 + 0.12 * (px < 0.002 ? facadeNoise2(p * 900.0) : 0.5));
+                if ((uint(seed) >> 3 & 3u) == 0u) cloth = mix(cloth, cloth * 0.62 + 0.03, step(0.5, fract(q * w * 18.0 + wob * 0.12)));
+                cover = 0.98;
+                through = 0.4;
+            }
+        }
+    } else if ((look & 4u) != 0u) {
+        float net = mix(kept.y, kept.w, 0.72);
+        if (p.y < net) {
+            // A net, or in a factory wired and frosted glass.
+            float ph = p.x * 34.0 + facadeNoise1(p.x * 3.0 + seed) * 5.0;
+            float lod = saturate(1.0 - px * 30.0);
+            shade = steel ? 0.85 : 0.80 + 0.2 * sin(ph) * lod;
+            cloth = steel ? float3(0.75, 0.82, 0.79) : float3(0.85, 0.85, 0.81);
+            float rod = steel ? 0.0 : windowSpan(p.y, net - 0.02, net, px);
+            cloth = mix(cloth, float3(0.30, 0.20, 0.08), rod);
+            cover = 0.55;
+            through = 0.8;
+        }
+    }
+    if (cover <= 0.0) return float4(0.0);
+    // A net is seen through, so how bright it is decides who is made out behind it: lit just as the old ones were.
+    if ((look & 3u) == 0u) {
+        float3 light = day * 0.55 + frame.sunColor * NoL * 0.18 + (outside ? lamp * on * cl * 0.9 : float3(0.0));
+        return float4(cloth * shade * light * (outside ? 1.0 : 0.8) * cover, cover);
+    }
+    // Lit through the glass on the street's side, and what comes through it on the room's.
+    float3 front = day * 0.52 * (0.7 + 0.3 * saturate(N.y + 0.5)) + frame.sunColor * saturate(dot(N, frame.sunDir)) * sunlit * 0.42;
+    float3 col;
+    if (outside) {
+        col = cloth * front * shade;
+        col += cloth * lamp * on * cl * (0.18 + through) * (0.45 + 0.55 * shade) * (steel ? 0.5 : 0.9) * (0.55 + 0.6 * p.y / size.y);
+    } else {
+        col = cloth * shade * (day * 0.30 + (day * 1.3 + frame.sunColor * NoL * sunlit * 0.5) * through);
+    }
+    return float4(col * cover, cover);
+}
+
+static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 *paints, texture2d<float> sky,
+                          depth2d_array<float> shadowMap, texture2d<float> signs) {
+    uint low = in.info & 0xFFu, pat = low & 31u;
+    uint glassIdx = (in.info >> 8) & 7u, paint = (in.info >> 11) & 15u, look = (in.info >> 16) & 0xFFu;
+    float seed = float((in.info >> 24) & 0xFFu);
+    float3 toCam = frame.cameraPos - in.world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float3 Ng = normalize(in.normal);
+    bool outside = dot(Ng, V) > 0.0;
+    float4 size = windowSize[pat];
+    uint kind = uint(size.z);
+    float cl = frame.weather.z;
+    // Which are lit at night: by the window, as they always were (by its middle, so that no window is half lit).
+    float middle = in.world.y + (0.5 - in.uv.y) * size.y;
+    float on = cl > 0.0 ? step(0.86 - 0.4 * cl, facadeHash(seed * 2.7 + floor(middle / 3.2) * 1.3)) : 0.0;
+    float3 lamp = mix(float3(1.0, 0.66, 0.36), float3(0.86, 0.93, 1.0), step(kind == 2u || kind == 4u ? 0.35 : 0.8, facadeHash(seed * 5.9)));
+    if (low < 0x80u) {
+        // The sheet behind the glass, twice over: this one is for an eye outside, or one in the room.
+        if ((low < 0x60u) != outside) discard_fragment();
+        float4 c = windowCloth(in, pat, look, seed, outside, Ng, camDist, frame, sky, shadowMap, on, lamp);
+        if (c.a <= 0.0) discard_fragment();
+        return float4(applyFog(c.rgb / c.a, in.world, camDist, frame) * c.a, c.a);
+    }
+
+    uint low5 = uint(in.ao * 255.0 + 0.5);
+    uint leafAt = (pat * uint(WINDOW_LEAVES) + (low5 & 7u)) * 3u;
+    float storey = size.z > 4.5 ? 0.0 : float(low5 >> 3);     // (A shop's is its sign.)
+    float4 r = windowLeaf[leafAt], e = windowLeaf[leafAt + 1u];
+    float2 n = windowLeaf[leafAt + 2u].xy;
+    float2 p = in.uv * size.xy;
+    float2 w = max(fwidth(p), 1e-5);
+    float3 right = normalize(float3(Ng.z, 0.0, -Ng.x)), up = cross(Ng, right);
+
+    // The leaf's own frame and bars, as much of the pixel as they take: seen where they are too thin to be drawn as shapes.
+    float2 i0 = float2(r.x + e.x, r.y + e.z), i1 = float2(r.z - e.x, r.w - e.y);
+    float2 cell = (i1 - i0) / n, q = p - i0;
+    float clear = windowSpan(p.x, i0.x, i1.x, w.x) * windowSpan(p.y, i0.y, i1.y, w.y);
+    clear *= (1.0 - windowBars(q.x, cell.x, n.x, e.w, w.x)) * (1.0 - windowBars(q.y, cell.y, n.y, e.w, w.y));
+
+    float NoLg = saturate(dot(Ng, frame.sunDir));
+    float shadow = camDist < 350.0 ? shadowAt(in.world, Ng, frame.sunDir, camDist, frame, shadowMap) : 1.0;
+    float3 day = skyAmbient(Ng, sky) * frame.ambient;
+
+    // Which pane, and where on it.
+    float2 id = clamp(floor(q / cell), float2(0.0), n - 1.0);
+    float2 l = clamp(q - id * cell, float2(0.0), cell);
+    float2 to = min(l, cell - l) - e.w * 0.5;
+    float edge = max(min(to.x, to.y), 0.0);
+    float pseed = seed * 1.31 + id.x * 7.0 + id.y * 3.0 + float(low5 & 7u) * 11.0;
+    float h1 = facadeHash(pseed), h2 = facadeHash(h1 * 9.0 + 1.0);
+
+    // No pane is flat: each sits a little out of true, and old glass ripples.
+    bool old = kind < 2u || kind == 3u;
+    float2 bend = (float2(h1, h2) - 0.5) * (old ? 0.016 : kind == 5u ? 0.003 : 0.007);
+    if (frame.gfx.x > 1.5 && camDist < 90.0) {
+        float2 f = old ? float2(2.6, 3.4) : float2(1.1, 0.8);
+        float s = pseed * 0.61;
+        float2 at = p * f + s;
+        float a = facadeNoise2(at), b = facadeNoise2(at + float2(0.35, 0.0)), c = facadeNoise2(at + float2(0.0, 0.35));
+        bend += float2(b - a, c - a) * (old ? 0.016 : 0.007);
+    }
+    float3 N = normalize(Ng + right * bend.x + up * bend.y);
+    if (!outside) N = -N;
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);
+    // (No stronger than it ever was: what glass reflects is what it hides.)
+    float F = 0.045 + 0.955 * pow(1.0 - NoV, 5.0);
+
+    float3 color, env = float3(0.0);
+    float alpha;
+    float3 R = reflect(-V, N);
+    if (outside) {
+        float ground = in.world.y - p.y - 1.2 - storey * 3.5;
+        env = windowStreet(in.world, R, Ng.y > 0.2 || Ng.y < -0.2 ? normalize(float3(Ng.x, 0.0, Ng.z)) : Ng, ground, kind == 1u, 0.02, frame, sky);
+        color = env * F * 1.3;
+        float D = max(dot(R, frame.sunDir), 0.0);
+        color += frame.sunColor * F * shadow * NoLg * (pow(D, 3000.0) * 60.0 + pow(D, 260.0) * 0.5);
+        // The street lamps, in the glass.
+        if (frame.gfx.x > 2.5 && frame.lampInfo.x > 0.0 && camDist < 70.0) {
+            int count = min(int(frame.lampInfo.x), 12);
+            for (int i = 0; i < count; i++) {
+                float3 to = frame.lampPos[i].xyz - in.world;
+                float d2 = dot(to, to);
+                float k = max(dot(R, to / sqrt(d2)), 0.0);
+                // (Held well under what glares: the lower steps go without, and nobody is to be hidden by it on this one.)
+                color += min(frame.lampColor[i].rgb * F * (pow(k, 9000.0) * 5.0 + pow(k, 900.0) * 0.12) / (1.0 + d2 * 0.004), float3(0.25));
+            }
+        }
+    } else {
+        // From the room: what little light is in it.
+        color = day * F * 0.10;
+    }
+    alpha = F;
+
+    // Dirt: a film, more of it where the wiping never reaches, runs down old panes.
+    bool shop = kind == 5u;
+    float near = saturate(1.0 - max(w.x, w.y) * 25.0);
+    float blot = facadeNoise2(p * float2(5.0, 3.0) + pseed);
+    float runs = old && near > 0.0 ? smoothstep(0.60, 0.95, facadeNoise2(float2(p.x * 42.0 + pseed, p.y * 1.7))) * 0.05 * near : 0.0;
+    float2 cornerAt = l / 0.055;
+    float rim = exp(-edge / 0.014) * 0.30 + exp(-(cornerAt.x + cornerAt.y) * 0.9) * 0.25 + exp(-((cell.x - l.x) / 0.055 + cornerAt.y) * 0.9) * 0.25;
+    float dirty = shop ? 0.35 : kind == 4u ? 0.4 : kind == 3u ? 1.6 : 0.6 + 0.6 * facadeHash(seed * 0.53);
+    float dirt = min((0.022 + 0.045 * blot + runs + rim * (0.3 + 0.7 * near)) * dirty, 0.62);
+    float3 film = float3(0.36, 0.33, 0.27) * (outside ? day * 0.55 + frame.sunColor * NoLg * shadow * 0.22 : day * 0.35 + frame.sunColor * NoLg * shadow * 0.28);
+    color += film * dirt * (1.0 - alpha);
+    alpha += dirt * (1.0 - alpha);
+
+    // Gold leaf on the lights over a shop's door-high glass: over everybody's head.
+    if (shop && (low5 & 7u) == 2u && n.x < 2.5) {
+        uint k = (low5 >> 3) ^ 1u;
+        float2 s = (p - r.xy) / (r.zw - r.xy);
+        if (!outside) s.x = 1.0 - s.x;
+        float2 m = float2((s.x - 0.5) * 1.15 + 0.5, (s.y - 0.5) * 1.25 + 0.5);
+        if (all(m > 0.0) && all(m < 1.0)) {
+            float2 at = float2(float(k & 1u) + (outside ? m.x : 1.0 - m.x), (float(k >> 1u) + 1.0 - m.y) * 146.0 / 1024.0) * 0.5;
+            float letter = signs.sample(linearClamp, at).r * 0.9;
+            float3 gold = float3(0.85, 0.58, 0.22) * (env * 0.55 * (outside ? 1.0 : 0.0) + day * 0.5 + frame.sunColor * NoLg * shadow * 0.35);
+            color = mix(color, gold, letter);
+            alpha = mix(alpha, 1.0, letter);
+        }
+    }
+
+    // A lit room at night, seen into as far as the old flat glow let anyone be seen through it.
+    if (on > 0.0 && outside && (look & 7u) == 0u) {
+        float3 Vt = float3(dot(V, right), dot(V, up), dot(V, Ng));
+        float3 room = windowRoom(p, Vt, size.xy, seed, lamp, kind == 2u || kind == 4u || kind == 3u);
+        float cover = 0.7 * cl;
+        // (As bright as that glow was, too, or whoever stands behind it would show up more than they did.)
+        float3 glow = lamp * 0.5 * (0.6 + 0.4 * (1.0 - in.uv.y));
+        room = min(glow * 0.72 + room, max(glow, lamp * 0.9));
+        color += room * cover * (1.0 - alpha);
+        alpha += cover * (1.0 - alpha);
+    }
+
+    // A pane here and there is cracked, or has a hole knocked in it.
+    float broke = kind == 3u ? 0.016 : kind < 2u ? 0.002 : 0.0;
+    if (facadeHash(pseed * 3.7 + 2.0) < broke && near > 0.0) {
+        float2 c = l - cell * (0.35 + 0.3 * float2(h2, h1));
+        float a = atan2(c.y, c.x) / 6.2832 + 0.5, d = length(c);
+        // Shards left round a hole: straight breaks from one crack to the next.
+        float turns = 11.0, k = floor(a * turns), f = fract(a * turns);
+        float2 e0 = 0.30 + 0.85 * float2(facadeHash(k + pseed), facadeHash(fmod(k + 1.0, turns) + pseed));
+        float hole = min(cell.x, cell.y) * 0.42 * mix(e0.x, e0.y, f);
+        float rub = max(w.x, w.y);
+        if (d < hole - rub) {
+            color = float3(0.0);
+            alpha = 0.0;
+        } else {
+            float ray = min(f, 1.0 - f) / turns * 6.2832 * d;
+            float crack = max(smoothstep(0.0020 + rub, 0.0004, ray) * smoothstep(0.42, 0.1, d), smoothstep(0.003 + rub, 0.0, abs(d - hole))) * near;
+            float3 bright = day * 0.6 + frame.sunColor * NoLg * shadow * 0.2;
+            color = mix(color, bright, crack * 0.55);
+            alpha = mix(alpha, 1.0, crack * 0.55);
+        }
+    }
+
+    // The frame and bars over all of it.
+    float solid = 1.0 - clear;
+    if (solid > 0.002) {
+        float3 c = paints[paint].rgb;
+        c *= 1.0 - 0.26 * smoothstep(0.4, 0.7, facadeLum(c));
+        float3 lit = c * (day * (outside ? 0.75 : 0.25) + (outside ? frame.sunColor * NoLg * shadow * 0.32 : float3(0.0)));
+        color = mix(color, lit, solid);
+        alpha = mix(alpha, 1.0, solid);
+    }
+    if (alpha <= 0.0) discard_fragment();
+    float3 fogC = applyFog(color / max(alpha, 1e-3), in.world, camDist, frame);
+    return float4(fogC * alpha, alpha);
+}

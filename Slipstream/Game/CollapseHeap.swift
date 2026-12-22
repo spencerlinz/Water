@@ -434,8 +434,8 @@ struct CollapseHeap {
         let cell = HeapField.cell
         // Broken walls (`Game.rubbleCore`), broken floors, and the grey grit between.
         let wallCore = Game.rubbleCore(b.wallMat)
-        let slabCore = UInt32(CityMat.floor.rawValue)
-        let dust = UInt32(CityMat.floor.rawValue) | UInt32(CityTint.darkConcrete) << 8
+        let slabCore = UInt32(CityMat.concrete.rawValue)
+        let dust = UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.darkConcrete) << 8
         // A tower's heap, tens of thousands of cells: fewer lumps and bigger, so it isn't millions of triangles.
         var cells = 0
         for l in f.layers { for c in 0..<(f.nx * f.nz) where !l.floor[c].isNaN && l.top[c] - l.floor[c] > 0.02 { cells += 1 } }
@@ -475,7 +475,7 @@ struct CollapseHeap {
                     let depthHere = l.top[c] - l.floor[c]
                     let ao = 0.5 + 0.35 * Swift.min(1, depthHere / 1.2)
                     func v(_ p: float3, _ n: float3) -> CityVertex {
-                        CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: p.x * 0.7, v: p.z * 0.7, ao: ao, info: info, fw: 0, fh: 0)
+                        CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: p.x * 0.7, v: p.z * 0.7, ao: ao, info: info, fw: WallMarks.building(info) ? WallMarks.loose : 0, fh: 0)
                     }
                     let n00 = nrm(i, k), n10 = nrm(i + 1, k), n01 = nrm(i, k + 1), n11 = nrm(i + 1, k + 1)
                     mesh.add(v(p00, n00), v(p01, n01), v(p11, n11))
@@ -622,7 +622,7 @@ struct CollapseHeap {
             func v(_ i: Int) -> CityVertex {
                 let q = corner[i]
                 let uv = abs(nrm.y) > 0.6 ? float2(q.x, q.z) : abs(nrm.x) > abs(nrm.z) ? float2(q.z, q.y) : float2(q.x, q.y)
-                return CityVertex(px: q.x, py: q.y, pz: q.z, nx: nrm.x, ny: nrm.y, nz: nrm.z, u: uv.x, v: uv.y, ao: ao, info: info[f], fw: 0, fh: 0)
+                return CityVertex(px: q.x, py: q.y, pz: q.z, nx: nrm.x, ny: nrm.y, nz: nrm.z, u: uv.x, v: uv.y, ao: ao, info: info[f], fw: WallMarks.building(info[f]) ? WallMarks.loose : 0, fh: 0)
             }
             mesh.add(v(a), v(b), v(c))
             mesh.add(v(a), v(c), v(d))

@@ -36,6 +36,8 @@ struct Bullet {
     var seenAt: Double = 0
     /// Which of a shotgun's pellets it is (`Shotguns.swift`): 0 for any other gun's bullet.
     var pellet = 0
+    /// How much of its harm it keeps: less once it has gone through a door (`GameDoors.swift`).
+    var keeps: Float = 1
 }
 
 extension WeaponDef {
@@ -210,6 +212,14 @@ extension Game {
             b.travelled += len
             return b.age < Game.bulletLife && b.travelled < (WeaponDef.def(b.weapon).pellets > 1 ? Shotguns.range : Game.bulletRange)
         }
+        // Through a timber door, the weaker for it, or into a leaf that has had enough (`GameDoors.swift`).
+        if victim == nil, struckMech == nil, let h = wall, h.door >= 0, bulletMeetsDoor(&b, h, dir: dir) {
+            b.travelled += h.t
+            // The rest of this step on the far side.
+            let rest = dt * (1 - h.t / len)
+            b.age -= rest
+            return rest > 1e-4 ? stepBullet(&b, dt: rest) : b.age < Game.bulletLife
+        }
         guard !b.visual, let s = shooter else { return false }
         let w = WeaponDef.def(b.weapon)
         let distance = b.travelled + best
@@ -224,10 +234,10 @@ extension Game {
             let royaleStats = mode == .royale ? w.royale : nil
             // (The .50's own number: it is made for this. `FiftyCal.swift`.)
             let base = w.kind == .fifty ? FiftyCal.vsMech : (royaleStats?.damage ?? w.damage) * Mech.smallArms
-            damageMech(m, base * GunMods.damageScales[b.mods.barrel], by: s, at: end, from: end - dir * 2, zoned: true, parry: true)
+            damageMech(m, base * GunMods.damageScales[b.mods.barrel] * b.keeps, by: s, at: end, from: end - dir * 2, zoned: true, parry: true)
             onSound?(.impact(end, metal: true))
         } else if let v = victim {
-            applyDamage(v, from: s, weapon: w, zone: zone, distance: distance, dir: dir, barrel: b.mods.barrel)
+            applyDamage(v, from: s, weapon: w, zone: zone, distance: distance, dir: dir, barrel: b.mods.barrel, keeps: b.keeps)
             effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
             onSound?(.hit(end))
             onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))

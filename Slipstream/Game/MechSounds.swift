@@ -88,6 +88,7 @@ extension Game {
         // Walking about three quarters as hard as running; a dash harder still.
         let strength = simd_clamp(0.45 + 0.55 * m.speed / m.spec.runSpeed, 0.45, 1.2)
         onSound?(.mechStep(at, kind: m.kind, foot: foot, strength: strength, own: pilotedByPlayer(m)))
+        effects.addStep(at: at, size: 0.55 * m.spec.radius / Mech.radius, strength: strength)
     }
 
     /// Coming down hard onto the ground (off a ledge, out of the sky with its fuel spent), heard as hard as it fell:

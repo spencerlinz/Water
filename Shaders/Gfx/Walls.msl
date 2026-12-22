@@ -1,0 +1,489 @@
+// ============================================================ walls and roofs (Slipstream/Engine/WallSurfaces.swift)
+//
+// What the outsides of buildings are made of, in place of a photograph tiled across them: a surface with real relief at its
+// real size (`wallTex`, made by Tools/build_wall_textures.py), whose bricks, blocks and boards the shader can tell apart, so
+// no two are quite the same shade and no patch of wall comes round again; a colour from tables of real brick, stone and
+// paint; and weathering where weather puts it. A wall's look comes only from its material and tint, so what is seen of it
+// from close by and from far off, its holes, its falling pieces and its rubble all match.
+//
+// `wallTex`, a layer a surface: rg the normal's x (right) and y (up), b the height (1 the face), a a grey detail (0.5: none).
+
+enum WallLayer : uint { WL_BRICK, WL_ASHLAR, WL_DRESSED, WL_STUCCO, WL_LAP, WL_BATTEN, WL_CORRUGATED, WL_RPANEL, WL_SEAM, WL_CMU,
+                        WL_CONCRETE, WL_CLAY, WL_SHINGLE, WL_GRAVEL, WL_NOISE, WL_SIGNS };
+
+// Metres across and up of each layer's tile, and its units across and up it.
+constant float4 wallTile[14] = {
+    float4(1.6256, 1.6256, 8, 24), float4(2.4, 2.4, 1, 12), float4(3.2, 3.2, 4, 8), float4(2.4, 2.4, 1, 1),
+    float4(2.4, 2.4, 1, 16), float4(2.4, 2.4, 8, 1), float4(2.28, 2.28, 3, 1), float4(2.4, 2.4, 1, 1),
+    float4(2.4, 2.4, 6, 1), float4(2.4, 2.4, 6, 12), float4(3.6, 3.6, 3, 2), float4(2.4, 2.8, 8, 1),
+    float4(2.0, 2.0, 1, 14), float4(1.6, 1.6, 1, 1)
+};
+// How deep its relief is, metres; the height under which it is joint, not face, from and to; how much its units differ.
+constant float4 wallRelief[14] = {
+    float4(0.010, 0.36, 0.62, 0.20), float4(0.045, 0.27, 0.38, 0.00), float4(0.008, 0.30, 0.62, 0.09), float4(0.004, -2, -1, 0.0),
+    float4(0.016, -2, -1, 0.06), float4(0.020, -2, -1, 0.06), float4(0.019, -2, -1, 0.05), float4(0.034, -2, -1, 0.0),
+    float4(0.030, -2, -1, 0.05), float4(0.010, 0.36, 0.62, 0.09), float4(0.010, -2, -1, 0.06), float4(0.105, -2, -1, 0.10),
+    float4(0.010, -2, -1, 0.0), float4(0.020, -2, -1, 0.0)
+};
+
+// Paint and render (sRGB): the walls' twelve tints, then the sidings'.
+constant uint wallPaint[24] = {
+    0xE4DDCD, 0xD8C9AB, 0xC2AA89, 0xB58870, 0xA8B09C, 0xBEC3C3, 0x90938F, 0xD5CAB2, 0xC3A091, 0xA1B1BB, 0xE1D5CB, 0x897B6E,
+    0xEAE6DB, 0xDAC896, 0x8FA6B7, 0x95A78E, 0xB37D72, 0x8D9195, 0xCDB08D, 0x5F778F, 0xC8D1C3, 0x5E6B63, 0x9F5A44, 0x8F8696
+};
+// Brick as it comes from the kiln, clean and sooted.
+constant uint wallBrick[12] = {
+    0xAA6A54, 0xC4A580, 0xB58562, 0xB3664C, 0x9C6D5C, 0x966659, 0x8B7061, 0xCBAF8D, 0xB2776A, 0xA05E4F, 0xBE9682, 0x835E51
+};
+constant uint wallSoot[12] = {
+    0x9C6350, 0xA28063, 0x967058, 0xA15D47, 0x8D6E5E, 0x8E7263, 0x86705F, 0xA68969, 0x965D4E, 0x8A6758, 0xA97660, 0x826252
+};
+
+static float3 wallHex(uint c) {
+    float3 s = float3(float((c >> 16) & 255u), float((c >> 8) & 255u), float(c & 255u)) / 255.0;
+    return s * (s * (s * 0.305306011 + 0.682171111) + 0.012522878);
+}
+
+// Four random numbers for a unit, by where it is in the world.
+static float4 wallRand(int2 id, uint seed) {
+    uint h = uint(id.x) * 73856093u ^ uint(id.y) * 19349663u ^ seed * 83492791u;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return float4(float(h & 255u), float((h >> 8) & 255u), float((h >> 16) & 255u), float(h >> 24)) / 255.0;
+}
+
+// Which part a surface is, from what `WallMarks` left in a face's `facade` where there is no window pattern.
+//   0: not said (a thing out in the open, or indoors), 0.25: the inside of an outer wall (outdoors above `facade.y`, where
+//   it is the parapet), 0.5: a building's, its seed in `facade.y`, 0.6: a loose piece, 1 or more: an outer wall, that many
+//   metres high, its top at `facade.y`; with 1000, 2000... added, one with an old advert painted on it (`wallSign`).
+// (`up`: how far it faces up. What faces down and has no mark is a ceiling, and the rooms' own.)
+static bool wallTakes(uint mat, uint style, float2 facade, float ao, float y, float up) {
+    if (style == 15u) return false;
+    if (style != 0u) return true;
+    if (facade.x < -0.5) return false;
+    if (facade.x >= 0.45) return true;
+    if (facade.x > 0.2) return y > facade.y;
+    if (ao < 0.435 || up < -0.5) return false;
+    // concrete, ashlar, dressed, plaster, brick, sootbrick, roof, cinder, sandstone, limewash
+    return mat == 0u || (mat >= 8u && mat <= 10u) || (mat >= 13u && mat <= 16u) || mat == 21u || mat == 23u;
+}
+
+struct WallSample { float2 n; float h; float d; };
+
+// The surface at `q` (metres: right, up), each course (or each strip, where units run up the wall) moved along by its own
+// whole number of units, so the tile never shows. `dx`, `dy` are the steps of `q` across the screen, before any of that.
+static WallSample wallFetch(uint layer, float2 q, float2 dx, float2 dy, texture2d_array<float> tex) {
+    float4 t = wallTile[layer];
+    float2 uv = q / t.xy;
+    if (t.w > 1.5) {
+        float row = floor(uv.y * t.w);
+        float r = wallRand(int2(int(row), 7), layer).x;
+        uv.x += t.z > 1.5 ? floor(r * t.z) / t.z : r;
+    } else if (t.z > 3.5) {
+        uv.y += wallRand(int2(int(floor(uv.x * t.z)), 11), layer).x * (layer == WL_CLAY ? 0.0 : 1.0);
+    }
+    float4 s = tex.sample(linearRepeat, float2(uv.x, -uv.y), layer, gradient2d(dx / t.xy, dy / t.xy));
+    WallSample o;
+    o.n = s.xy * 2.0 - 1.0;
+    o.h = s.z;
+    o.d = s.w;
+    return o;
+}
+
+// An old advert painted on the wall, worn back to it: which (0 to 7), and where on it (0..1, across and down).
+static void wallSign(uint which, float2 uv, float wear, float face, texture2d_array<float> tex, thread float3 &c, thread float &rough) {
+    float3 m = tex.sample(linearClamp, float2(uv.x, (float(which) + clamp(uv.y, 0.01, 0.99)) / 8.0), uint(WL_SIGNS), bias(-0.5)).rgb;
+    // Lettering, ground, and the shade on the letters and rules, in lead paints.
+    const float3 ground[8] = {float3(0.55, 0.50, 0.38), float3(0.075, 0.115, 0.16), float3(0.6), float3(0.30, 0.060, 0.045),
+                              float3(0.58, 0.42, 0.13), float3(0.6), float3(0.60, 0.56, 0.47), float3(0.6)};
+    const float3 letters[8] = {float3(0.045, 0.042, 0.045), float3(0.64, 0.60, 0.50), float3(0.66, 0.63, 0.55), float3(0.64, 0.56, 0.38),
+                               float3(0.28, 0.050, 0.035), float3(0.62, 0.58, 0.46), float3(0.055, 0.12, 0.075), float3(0.68, 0.66, 0.60)};
+    const float3 shade[8] = {float3(0.30, 0.055, 0.04), float3(0.30, 0.07, 0.05), float3(0.05, 0.045, 0.045), float3(0.05, 0.04, 0.035),
+                             float3(0.10, 0.045, 0.03), float3(0.05), float3(0.36, 0.09, 0.05), float3(0.055, 0.06, 0.09)};
+    float3 paint = mix(mix(ground[which], shade[which], m.b), letters[which], m.r);
+    float on = max(m.r, max(m.g, m.b * 0.9));
+    // White lead holds longest; the rest chalks away, first from the joints.
+    float held = smoothstep(0.18, 0.62, wear + 0.22 * m.r) * mix(0.55, 1.0, face);
+    c = mix(c, paint * (0.75 + 0.5 * wear), on * held * 0.80);
+    rough = mix(rough, 0.86, on);
+}
+
+// What a wall, a roof or a trim is made of at a point. `trim`: a facade's moulding, sill or cap, with no courses of its own.
+static void wallSurface(float3 world, float3 Ng, float2 uvIn, float2 facade, uint style, uint mat, uint tint, bool trim, float ao,
+                        constant FrameUniforms &frame, constant CityUniforms &city, texture2d_array<float> tex,
+                        thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
+                        thread float &occl) {
+    int gfx = int(frame.gfx.x + 0.5);
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+
+    // ---- where on it: metres right and up, on a slope up the slope.
+    bool loose = style == 0u && facade.x > 0.55 && facade.x < 0.9;
+    bool arch = style != 0u || facade.x > 0.2;
+    float2 q = uvIn;
+    bool flat = false, slope = false;
+    int sign_ = -1;
+    if (style == 0u && facade.x >= 1000.0) {
+        sign_ = int(facade.x / 1000.0) - 1;
+        facade.x -= float(sign_ + 1) * 1000.0;
+        q = float2(dot(world.xz, float2(Ng.z, -Ng.x)), world.y);
+    }
+    if (!loose) {
+        if (Ng.y > 0.97) {
+            flat = true;
+        } else if (Ng.y > 0.5) {
+            slope = true;
+            float2 h = normalize(Ng.xz);
+            if (mat != 9u) q = float2(dot(uvIn, float2(h.y, -h.x)), -dot(uvIn, h) / Ng.y);
+        } else if (style != 0u) {
+            q = float2(dot(world.xz, float2(Ng.z, -Ng.x)), world.y);
+        }
+    }
+
+    // ---- what it is made of.
+    uint idx = tint >= 16u && tint < 28u ? tint - 16u : (tint >= 32u && tint < 44u ? tint - 20u : 255u);
+    bool listed = idx < 24u;
+    uint i12 = listed ? idx % 12u : tint % 12u;
+    float3 tintC = city.tint[tint].rgb;
+    float3 paint = listed ? wallHex(wallPaint[idx]) : saturate(tintC * float3(0.62, 0.60, 0.56));
+    uint layer = WL_STUCCO;
+    float3 A = paint, A2 = paint * 0.8, B = float3(0.42, 0.38, 0.32);   // the face, a darker one of its units, joints or what is under paint
+    float relief = 1.0, peel = 0.0, rust = 0.0, speck = 0.0, scale = 1.0;
+    rough = 0.9;
+    metal = 0.0;
+    specular = 0.7;
+    switch (mat) {
+    case 13u: case 14u: {   // brick, sooted brick
+        layer = WL_BRICK;
+        A = wallHex(mat == 13u ? wallBrick[i12] : wallSoot[i12]);
+        if (!listed && tint > 0u) A *= mix(float3(1.0), tintC, 0.6);
+        A2 = A * float3(0.60, 0.56, 0.58);
+        B = i12 % 3u == 0u ? float3(0.40, 0.37, 0.32) : (i12 % 3u == 1u ? float3(0.52, 0.48, 0.41) : float3(0.44, 0.36, 0.26));
+        if (mat == 14u) B *= 0.75;
+        break;
+    }
+    case 23u:               // whitewash and paint over brick, flaking off it (on a thing out in the open, just paint)
+        layer = arch ? WL_BRICK : WL_STUCCO;
+        A = mix(paint, float3(0.74, 0.71, 0.65), 0.45);
+        A2 = A * 0.86;
+        B = A * 0.80;
+        peel = 0.16;
+        rough = 0.8;
+        break;
+    case 8u: case 21u: {    // rough limestone in courses; the darker weathered stone
+        layer = WL_ASHLAR;
+        A = mat == 8u ? float3(0.66, 0.565, 0.415) : float3(0.40, 0.355, 0.285);
+        float3 t = listed ? paint / max(dot(paint, float3(0.3, 0.6, 0.1)), 0.05) : tintC / max(dot(tintC, float3(0.3, 0.6, 0.1)), 0.05);
+        A *= mix(float3(1.0), t, 0.30);
+        A2 = A * float3(0.86, 0.70, 0.48);
+        B = float3(0.60, 0.55, 0.46) * (mat == 8u ? 1.0 : 0.6);
+        break;
+    }
+    case 9u: {              // sawn blocks: cream limestone; the Capitol's sunset-red granite
+        layer = WL_DRESSED;
+        if (tint == 5u) {
+            A = float3(0.455, 0.265, 0.205);
+            A2 = float3(0.40, 0.215, 0.165);
+            B = float3(0.36, 0.29, 0.25);
+            speck = 0.5;
+            rough = 0.72;
+        } else {
+            A = listed ? mix(float3(0.64, 0.565, 0.435), paint, 0.45) : float3(0.66, 0.585, 0.455) * mix(float3(1.0), tintC, 0.5);
+            A2 = A * float3(0.90, 0.84, 0.74);
+            B = A * 0.62;
+            speck = 0.08;
+        }
+        break;
+    }
+    case 11u:               // cast panels
+        layer = WL_DRESSED;
+        scale = 0.5;
+        A = mix(paint, float3(0.58, 0.55, 0.49), 0.4);
+        A2 = A * 0.93;
+        B = A * 0.35;
+        rough = 0.82;
+        break;
+    case 12u:               // boards: lapped, or upright with battens
+        layer = (i12 & 1u) == 0u ? WL_LAP : WL_BATTEN;
+        if (trim) { layer = WL_STUCCO; A2 = A * 0.95; B = float3(0.30, 0.25, 0.20); relief = 0.35; rough = 0.6; break; }   // (a shop's fascia)
+        A2 = A * 0.86;
+        B = float3(0.27, 0.225, 0.18);
+        peel = 0.10;
+        rough = 0.72;
+        break;
+    case 19u: {             // corrugated iron, bare or painted
+        layer = WL_CORRUGATED;
+        bool bare = i12 == 0u || i12 == 5u || i12 == 6u || i12 == 10u;
+        if (bare) { A = float3(0.47, 0.48, 0.48); metal = 0.55; rough = 0.52; }
+        else { A = mix(paint, float3(dot(paint, float3(0.3, 0.6, 0.1))), 0.12) * 0.86; rough = 0.62; }
+        A2 = A * 0.88;
+        B = float3(0.23, 0.095, 0.042);
+        rust = bare ? 0.40 : 0.28;
+        break;
+    }
+    case 17u:               // steel sheet: a shed's ribbed wall; a tower's flat panels
+        if (style == 1u || style == 2u || style == 3u || style == 4u || style == 8u) {
+            layer = WL_DRESSED;
+            scale = 0.4;
+            A = mix(paint, float3(0.44, 0.45, 0.46), 0.4);
+            A2 = A * 0.95;
+            B = A * 0.25;
+            rough = 0.5;
+            metal = 0.25;
+            relief = 0.5;
+        } else {
+            layer = arch && !trim ? WL_RPANEL : WL_STUCCO;
+            A = mix(paint, float3(0.52, 0.52, 0.50), 0.25);
+            A2 = A * 0.92;
+            B = float3(0.23, 0.10, 0.05);
+            rust = 0.14;
+            rough = 0.5;
+            relief = trim ? 0.3 : 1.0;
+        }
+        break;
+    case 18u: case 20u:     // roofing: standing seam; a shed's wall
+        layer = slope ? WL_SEAM : (trim || flat || facade.x < 1.0 ? WL_STUCCO : WL_CORRUGATED);
+        if (tint == 6u) { A = float3(0.46, 0.475, 0.485); metal = 0.45; rough = 0.46; }
+        else if (tint == 7u || tint == 0u) { A = float3(0.63, 0.63, 0.61); metal = 0.1; rough = 0.5; }
+        else { A = paint * 0.85; rough = 0.5; }
+        A2 = A * 0.92;
+        B = float3(0.24, 0.10, 0.045);
+        rust = slope ? 0.10 : 0.16;
+        relief = layer == WL_STUCCO ? 0.35 : 1.0;
+        break;
+    case 16u:               // concrete block; on a pitched roof asphalt shingles
+        if (slope) {
+            layer = WL_SHINGLE;
+            A = float3(0.155, 0.150, 0.148);
+            A2 = A * 0.75;
+        } else {
+            layer = WL_CMU;
+            A = listed && (i12 & 1u) == 0u ? mix(paint, float3(0.5), 0.15) : float3(0.40, 0.385, 0.355);
+            A2 = A * 0.88;
+            B = listed && (i12 & 1u) == 0u ? A * 0.9 : float3(0.46, 0.44, 0.41);
+            peel = listed && (i12 & 1u) == 0u ? 0.05 : 0.0;
+        }
+        break;
+    case 15u:               // clay tile; on the tinted roofs, brown shingles
+        if (tint == 0u || !slope) {
+            layer = slope ? WL_CLAY : WL_STUCCO;
+            A = float3(0.47, 0.215, 0.125);
+            A2 = float3(0.33, 0.150, 0.095);
+        } else {
+            layer = WL_SHINGLE;
+            A = float3(0.235, 0.185, 0.145);
+            A2 = A * 0.7;
+        }
+        break;
+    case 0u: {              // concrete
+        layer = arch && !trim && !loose ? WL_CONCRETE : WL_STUCCO;
+        float3 c = tint == 6u ? float3(0.235, 0.230, 0.220) : (tint == 7u ? float3(0.52, 0.505, 0.465) : float3(0.40, 0.388, 0.355));
+        A = listed ? mix(c, paint, 0.30) : (tint == 6u || tint == 7u || tint == 0u ? c : c * mix(float3(1.0), tintC, 0.8));
+        A2 = A * 0.90;
+        relief = trim ? 0.6 : 1.0;
+        if (loose) { A *= 0.80; A2 = A * 0.72; }   // (Broken: grey inside, and dusty.)
+        break;
+    }
+    case 22u:               // painted woodwork
+        A = listed ? paint : float3(0.72, 0.70, 0.65) * saturate(tintC);
+        A2 = A * 0.95;
+        B = float3(0.30, 0.25, 0.20);
+        relief = 0.35;
+        rough = 0.6;
+        break;
+    default:                // render: sand-floated stucco
+        A2 = A * 0.93;
+        B = float3(0.44, 0.405, 0.35);
+        peel = trim ? 0.0 : 0.035;
+        break;
+    }
+    if (trim && layer != WL_LAP) { layer = WL_STUCCO; scale = 1.0; peel = 0.0; relief = min(relief, 0.6); }
+    // A flat roof is a roof whatever it was asked to be: gravel on tar, or a pale membrane.
+    bool deck = flat && arch && (mat == 16u || mat == 15u || (mat == 18u && facade.x > 0.0));
+    float seed = style == 0u && facade.x > 0.45 && facade.x < 0.55 ? facade.y : 0.37;
+    bool membrane = false;
+    if (flat && !deck && mat != 0u) { layer = WL_STUCCO; relief *= 0.7; }
+    if (deck) {
+        membrane = seed > 0.52;
+        layer = membrane ? WL_STUCCO : WL_GRAVEL;
+        A = membrane ? (seed > 0.8 ? float3(0.34, 0.34, 0.325) : float3(0.47, 0.46, 0.435)) : mix(float3(0.34, 0.315, 0.28), float3(0.23, 0.22, 0.21), step(0.28, seed));
+        A2 = A * 0.8;
+        metal = 0.0; rough = 0.92; rust = 0.0; peel = 0.0; relief = 1.0;
+    }
+
+    // ---- the surface.
+    float2 k = q * scale;
+    float2 dx = dfdx(k), dy = dfdy(k);
+    float4 tile = wallTile[layer], rl = wallRelief[layer];
+    float px = max(length(dx), length(dy));          // metres a pixel covers
+    // The frame of the wall on the screen (there are no tangents in the vertices).
+    float3 dp1 = dfdx(world), dp2 = dfdy(world);
+    float3 dp2perp = cross(dp2, Ng), dp1perp = cross(Ng, dp1);
+    float3 T = dp2perp * dx.x + dp1perp * dy.x, Bt = dp2perp * dx.y + dp1perp * dy.y;
+    float inv = 1.0 / sqrt(max(max(dot(T, T), dot(Bt, Bt)), 1e-20));
+    T *= inv; Bt *= inv;
+    bool deep = gfx >= 3 && camDist < 16.0 && relief > 0.6 && rl.x >= 0.008;
+    if (deep) {
+        // Its depth: the eye's ray followed down into the relief.
+        float3 Vt = float3(dot(V, T), dot(V, Bt), max(dot(V, Ng), 0.2));
+        float2 slide = Vt.xy / Vt.z * rl.x * scale * (1.0 - smoothstep(10.0, 16.0, camDist));
+        float d = 1.0;
+        float2 k0 = k;
+        for (int j = 0; j < (gfx >= 4 ? 3 : 2); ++j) {
+            float h = wallFetch(layer, k, dx, dy, tex).h;
+            d = mix(d, h, 0.65);
+            k = k0 + slide * (d - 1.0);
+        }
+    }
+    WallSample s = wallFetch(layer, k, dx, dy, tex);
+    float face = rl.y < -1.0 ? 1.0 : smoothstep(rl.y, rl.z, s.h);
+
+    // ---- each unit its own shade, until they are too small on the screen to tell apart.
+    float2 unit = tile.xy / tile.zw;
+    float3 base = A;
+    float seen = saturate(1.6 - px * 2.2 / min(unit.x, unit.y));
+    if (rl.w > 0.0 && seen > 0.0) {
+        float row = floor(k.y / unit.y);
+        float bond = layer == WL_BRICK || layer == WL_DRESSED || layer == WL_CMU ? 0.5 * float(int(row) & 1) : 0.0;
+        int2 id = int2(int(floor(k.x / unit.x - bond)), int(tile.w < 1.5 ? 0.0 : row));
+        float4 r = wallRand(id, layer + 3u);
+        float dark = r.y * r.y * r.y;
+        base = mix(A, A2, dark * (layer == WL_BRICK ? 0.75 : 0.5) * seen);
+        base *= 1.0 + (r.x - 0.5) * 2.0 * rl.w * seen;
+        base *= mix(float3(1.0), float3(1.05, 1.0, 0.94), (r.z - 0.5) * 1.2 * seen);
+    } else if (rl.w > 0.0) {
+        base = mix(A, A2, layer == WL_BRICK ? 0.19 : 0.12);   // what they come to, far off
+    }
+    if (layer == WL_ASHLAR || layer == WL_CLAY || layer == WL_SHINGLE) base = mix(base, A2, saturate((0.52 - s.d) * 3.0) * 0.7);
+
+    // ---- weather. Clouds of wear a few metres across, and finer.
+    float4 big = tex.sample(linearRepeat, q * 0.083 + 0.31, uint(WL_NOISE));
+    float4 mid = gfx >= 3 ? tex.sample(linearRepeat, q * 0.37 + big.xy * 0.04, uint(WL_NOISE)) : big.yxzw;
+    float wornN = mid.g * 0.6 + big.r * 0.4;
+    bool wall = !flat && !slope;
+    bool outer = wall && (style != 0u || facade.x >= 1.0);
+    // How far under the top of the wall, and over its foot.
+    float under = outer ? (style != 0u ? facade.y - uvIn.y : facade.y - world.y) : 50.0;
+    float over = outer ? (style != 0u ? uvIn.y : facade.x - under) : 50.0;
+    // Paint gone from what it was on.
+    if (peel > 0.0) {
+        float more = peel * (0.35 + 1.3 * big.g) + 0.22 * peel * 6.0 * (1.0 - smoothstep(0.0, 1.0, over)) * mid.r;
+        float gone = smoothstep(1.0 - more - 0.05, 1.0 - more + 0.03, mid.g * 0.75 + s.d * 0.25 + (layer == WL_BRICK ? 0.05 * (1.0 - face) : 0.0));
+        if (gone > 0.0) {
+            float3 bare = B;
+            if (mat == 23u) bare = mix(float3(0.42, 0.37, 0.30), wallHex(wallBrick[(i12 + 5u) % 12u]) * (0.85 + 0.3 * mid.r), face);
+            base = mix(base, bare, gone * 0.9);
+            if (mat == 23u) face = mix(face, 1.0, gone);
+            rough = mix(rough, 0.92, gone);
+        }
+    }
+    float3 c = mix(B, base, face);
+    // (Joints far off: their share of the wall, not a haze of half joints.)
+    c *= max(s.d * 2.0, 0.05);
+    float shade = 1.0 + (big.r - 0.5) * 0.20 + (mid.r - 0.5) * 0.12;
+    c *= shade;
+    c *= mix(float3(1.02, 1.0, 0.96), float3(0.97, 1.0, 1.03), mid.b * 0.5 + big.a * 0.5);
+    if (speck > 0.0) {
+        // Crystals: pale feldspar, dark mica.
+        float g = tex.sample(linearRepeat, q * 1.35, uint(WL_NOISE)).a;
+        float near = saturate(1.4 - px * 90.0);
+        c *= 1.0 + speck * near * ((g > 0.80 ? 0.45 : 0.0) - (g < 0.17 ? 0.75 : 0.0));
+    }
+
+    if (sign_ >= 0) wallSign(uint(sign_) & 7u, uvIn, mid.g * 0.55 + big.r * 0.25 + (s.d - 0.4) * 1.2, face, tex, c, rough);
+    if (outer) {
+        // Rain brings dirt down from the top of the wall in runs; splashes and damp come up from its foot.
+        float4 run = gfx >= 3 ? tex.sample(linearRepeat, float2(q.x * 0.31, q.y * 0.10), uint(WL_NOISE)) : mid;
+        float longest = 0.8 + 5.0 * big.b * big.b;
+        float runs = smoothstep(0.45, 0.95, run.b) * (1.0 - smoothstep(longest * 0.25, longest, under));
+        float cap = 1.0 - smoothstep(0.0, 0.5, under + 0.35 * run.b);
+        bool pale = dot(A, float3(0.3, 0.6, 0.1)) > 0.3;
+        c *= 1.0 - (pale ? 0.40 : 0.28) * runs - 0.18 * cap;
+        float splash = 1.0 - smoothstep(0.05, 0.75, over + 0.5 * (mid.g - 0.5));
+        float damp = 1.0 - smoothstep(0.2, 1.9, over + 1.5 * (big.r - 0.5));
+        c = mix(c, float3(0.20, 0.165, 0.12) * (0.6 + 0.8 * s.d), 0.42 * splash + 0.13 * damp);
+        if (gfx >= 3) {
+            // Salts drawn out of brick and block as white bloom, above the damp and under the parapet.
+            if ((mat == 13u || mat == 14u || mat == 16u)) {
+                float bloom = smoothstep(0.70, 0.98, big.g * 0.55 + mid.r * 0.45) * (0.35 + 0.65 * smoothstep(4.5, 0.5, min(under, over)));
+                c = mix(c, float3(0.56, 0.54, 0.50), bloom * 0.40);
+            }
+            // Green where the sun never comes: low down and under the coping on the north side.
+            if (Ng.z < -0.5 && metal < 0.2) {
+                float moss = smoothstep(0.62, 0.92, mid.g) * max(1.0 - smoothstep(0.1, 1.5, over + mid.r), 0.6 * (1.0 - smoothstep(0.0, 1.0, under)));
+                c = mix(c, float3(0.095, 0.115, 0.05), moss * 0.55);
+            }
+            // And bleached where it always does.
+            float sunny = saturate(Ng.z * 0.8 - Ng.x * 0.35);
+            if (peel > 0.0 || mat == 19u || mat == 17u) c = mix(c, float3(dot(c, float3(0.3, 0.6, 0.1))) * 1.08, sunny * 0.16);
+            // Patches made good: a rectangle of render or paint a shade off, its edges trowelled out.
+            if (mat == 10u || mat == 23u || mat == 0u) {
+                float2 g = q / float2(3.7, 2.9);
+                float4 r = wallRand(int2(floor(g)), 91u);
+                if (r.x > 0.84) {
+                    float2 p = (fract(g) - 0.5 - (r.yz - 0.5) * 0.3) * float2(3.7, 2.9);
+                    float2 half_ = float2(0.35 + 0.8 * r.y, 0.3 + 0.7 * r.w);
+                    float e = max(abs(p.x) - half_.x, abs(p.y) - half_.y) + (mid.g - 0.5) * 0.16;
+                    c *= mix(1.0, r.z > 0.5 ? 1.13 : 0.86, 1.0 - smoothstep(-0.02, 0.03, e));
+                    c *= 1.0 - 0.14 * exp(-e * e * 900.0);
+                }
+            }
+        }
+    }
+    if (rust > 0.0) {
+        // Rust: from the laps and fixings, running down.
+        float4 run = tex.sample(linearRepeat, float2(q.x * 0.43 + 0.2, q.y * 0.085), uint(WL_NOISE));
+        float at = run.b * 0.55 + mid.g * 0.45 + (outer ? 0.18 * (1.0 - smoothstep(0.0, 1.4, over)) + 0.08 * (1.0 - smoothstep(0.0, 1.5, under)) : 0.0);
+        float eaten = smoothstep(1.02 - rust, 1.20 - rust, at + 0.10 * big.g);
+        float stain = smoothstep(0.86 - rust, 1.10 - rust, at);
+        c = mix(c, c * float3(0.86, 0.66, 0.50), stain * 0.6);
+        c = mix(c, float3(0.21, 0.088, 0.04) * (0.6 + 0.8 * mid.a), eaten);
+        metal *= 1.0 - eaten;
+        rough = mix(rough + 0.12 * stain, 0.92, eaten);
+    }
+    if (deck) {
+        if (membrane) {
+            // Sheets welded in long strips, dirt lying in the low places in rings where water stands and dries.
+            float2 g = q / float2(3.0, 15.0);
+            float e = min(abs(fract(g.x) - 0.5) * 3.0, abs(fract(g.y) - 0.5) * 15.0);
+            c *= 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.02 + max(px, 0.02), e));
+        }
+        float low = big.r * 0.7 + mid.r * 0.3;
+        float pond = smoothstep(0.60, 0.66, low), ring = exp(-pow((low - 0.61) / 0.018, 2.0));
+        c *= 1.0 - 0.24 * pond - 0.20 * ring;
+        c = mix(c, float3(0.115, 0.11, 0.10), 0.35 * smoothstep(0.75, 0.95, mid.g));
+        rough = mix(rough, 0.6, pond * 0.5);
+    } else if (slope) {
+        // Streaked down the pitch, moss and leaf dirt on the north side.
+        float4 run = tex.sample(linearRepeat, float2(q.x * 0.27, q.y * 0.07), uint(WL_NOISE));
+        c *= 1.0 - 0.26 * smoothstep(0.55, 0.98, run.b);
+        if (Ng.z < -0.1 && metal < 0.2) c = mix(c, float3(0.10, 0.115, 0.06), 0.45 * smoothstep(0.72, 0.95, mid.g));
+        if (layer == WL_CLAY) c = mix(c, float3(0.42, 0.37, 0.30), 0.35 * smoothstep(0.66, 0.92, mid.r * 0.6 + big.g * 0.4));
+    }
+
+    // ---- light. Mortar, stone and render have no shine worth the name; a joint none.
+    if (metal < 0.2 && rough > 0.7) specular *= mix(0.15, 0.55, face);
+    float nz = sqrt(saturate(1.0 - dot(s.n, s.n)));
+    float2 n = s.n * relief * (layer == WL_ASHLAR ? mix(0.35, 0.72, face) : 1.0);   // (Rough stone's hollows are shaded by `occl`.)
+    N = normalize(T * n.x + Bt * n.y + Ng * max(nz, 0.15));
+    occl = mix(rl.x >= 0.008 ? 0.50 : 0.85, 1.0, smoothstep(0.0, rl.y < -1.0 ? 0.35 : rl.z, s.h));
+    if (deep && rl.y > -1.0) {
+        // The shadow the sun throws across the joints.
+        float3 Lt = float3(dot(frame.sunDir, T), dot(frame.sunDir, Bt), dot(frame.sunDir, Ng));
+        if (Lt.z > 0.02) {
+            float2 to = Lt.xy / max(Lt.z, 0.25) * rl.x * scale * 0.6;
+            float h1 = wallFetch(layer, k + to, dx, dy, tex).h;
+            c *= 1.0 - 0.6 * saturate((h1 - s.h - 0.12) * 2.2) * (1.0 - smoothstep(10.0, 16.0, camDist));
+        }
+    }
+    // Bare metal's sheets, too fine to see, still scatter what they mirror.
+    rough = clamp(rough + (metal > 0.2 ? saturate(px * 12.0) * 0.2 : 0.0) + (s.d - 0.5) * -0.3, 0.2, 1.0);
+    albedo = c;
+}
+
+// Puts a surface's two pictures in one texture (`WallSurfaces.texture`).
+fragment float4 wall_pack_fs(SkyOut in [[stage_in]], constant float &lod [[buffer(0)]],
+                             texture2d<float> nh [[texture(0)]], texture2d<float> grey [[texture(1)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    return float4(nh.sample(linearClamp, uv, level(lod)).rgb, grey.sample(linearClamp, uv, level(lod)).r);
+}

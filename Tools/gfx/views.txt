@@ -1,0 +1,43 @@
+# The graphics pass's views, for --gfx-shots: name | weather | eye x,y,z | target x,y,z | fov. ~h is h over the ground.
+# Streets and downtown
+st_congress_day      | own      | -4,~1.65,170      | 0,~30,-790
+st_congress_gold     | golden   | -4,~1.65,170      | 0,~30,-790
+st_congress_night    | night    | -4,~1.65,170      | 0,~30,-790
+st_congress_rain     | rain     | -4,~1.65,170      | 0,~30,-790
+st_congress_low      | midday   | 6,~1.65,40        | 0,~2,-60
+st_south_congress    | own      | -4,~1.65,1450     | 0,~20,300
+st_sixth_day         | own      | 188,~1.65,-218    | 214,~4,-227
+st_sixth_night       | night    | 188,~1.65,-218    | 214,~4,-227
+st_sixth_storm       | storm    | 188,~1.65,-218    | 260,~4,-222
+st_rainey            | own      | 400,~1.65,292     | 398,~8,160
+# Buildings
+bl_tower_foot        | own      | -20,~1.7,112      | -46,61,82
+bl_tower_glass       | golden   | 100,~1.7,58       | 122,46,85
+bl_brick             | own      | -222.5,~1.7,-298  | -228.5,26,-312
+bl_office            | overcast | -394,~1.7,-45     | -399,24,-33
+bl_capitol           | own      | -4,~1.7,-864      | 0,42,-846
+bl_house             | own      | 731,~1.7,1704     | 734,47,1715
+bl_house_street      | golden   | 654,~2.5,1655     | 734,48,1720
+bl_warehouse         | own      | 954,~1.7,-585     | 959,22.7,-572
+in_office            | own      | -284,26.6,-236    | -278,26.2,-233
+in_looking_out       | own      | -225.1,24.85,-314.6 | -224.5,24.95,-311.6
+in_night             | night    | -284,26.6,-236    | -278,26.2,-233
+# Nature and water
+na_liveoak           | own      | -848,~1.7,-1867.5 | -863,~6,-1872
+na_street_of_trees   | morning  | -784,~8,-1860     | -820,~4,-1880
+na_bonnell           | own      | -1491,~1.7,-873   | 0,40,0
+na_greenbelt         | own      | -1330,~4,1230     | -1500,~10,1380
+na_greenbelt_ledge   | golden   | -1494,~1.7,1400   | -1480,~4,1380
+na_cedar             | own      | -2041,~1.7,-892   | -2080,~3,-922
+na_zilker            | own      | -800,~14,760      | -940,~1,815
+wa_south_bank        | own      | 40,~1.65,445      | 0,70,60
+wa_south_bank_gold   | golden   | 40,~1.65,445      | 0,70,60
+wa_bridges           | morning  | -330,60,560       | -120,15,320
+wa_cypress           | overcast | -1157,~1.7,136    | -1185,~8,150
+# From the air
+ae_dropship          | own      | -350,420,1150     | 0,40,-300
+ae_downtown          | own      | 300,260,420       | -20,40,-250
+ae_downtown_night    | night    | 300,120,420       | -20,40,-250
+ae_hills             | golden   | -1100,200,-500    | -1500,60,-900
+ae_neighbourhood     | morning  | 400,160,-900      | 100,40,-500
+ae_rooftop           | own      | -50.5,69,-188.5   | 0,90,60

@@ -493,6 +493,20 @@ wide, 4.75 m tall) on their trucks, their doors slid back on both sides, a two-s
 inside; their couplers don't touch, so each breaks on its own.
 `--pieces-test` checks it headless and `--pieces-shots <dir>` films it (with its sound) and takes stills.
 
+### Doors
+
+Every doorway in Austin and Hill Country, some nineteen thousand with the ones between rooms, has a pair of leaves hung in
+it (`Game/Doors.swift` says which and how they look, `Game/GameDoors.swift` how they work). They hang shut. One swings open,
+away from them, before anyone who walks into it, person, bot or zombie, stands open while somebody is in it and a moment
+more, and shuts. Nothing of a door ever stops, pushes or catches anyone: walking is as if they weren't there, and so is
+finding a way for bots. What they stop is sight and shot. Shut, one hides what is behind it but for its panes, and takes
+the bullet; a rifle's round (any rifle, the machine gun, the .50) goes on through timber with 62% of its harm. A few hits
+take a leaf off its hinges, many more for steel; a frag, a rocket or a mech up against it smashes it, for the rest of the
+match. The host says which open, shut and break (events 83 and 84, and `LootSyncPacket` for someone joining part way); a
+client swings its own player's at once and shuts one again the host hasn't opened within a second.
+`SLIPSTREAM_DOORS_OPEN=1` draws them all standing open, `SLIPSTREAM_DOORS_DOWN=1` all kicked in and `SLIPSTREAM_NO_DOORS=1` none of
+them, for pictures.
+
 ### Bot skills
 
 Every bot moves, aims and plays at a level of 1 to 3 each (`BotSkills`, `Game/Bot.swift`), and its tier is what they add
@@ -808,7 +822,7 @@ night** (`Game/Zombies.swift`, `Game/ZombieBrain.swift`, `Game/Maps/TimberfallNi
 people and bots together (the stepper on the new-game screen; online, everyone joins the one squad and bots fill the
 rest), holds out at the lodge against waves of the dead, until the whole squad is down.
 
-- **The night.** A dark blue sky with a low moon, stars and a faint band of the galaxy (`Tools/make_night_sky.py`), a
+- **The night.** A dark blue sky with a low moon, stars and a faint band of the galaxy (`Shaders/Gfx/Sky.msl`), a
   dim cold moonlight, a thick dark haze. The lodge's porch lamps, the camp's fire and the old fire rings burn warm;
   each of the squad carries a torch. The ground's bounce light follows the sky's own brightness, so trees stay dark
   green at night rather than yellow (`skyAmbient` in the shaders).
@@ -1015,8 +1029,16 @@ Every one of the 5,604 buildings is furnished, and the streets, parks, lots and 
   real size (packs in centimetres or odd units are measured against what they show), packs taken apart into their
   pieces (a vehicle is its body and the wheels beside it, turned nose first by where its red tail lamps are), three
   levels of detail in one glTF, block-compressed pictures. A piece with no model keeps its boxes, so a pack plugs in
-  by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only. Sources and
+  by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only;
+  `SLIPSTREAM_PLAIN_PROPS=1` leaves out the dressed pieces and the car paint (to compare or time them). Sources and
   licences: `Docs/credits/props.md`.
+- **Dressed pieces** (`Decor/DecorDress.swift`): crates, the open container, wrecks, bins, post and news boxes,
+  cabinets, meters, bollards, mailboxes, sheds, board fences, tyres, planters, food carts and food trucks are still
+  built of their boxes (`Placer.dressed { ... }`), which are what is bumped into, shot, broken, hashed and drawn from
+  afar; where a chunk is drawn in full, `PropField` draws a model in their place. The models are made by
+  `Tools/build_street_props.py`, their materials by `Tools/build_street_textures.py`; wrecks are the city's own cars,
+  burnt. Cars' paint, glass, cabins, lamps, dust and rain, and the wear on everything else, are in
+  `Shaders/Gfx/Props.msl`.
 - **Wall art** (`Decor/CityArt.swift`, `Decor/DecorArt.swift`): 58 original pictures drawn by Grok Imagine
   (`art/austin-wall-art/`, imported by `Tools/import_wall_art.py`): murals on warehouse walls, gig posters between
   shop windows, picture signs over shop doors and billboards on roofs facing the roads — about 580 placed.
@@ -1056,6 +1078,23 @@ stream it:
   A*, one search per simulation step. For the last stretch of each trip, indoors and up stairs, they build a finer
   map (half-metre squares, about 48 m across, one layer per floor, stair tread, sill and roof) in about 0.1 ms.
 
+### Sky and air
+
+Every map's sky is worked out on the GPU when its light is set (`Engine/SkyDome.swift`, `Shaders/Gfx/SkyBake.msl`), from a
+recipe in `Assets/skies.json` named after the environment's `skyFile` (edit it and relaunch; no build needed).
+
+- **The air** scatters the sun's light as real air does; the clouds are marched through in 3D, lit by the sun, the sky and
+  the ground. Both are kept as pictures, so a frame only looks them up (`Shaders/Gfx/Sky.msl`). The clouds drift with the
+  wind and shift as you move, and a new picture of them is made a tile at a time and faded in every minute or so. The same
+  sky, as a dome, is what lights and reflects in everything (`skyAmbient`).
+- **Haze** (`Shaders/Gfx/Haze.msl`) takes the sky's own colour in the direction looked. Its first 300 m count exactly as
+  they always have and are as bright as the map's own fog (`fogColor`), on every graphics step, so nobody is easier or
+  harder to see; past that it thins with distance.
+- **The far country** past the map's edge is fields, woods, towns and ranges of hills, drawn from the same function on the
+  last of the terrain (`FarGround.msl`) and in the sky's pass beyond it.
+- At the top two steps clouds also cast drifting shadows (`cloudShade`) and light shafts fan out round the sun, over
+  what is past 300 m only (`SunShafts.msl`). `WATER_SKY_REPORT=1` prints each sky's brightness and how long it took.
+
 ### Vegetation
 
 Austin's 33,100 trees are its own species, in the City of Austin tree inventory's mix where people planted them (live
@@ -1065,11 +1104,21 @@ the wild western hills, and bald cypress with pecan along the river and the cree
 sequence, so the rest of the city is built exactly as before.
 
 - **Trees** are generated by `Tools/build_austin_trees.py` (space colonisation in a crown shaped for each species,
-  pipe-model limbs in scanned ambientCG bark, alpha-cut cards of scanned leaves), three variants of each, each with a
-  lighter far mesh. Past about 140 m (further for big trees, less when zoomed in) a tree is an impostor: 64 views of it
-  over the upper half of a sphere, baked from its mesh at launch, three blended for the view it is seen from. Levels
-  cross-fade by dithering, so nothing pops. Leaves are lit through when the sun is behind them, and everything sways
-  in the wind in the vertex shaders. Trees cast shadows at every level (impostors from the sun's view).
+  pipe-model limbs in scanned ambientCG bark, alpha-cut cards of sprays modelled leaf by leaf and needle by needle and
+  rendered by `Tools/render_tree_sprays.py`), one to three variants of each, each with a lighter far mesh. Past about
+  140 m (further for big trees, less when zoomed in) a tree is an impostor: 64 views of it over the upper half of a
+  sphere, drawn from its mesh at launch (`TreeImpostors`). Levels cross-fade by dithering, so nothing pops. Leaves far
+  off are there or not by chance, as often as leaves cover a pixel, so a crown keeps its gaps. How leaves are lit is in
+  `Shaders/Gfx/Trees.msl`, for every level: sun through them from behind, wax, a green of its own for each tree. Trees
+  cast shadows at every level (impostors from the sun's view), those by the eye from their full meshes on the upper
+  graphics steps.
+- **In pavements and pots** the decorators' trees (`KitStreet.streetTree`, `KitRooftop.potTree`) are real ones too: their
+  boxes still collide, but are marked (`CityBox.tree`) and left undrawn, and a tree of that height is drawn there.
+- **On the team maps** the spruces, pines, birches, oaks, olives and Italian cypresses placed as props (`fr_*`, `cl_*`)
+  are drawn the same way by `Engine/Grove.swift`, from `trees.json`'s "props".
+- **What a trunk is to bump into and shoot is kept apart from how it looks**: `Assets/vegetation/collision/` holds the
+  trunks as they were before the trees were made anew (`Tools/freeze_trunks.py`), and the team maps' simple models are
+  still in `Assets/models/` for theirs. New trunks are wrapped round the same lines.
 - **Shrubs, weeds and flowers**: Poly Haven's shrubs, weeds and dandelions (`Tools/build_veg_scans.py`, decimated
   by Blender, two levels each) and a generated yard shrub, scattered from the cover map: along house foundations, at
   park edges and roadsides, under trees and on the forest floor (about 120,000, visual only).
@@ -1143,6 +1192,7 @@ None of these opens a window.
 | `Slipstream --collapse-test` | Buildings coming down on Austin (`Game/GameCollapse.swift`): a stage crossing the network as event 42 and what is down going to someone joining part way, a datagram each; a ground-floor pier whose neighbours bridge the wall over it coming down alone; a stretch of piers bringing down what rested on them and nothing else, groaning for 0.7 s first, then gone from the collision and from what bullets meet; every ground-floor wall of a building bringing down all above it, crushing whoever is under it, carrying whoever is on it down onto the rubble and leaving whoever is beside it alone; the heap drawn, solid, met by bullets, stood on, with no step a soldier can't take, open on the bots' map and the same when made again; a bot sent across it getting there; another Mac told each stage, and someone joining part way, ending up with the same world, and a new match putting it all back; the hit (80, the shield first) and the 5 s before another; the towers in sections: one at the foot carried across by those either side, a corner bringing down the corner over it, two fifths of the foot bringing down all of it into a heap that spreads wide, burying whoever and whatever mech is beside it (80 each, on top of the rubble after), and mech rockets at its foot bringing it down (counted); jumping up onto the rubble; an ANVIL's punch and a mech's sword, piloted up against a wall, bringing a stretch of it down; SYLVARA's shot burning through three walls and no more; the overpass: every span held up at both ends, a mech's rockets bringing down one column of a row (counted) with the deck still up, then the other and the two spans of the lower deck either side coming down and nothing else, whoever was under, on and above them, its rubble on the ground and nothing left up there, the cars parked on it crushed on its rubble, the bots' map open where the columns stood, a bot and a mech getting across the rubble under it, the upper deck landing on the lower one and both coming down, and a span itself taking twenty or so mech rockets |
 | `Slipstream --pieces-test` | Things out in the open breaking on Austin (`Game/GamePieces.swift`): how many pieces and props on their own there are and why things were left whole, every building still numbered within the network's 16 bits, none of them in a building; every container on the ground a 40 ft high cube standing open with loot in it, the 29 boxcars 50 ft cars with loot in each; a rocket breaking a stack of crates and what was on it going with it, its collision gone and its bits lying about; a container taking two or three, a jersey barrier one or two, a boxcar three or four (the cars either side standing, its loot on the ground after) and a soldier walking up the steps into one; whoever stood on a container dropping unhurt; a mech walking through a ring of cover smashing what it walks into, and going through a boxcar as if it weren't there (nothing of it holding the mech up or stopping it); another Mac told of each break, and someone joining part way, ending up with the same world, and a new match putting it all back |
 | `Slipstream --float-test` | Nothing of a building left in the air on Austin and Hill Country (`App/FloatTest.swift`): every box, beam, prop, facade piece, trim block, pane, streak of weathering, zipline and landmark shape taken as the game leaves it with every building down to its foundation, with a third of each building's parts broken and all they held up, and with the ground floor's walls of every building three storeys or more broken; whatever then touches nothing standing on the ground, through what it touches (a loose thing only through what it stood on), that didn't with the city whole, is listed by what it is, with what it touches and how the game gave it what it goes with |
+| `Slipstream --door-test` | The city's doors (`App/DoorTest.swift`): shut they hide what is behind them, they open before and away from whoever walks at them from either side, and a walk or a run through one is the same to the millimetre as with no doors there; a rifle's round goes through timber weaker and nothing through steel; hits, a frag and a mech break them; host, guest and someone joining part way have the same ones open, shut and broken; and what a step and a ray cost |
 | `Slipstream --collapse-shots <dir>` | A building brought down on Austin, filmed with the game's own sound (`<dir>/collapse.mp4`, written with AVFoundation): rockets into its ground floor, the groan, all of it above coming down in a roar of dust, the heap; stills from it, the heap close up and from afar, and a stretch of wall on another building brought down alone; then the tallest tower in view (`<dir>/tower.mp4`): its windows close up, rockets into its foot, all of it coming down, and its heap from the street, from above and from afar |
 | `Slipstream --pieces-shots <dir>` | Things out in the open breaking on Austin, filmed with their sound (`<dir>/pieces.mp4`): a ring of cover in the open, a rocket into a stack of crates, two into a container, then an ANVIL walking through what is left, with a still every fifth of a second as each goes (`NN_strip_*.png`); the ring after and close up; a container standing open with its loot; the boxcars on the East Austin siding from beside them, in at a door and inside, and one after rockets |
 | `Slipstream --overpass-shots <dir>` | A stretch of I-35's overpass on Austin brought down, filmed with its sound (`<dir>/overpass.mp4`): rockets into the two columns under its upper deck at a row, the deck coming down onto the lower one and both to the ground in big slabs, the cars parked on them crushed on the rubble; a still every fifth of a second as it goes (`NN_overpass_strip_*.png`), and the rubble from beside it, from under the deck still standing, close up, from above and from afar |
@@ -1162,12 +1212,17 @@ None of these opens a window.
 | `Slipstream --gunfire-test [--wav <dir>]` | Gunfire in a busy royale, rendered offline: that a shot is heard first and louder (in its highs) by the ear nearer it, alone and in the middle of fights at 20 m to 2 km; that the battle comes in distinct shots rather than a roar; and that far fights sit well under a near one. `--wav` writes the renders to listen to |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |
 | `Slipstream --move-shots <dir>` | First-person frame strips of each move, and third-person strips of the body poses |
+| `Slipstream --pose-shots <dir> [--only a,b] [--view front,quarter,side,back] [--as id] [--close m]` | How people carry themselves in third person (`PresenterBody.swift`): twelve frames of one cycle side by side for each way of moving, each kind of gun, slopes, reloads, throws, stops and turns, with how far feet slide, wrists bend and heads sway |
 | `Slipstream --royale-sim [--map austin] [--squads N] [--size N] [--pace x] [--seed n]` | A whole match between bots, printed every 30 s: ring, squads and soldiers left, how many are armed and plated, kills; then the winner and the simulation cost per step |
 | `Slipstream --royale-shots <dir> [--map austin]` | Pictures of a match with the HUD: on the ship, skydiving, landed, looting, the full map, first contact, the end |
 | `Slipstream --map-hash [--map austin-compact] [--verbose]` | Builds a big map and prints its counts and a hash of its city, loot and layout (with `--verbose`, its zip lines, jump towers and named places) |
 | `Slipstream --match-bench [--width w --height h] [--map austin-compact]` | Renders a whole royale match on Austin (or Austin Compact), every frame, with all 100 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
 | `Slipstream --frame-bench [--map austin-compact]` | Frame times on the full Austin map (or Austin Compact) along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
+| `Slipstream --motion-shots <dir> [--only city\|people] [--no-taa]` | Consecutive frames, 1/60 s apart, of a moving camera and a person running past, to judge edges in motion: ghost trails, crawling, sparkle. The last 8 of each as `<name>_<k>.png`; prints how much neighbours differ. `--no-taa` draws them without the anti-aliasing over time, to compare |
+| `Slipstream --mech-gfx <dir> [--kinds standard,anvil,...] [--only text] [--weather key] [--quality 0-4] [--at x,z]` | Each mech from outside (front, back, up from its feet, chest, shin) and from its seat (ahead, down, left), and the GPU's time with it and without. `MARKS=n` gives it its upgrades at that mark, `HEALTH=0.2` hurts it. |
+| `Slipstream --gfx-shots <dir> --spec <file> [--only <text>] [--map <id>] [--size WxH] [--quality 0-4] [--after <s>]` | Any list of views, one to a line in the file: `name \| weather or own \| eye x,y,z \| target x,y,z \| fov` (`~h` for a height is h over the ground there). `--map` takes the small maps too; `--after` draws them that many seconds later, the clouds moved on. It prints each view's GPU time. `Tools/gfx/views.txt` is the standard before-and-after list |
+| `Slipstream --room-shots <dir> [gpu]` | Six rooms on Big Austin as they are fought in, by day, at sunset, by night and under cloud: your gun up and two people in the room. Prints how far each stands out from what is behind them. `gpu`: each room's GPU time at every graphics step instead, with rooms as they are and as they were. |
 | `Slipstream --hill-shots <dir> [--only <name>]` | Hill Country from the air, down the canyon, off a mesa, along a zipline, and each of its twelve places from the ground (the `--map hill-country` options of the other tools work too) |
 | `Slipstream --facade-shots <dir> [--map austin-compact]` | Buildings from the street, close and from 100 m: downtown towers, Sixth Street, a house street, East Side warehouses, brick apartments, offices, a stone building, and out through a window. `SLIPSTREAM_NOFACADES=1` leaves the facades bare to compare |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |

@@ -24,6 +24,10 @@ struct SoldierAnim {
     /// How far the off hand fell short of the gun this frame (the arm couldn't reach): for the movement checks.
     var supportMiss: Float = 0
     var scratch2: Pose?
+    /// Everyone alive but the dead who walk: `PresenterBody.swift`.
+    var body = BodyAnim()
+    /// The pose they were in as they were killed: they fall from it.
+    var fallFrom: Pose?
     var wasOnGround = true
     var lastVel = float3.zero
     var accel = float3.zero
@@ -37,6 +41,8 @@ struct SoldierAnim {
     var drawnPitch: Float = 0
     var fireKick: Float = 0
     var muzzleFlash: Float = 0
+    /// The last shot whose smoke and case have been thrown (`PresenterFlash.swift`).
+    var flashSeen: Float = -1
     /// The anti-mech suit's rocket pistol, in the right hand: its kick and its flash (its sidearm's are the two above).
     var rocketKick: Float = 0
     var rocketFlash: Float = 0
@@ -85,6 +91,8 @@ struct SoldierAnim {
     var knifeDraw: Float = 0
 
     mutating func reset() {
+        body = BodyAnim()
+        fallFrom = nil
         knife = nil
         katana = nil
         katanaEdge = nil
@@ -180,6 +188,8 @@ final class Presenter {
     lazy var seekerLook = MechLook.load(renderer.models, kind: .seeker)
     lazy var raijinLook = MechLook.load(renderer.models, kind: .raijin)
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
+    /// What the poses of the living are worked out in (`PresenterBody.swift`).
+    lazy var bodyKit = BodyKit(rig)
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.
     lazy var knifeKit = makeKnifeKit()
@@ -306,7 +316,7 @@ final class Presenter {
     private var freeYaw: Float = 0
     private var freePitch: Float = 0
     // Where the camera was last frame, so that the free camera can take off from there.
-    private var shownEye = float3.zero
+    private(set) var shownEye = float3.zero
     private var shownYaw: Float = 0
     private var shownPitch: Float = 0
     var menuOrbit: Float = 0
@@ -678,6 +688,16 @@ final class Presenter {
         s.anim.rocketKick = Swift.max(0, s.anim.rocketKick - dt * 6)
         s.anim.rocketFlash = Swift.max(0, s.anim.rocketFlash - dt)
 
+        // Alive and one of the living: worked out from the ground up (`PresenterBody.swift`).
+        if s.alive && s.zombie == nil && s.zombieLook == nil {
+            s.anim.fallFrom = nil
+            if s.health < s.anim.lastHealth - 0.5 { s.anim.hitT = 0 }
+            s.anim.lastHealth = s.health
+            s.anim.hitT += dt
+            poseBody(s, dt: dt)
+            return
+        }
+
         // Direction of travel relative to facing. Moving backward plays the cycle in reverse, so the legs only ever walk
         // somewhere in the front half.
         let fwd = float3(-sin(s.yaw), 0, -cos(s.yaw))
@@ -827,7 +847,11 @@ final class Presenter {
 
         if !s.alive {
             s.anim.deathT += dt
-            s.anim.deathW = Swift.min(1, s.anim.deathW + dt * 9)
+            // One of the living falls from however they were standing when they were hit.
+            let living = s.zombie == nil && s.zombieLook == nil
+            if living && s.anim.fallFrom == nil { s.anim.fallFrom = s.anim.pose }
+            if living, let from = s.anim.fallFrom { pose = from }
+            s.anim.deathW = Swift.min(1, s.anim.deathW + dt * (living ? 5 : 9))
             a.sample(clips.death, time: s.anim.deathT * clips.deathSpeed, into: &scratch)
             pose.blend(with: scratch, weight: s.anim.deathW)
             a.globals(from: pose, into: &s.anim.globals)
@@ -1074,7 +1098,7 @@ final class Presenter {
     /// The knocked-down pose, in the soldier's own space (x forward, y up, z right): kneeling on both knees with the
     /// shins flat behind, the trunk leaning forward, the left hand planted ahead and the right arm across the stomach.
     /// While they crawl (`anim.phase` runs with their speed) one side then the other reaches forward.
-    private func downedPose(_ s: Soldier, into pose: inout Pose) {
+    func downedPose(_ s: Soldier, into pose: inout Pose) {
         let a = rig
         a.sample(locomotion.crouchIdle ?? locomotion.idle, time: s.anim.idleT, into: &pose)
         var g = s.anim.globals
@@ -1161,7 +1185,7 @@ final class Presenter {
     /// `wristBend` overrides how far the right wrist may bend in first person (the gun's own `viewWristBend`).
     /// `leftOverride` takes the off hand somewhere else on the gun, as much as its weight says: a hold in weapon space
     /// (the FAL's magazine, coming out and going in).
-    private func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
+    func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
                             wristBend: Float? = nil, grasp: Bool = true, leftOverride: (hold: WeaponDef.Hold, weight: Float)? = nil,
                             pose: inout Pose, globals g: inout [float4x4]) {
         let wristBend = wristBend ?? w.viewWristBend
@@ -1499,6 +1523,7 @@ final class Presenter {
     }
 
     private func gunModelSpace(_ s: Soldier, globals g: [float4x4]) -> float4x4 {
+        if let at = s.anim.body.gun { return at }
         let la = g[rig.lArm].translation, ra = g[rig.rArm].translation
         let mid = (la + ra) * 0.5
         let dip = knifeGunDip(s)
@@ -2155,7 +2180,7 @@ final class Presenter {
         let vis = game.world.skyVisibility(at: p, samples: lightSamples)
         var lamp = float3.zero
         let fixtures = game.map.lampFixtures
-        for (k, l) in game.map.lamps.enumerated() {
+        for (k, l) in game.map.lamps.enumerated() where !game.map.nightLit {
             let d = length(l.position - p)
             if d < l.radius && game.world.lampReaches(p, l, fixture: k < fixtures.count ? fixtures[k] : nil) {
                 let f = saturate(1 - d / l.radius)
@@ -2632,7 +2657,14 @@ final class Presenter {
                 let m = root * gunMS * held.align
                 let mods = game.mods(of: s, firing: w)
                 if gunShown {
-                    f.items.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: m, baked: baked, visibleInScene: !isViewer))
+                    let model = w.kind == .frag ? held.model : fitted(held.model, w, mods)
+                    if let magazine = s.anim.body.magazine, let parts = cutMagazine(model, w) {
+                        // Its magazine in the off hand, on its way out or in (`PresenterBody.swift`).
+                        f.items.append(DrawItem(model: parts.body, matrix: m, baked: baked, visibleInScene: !isViewer))
+                        f.items.append(DrawItem(model: parts.magazine, matrix: root * gunMS * magazine * held.align, baked: baked, visibleInScene: !isViewer))
+                    } else {
+                        f.items.append(DrawItem(model: model, matrix: m, baked: baked, visibleInScene: !isViewer))
+                    }
                 }
                 if s.chargeInHand {
                     f.items.append(DrawItem(model: bombModel, matrix: root * gunMS * chargeInHandPlace(firstPerson: false), baked: baked, visibleInScene: !isViewer))
@@ -2654,8 +2686,7 @@ final class Presenter {
                 }
                 if gunShown && s.anim.muzzleFlash > 0 && !isViewer {
                     let tip = (root * gunMS).transformPoint(w.muzzle)
-                    let flashSize: Float = w.kind == .fifty ? 0.26 : w.kind == .fal ? 0.19 : 0.14
-                    addFlash(to: &f.particles, at: tip, size: flashSize, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
+                    addGunFlash(f, s, w, gun: root * gunMS, tip: tip)
                     f.lights.append(DynamicLight(position: tip, radius: 7, color: float3(9, 6, 3)))
                 }
             }
@@ -3086,26 +3117,11 @@ final class Presenter {
 
         if s.anim.muzzleFlash > 0 && !bare && !charge {
             let tip = gunWorld.transformPoint(w.muzzle)
-            let view = float4x4.lookAt(eye: f.eye, target: f.eye + viewForward(yaw: f.yaw, pitch: f.pitch), up: float3(0, 1, 0))
-            let right = float3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
-            let up = float3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
-            let size: Float = w.isHandgun ? 0.028 : w.kind == .fifty ? 0.085 : w.kind == .fal ? 0.058 : 0.042
-            addFlash(to: &f.vmParticles, at: tip, size: size * randf(0.8, 1.3), right: right, up: up, color: float4(3.2, 2.2, 1.0, 0))
-            if w.kind == .fifty {
-                // The brake's ports throw the blast out to either side, flat.
-                for side in [Float(-1), 1] {
-                    addFlash(to: &f.vmParticles, at: tip + right * side * 0.05, size: size * 0.8, right: right * 1.8, up: up * 0.45, color: float4(2.8, 1.9, 0.8, 0))
-                }
-            }
-            if w.kind == .fal {
-                // The slotted flash hider throws the flash out sideways in a star round the muzzle.
-                let a = randf(0, .pi)
-                for k in 0..<3 {
-                    let turn = a + Float(k) * .pi / 3
-                    let r2 = right * cos(turn) + up * sin(turn), u2 = up * cos(turn) - right * sin(turn)
-                    addFlash(to: &f.vmParticles, at: tip, size: size * 0.55, right: r2 * 1.6, up: u2 * 0.32, color: float4(2.6, 1.7, 0.7, 0))
-                }
-            }
+            let size: Float = w.isHandgun ? 0.075 : w.kind == .fifty ? 0.21 : w.kind == .fal ? 0.15 : 0.115
+            // (As many random numbers drawn here as there always were: a bot match goes by them.)
+            _ = randf(0.8, 1.3)
+            if w.kind == .fal { _ = randf(0, .pi) }
+            addOwnFlash(f, s, w, gun: gunWorld, tip: tip, size: size)
             let flashRadius: Float = w.kind == .fifty ? 12 : w.kind == .fal ? 9 : 7
             let flashColour: float3 = w.kind == .fal ? float3(8, 5.2, 2.4) : float3(6, 4, 2)
             f.lights.append(DynamicLight(position: s.eye + s.forward * 1.2, radius: flashRadius, color: flashColour))

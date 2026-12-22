@@ -1,0 +1,139 @@
+// ------------------------------------------------------------- the pane they look out of a mech's cab through
+//
+// Drawn over the scene from its inside (`Renderer`, `RenderFrame.cabGlass`): dust that lights up toward the sun, fine
+// scratches that catch it, the cab's own displays mirrored in it after dark, dirt gathered in its edges, and in the rain
+// beads and running drops, each with the sky upside down in it. Nearly all of it is light added, or a thing the size of a
+// drop: nobody is hidden by it, whatever the graphics slider says. Premultiplied.
+// `draw.mechSoot.xyz` is about where the eye is, `draw.baked.xyz` half its width, its height, its depth, `draw.tint.xyz` how
+// far the part with the displays is from it, `draw.mech.w` which displays.
+
+static float2 cabHash(float2 p) {
+    return fract(sin(float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)))) * 43758.5453);
+}
+
+// One layer of beads, `cell` metres apart: xy which way the glass of it leans, z how much of it is here.
+static float3 cabBeads(float2 q, float cell, float share, float time, float px) {
+    float2 id = floor(q / cell), f = q / cell - id;
+    float2 h = cabHash(id), h2 = cabHash(id + 57.3);
+    // It lands, stays, and is gone (run off, or joined another).
+    float life = fract(time * (0.045 + 0.05 * h2.x) + h2.y);
+    if (h.x > share) return 0.0;
+    float r = (0.10 + 0.20 * h2.x * h2.x) * smoothstep(0.0, 0.02, life) * (1.0 - smoothstep(0.85, 1.0, life));
+    float2 d = f - (0.32 + 0.36 * h.yx);
+    d.y *= 0.86;
+    float l = length(d);
+    float in_ = 1.0 - smoothstep(r - px / cell, r + px / cell * 0.4, l);
+    return float3(d / max(r, 1e-3), 1.0) * in_;
+}
+
+fragment float4 cab_glass_fs(SceneOut in [[stage_in]],
+                             constant FrameUniforms &frame [[buffer(1)]],
+                             constant DrawUniforms &draw [[buffer(2)]],
+                             texture2d<float> sky [[texture(3)]],
+                             depth2d_array<float> shadowMap [[texture(4)]],
+                             texture2d<float> grunge [[texture(10)]]) {
+    float3 toCam = frame.cameraPos - in.world;
+    float dist = length(toCam);
+    float3 V = toCam / max(dist, 1e-4);
+    float3 N = normalize(in.normal);
+    if (dot(N, V) < 0.0) N = -N;
+    float NoV = saturate(dot(N, V));
+
+    // Laid out as seen from the seat, in metres at the glass.
+    float3 P = in.local * 3.0;
+    float3 d = normalize(in.local - draw.mechSoot.xyz);
+    float2 q = float2(atan2(d.x, -d.z), asin(clamp(d.y, -1.0, 1.0))) * 1.1;
+    float px = max(length(dfdx(q)), length(dfdy(q)));
+    float2 half_ = float2(draw.baked.x, draw.baked.y) * 3.0;
+    float edge = min(half_.x - abs(P.x), min(P.y, half_.y - P.y));
+
+    float4 g1 = grunge.sample(mechTile, q / 0.55 + draw.mech.y);
+    float4 g2 = grunge.sample(mechTile, q / 1.9 + 0.31);
+
+    float shade = shadowAt(in.world, float3(0.0), frame.sunDir, dist, frame, shadowMap);
+    float mu = saturate(dot(-V, frame.sunDir));
+    float mu2 = mu * mu, mu4 = mu2 * mu2, mu16 = mu4 * mu4 * mu4 * mu4;
+    float3 sun = frame.sunColor * shade;
+    float3 open = skyAmbient(-N, sky) * frame.ambient;
+
+    // Dust: a thin film, thicker low down and where it was last wiped to.
+    float wiped = smoothstep(0.05, 0.95, 0.6 * g2.r + 0.4 * g2.a);
+    float film = (0.30 + 0.70 * wiped) * (0.55 + 0.9 * g1.a) + 0.5 * exp(-max(P.y, 0.0) / 0.12);
+    film *= 1.0 - 0.75 * saturate(frame.weather.x);
+    float3 add = sun * film * (0.0008 + 0.005 * mu4 + 0.030 * mu16) + open * film * 0.003;
+    float cover = film * 0.008;
+    // Scratches, from years of wiping: only against the light.
+    float scratch = g1.g * saturate(1.6 - px / 0.0016);
+    add += sun * scratch * (0.0015 + 0.018 * mu4 + 0.075 * mu16);
+
+    // The dirt in the corners, where nobody wipes.
+    float crust = smoothstep(0.030, 0.002, edge - 0.018 * g1.r) * (0.35 + 0.65 * g1.r);
+    cover = max(cover, crust * 0.42);
+    add += (sun * 0.03 + open * 0.10) * float3(0.95, 0.85, 0.70) * crust * 0.42;
+
+    // What the pane mirrors of the cab behind it: its displays.
+    float F = min(0.045 + 0.95 * pow(1.0 - NoV, 5.0), 0.30) * 1.7;
+    float3x3 M = float3x3(draw.model[0].xyz, draw.model[1].xyz, draw.model[2].xyz);
+    float3 R = normalize(reflect(-V, N) * M);
+    float3 from = in.local + draw.tint.xyz;
+    int first = int(draw.mech.w), count = min(int(round(fract(draw.mech.w) * 64.0)), 5);
+    float3 mirrored = 0.0;
+    for (int i = first; i < first + count; ++i) {
+        constant MechScreen &s = MECH_SCREENS[i];
+        if (s.up.w < 1.5) break;
+        float3 out_ = cross(s.across.xyz, s.up.xyz);
+        float facing = dot(R, out_);
+        float t = dot(s.at.xyz - from, out_) / (abs(facing) > 1e-4 ? facing : 1e-4);
+        if (t <= 0.0) continue;
+        float3 h = from + R * t - s.at.xyz;
+        float2 at = float2(dot(h, s.across.xyz) / s.at.w, dot(h, s.up.xyz) / s.across.w);
+        // (Twice, a little apart: both faces of the pane. Out of focus, looking past it.)
+        float2 e = 1.0 - smoothstep(0.80, 1.12, abs(at));
+        float bars = 0.45 + 0.55 * smoothstep(0.25, 0.75, 0.5 + 0.5 * sin(at.y * 11.0)) * smoothstep(0.9, 0.6, abs(at.x));
+        mirrored += s.ink.rgb * e.x * e.y * bars;
+    }
+    add += mirrored * F * 0.13;
+
+    // Rain on the outside of it.
+    float rain = frame.weather.y;
+    if (rain > 0.0) {
+        // (Kept off the middle of it, where they look.)
+        float share = rain * mix(0.22, 1.0, smoothstep(0.25, 0.75, length(q * float2(0.8, 1.2))));
+        float3 b = cabBeads(q, 0.034, 0.30 * share, frame.time, px);
+        float3 b2 = cabBeads(q + 7.7, 0.016, 0.20 * share, frame.time * 1.3, px);
+        if (b2.z > b.z) b = b2;
+        // Drops heavy enough to run: down their own crooked ways, a thin wet track behind each.
+        float lane = 0.085;
+        float i = floor(q.x / lane);
+        float2 h = cabHash(float2(i, 3.0));
+        if (h.x < 0.35 + 0.35 * rain) {
+            float fall = fract(frame.time * (0.10 + 0.13 * h.y) + h.x * 7.0);
+            // It sticks, then slips.
+            float y = 0.9 - 1.9 * (fall + 0.035 * sin(fall * 43.0 + h.y * 9.0));
+            float wander = 0.014 * sin(q.y * 17.0 + h.y * 30.0) + 0.007 * sin(q.y * 41.0 + h.x * 50.0);
+            float2 c = float2(q.x - (i + 0.5) * lane - wander, q.y - y);
+            float r = 0.0065 + 0.0035 * h.y;
+            float2 k = float2(c.x, c.y * (c.y > 0.0 ? 0.55 : 1.0)) / r;
+            float in_ = 1.0 - smoothstep(1.0 - px / r, 1.0 + px / r * 0.4, length(k));
+            float track = (1.0 - smoothstep(r * 0.35, r * 0.6, abs(c.x))) * step(0.0, c.y) * (1.0 - smoothstep(0.05, 0.55, c.y));
+            if (track > b.z * 0.6) b = float3(c.x / (r * 0.6), 0.0, track * 0.5);
+            if (in_ > 0.0) b = float3(k, in_);
+        }
+        if (b.z > 0.0) {
+            // Upside down in it: what is above is dark at its foot, the sky bright along the bottom.
+            float3 right = normalize(cross(float3(0, 1, 0), V) + 1e-5), up = cross(V, right);
+            float3 look = normalize(-V - (right * -b.x + up * b.y) * 0.85);
+            float3 seen = skyAmbient(look, sky) * frame.ambient;
+            seen = mix(seen * 0.45, sky.sample(linearClamp, equirect(normalize(float3(look.x, abs(look.y) + 0.05, look.z))), level(3.0)).rgb * frame.ambient,
+                       smoothstep(-0.10, 0.25, look.y));
+            float rim = smoothstep(0.55, 1.0, length(b.xy));
+            float glint = smoothstep(0.35, 0.15, length(b.xy - float2(-0.35, 0.45)));
+            float3 c = seen * (1.0 - 0.55 * rim) + (open * 0.9 + sun * 0.2) * glint;
+            if (frame.lampInfo.x > 0.0) c += frame.lampColor[0].rgb * 0.02 * glint;
+            float a = b.z * 0.66;
+            add = mix(add, c, a);
+            cover = max(cover * (1.0 - a), a);
+        }
+    }
+    return float4(add, saturate(cover));
+}

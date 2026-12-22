@@ -542,14 +542,16 @@ final class Effects {
         addLight(p + float3(0, 2, 0), color: float3(28, 15, 5), radius: 28, life: 0.55)
         burn(ground == nil ? 944 : 1124)
         // (Few of each: there are two dozen of these at once.)
-        blast(at: p, ground: ground, size: 2.7, smoke: 5, smokeLife: 7.5, bits: 14, sparks: 22, dust: 8, plumes: 5, soil: under(p).soil, heat: 1.02)
+        blast(at: p, ground: ground, size: 2.7, smoke: 3, smokeLife: 7.5, bits: 14, sparks: 22, dust: 8, plumes: 5, soil: under(p).soil, heat: 1.02)
     }
 
     /// The ground close under a point, if it is, and the colour of its dust.
     func under(_ p: float3) -> (ground: Float?, soil: float3) {
         let g = groundAt?(p) ?? p.y - 0.4
         guard p.y - g < 3.2 else { return (nil, float3(0.36, 0.32, 0.26)) }
-        return (g, surfaceAt?(float3(p.x, g, p.z), float3(0, 1, 0), false).1 ?? float3(0.36, 0.32, 0.26))
+        // (Not the paint of a car it went off in; and dust is never white.)
+        guard let (surface, tint) = surfaceAt?(float3(p.x, g, p.z), float3(0, 1, 0), false), surface != .metal, surface != .glass else { return (g, float3(0.33, 0.28, 0.21)) }
+        return (g, simd_min(tint, float3(0.42, 0.39, 0.35)))
     }
 
     /// A hard flash: a burst of points with a soft light round it.

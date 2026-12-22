@@ -255,15 +255,16 @@ extension Effects {
     func blast(at p: float3, ground: Float?, size s: Float, smoke: Int, smokeLife: Float, bits: Int, sparks: Int, dust: Int, plumes: Int,
                soil: float3 = float3(0.36, 0.32, 0.26), heat: Float = 1.12) {
         let floor = ground ?? p.y - 3
-        // The flash.
-        var f = Particle(pos: p + float3(0, 0.25 * s, 0), vel: .zero, life: 0.05, maxLife: 0.05, size: s * 0.85, growth: s * 8, color: float4(5, 3.6, 2, 0), gravity: 0, drag: 0)
+        // The flash. (A cooler one is one of two dozen at once, PHASM's bomblets: together they are to be fire, not white.)
+        let glare: Float = heat < 1.05 ? 0.25 : 1
+        var f = Particle(pos: p + float3(0, 0.25 * s, 0), vel: .zero, life: 0.05, maxLife: 0.05, size: s * 0.85, growth: s * 8, color: float4(5, 3.6, 2, 0) * glare, gravity: 0, drag: 0)
         f.look = .star
         put(f)
         f.look = .glow
         f.life = 0.11
         f.size = s * 1.7
         f.growth = s * 4
-        f.color = float4(1.5, 0.82, 0.32, 0)
+        f.color = float4(1.5, 0.82, 0.32, 0) * glare
         put(f)
         // The fire: one that climbs, and lesser ones bulging out of its sides.
         func ball(_ off: float3, _ size: Float, wait: Float, life: Float, vel: float3, hot: Float) {

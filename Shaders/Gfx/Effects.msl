@@ -531,7 +531,7 @@ fragment float4 fx_mark_fs(FxMarkOut in [[stage_in]],
         float inside = smoothstep(lip + 0.03, lip - 0.03, r);
         dark = smoothstep(hole + 0.05, hole - 0.04, r);
         slope = inside * smoothstep(hole, lip, r) * -1.1;
-        albedo = in.color.rgb * (0.85 + n2 * 0.7);
+        albedo = min(in.color.rgb, 0.5) * (0.85 + n2 * 0.7);
         cover = max(inside * 0.93, smoothstep(0.98, 0.45, r + n1 * 0.5) * 0.28);
         cover = max(cover, dark);
     } else if (kind == MARK_METAL) {
@@ -597,7 +597,7 @@ fragment float4 fx_mark_fs(FxMarkOut in [[stage_in]],
         albedo = float3(0.02);
     }
     float3 N = normalize(in.N + (in.T * out2.x + in.B * out2.y) * slope);
-    float3 light = in.light * saturate(dot(N, frame.sunDir)) + skyAmbient(N, sky) * frame.ambient * 0.9;
+    float3 light = in.light * saturate(dot(N, frame.sunDir)) + skyAmbient(normalize(in.N * 2.0 + N), sky) * frame.ambient * 0.9;
     for (int i = 0; i < frame.lightCount; ++i) {
         float3 d = frame.lightPos[i].xyz - in.world;
         float l = length(d), fall = saturate(1.0 - l / frame.lightPos[i].w);

@@ -276,11 +276,12 @@ static void wallSurface(float3 world, float3 Ng, float2 uvIn, float2 facade, uin
         }
         break;
     case 0u: {              // concrete
-        layer = arch && !trim ? WL_CONCRETE : WL_STUCCO;
+        layer = arch && !trim && !loose ? WL_CONCRETE : WL_STUCCO;
         float3 c = tint == 6u ? float3(0.235, 0.230, 0.220) : (tint == 7u ? float3(0.52, 0.505, 0.465) : float3(0.40, 0.388, 0.355));
         A = listed ? mix(c, paint, 0.30) : (tint == 6u || tint == 7u || tint == 0u ? c : c * mix(float3(1.0), tintC, 0.8));
         A2 = A * 0.90;
         relief = trim ? 0.6 : 1.0;
+        if (loose) { A *= 0.80; A2 = A * 0.72; }   // (Broken: grey inside, and dusty.)
         break;
     }
     case 22u:               // painted woodwork

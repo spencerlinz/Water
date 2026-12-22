@@ -36,7 +36,7 @@ constant uint wallBrick[12] = {
     0xAA6A54, 0xC4A580, 0xB58562, 0xB3664C, 0x9C6D5C, 0x966659, 0x8B7061, 0xCBAF8D, 0xB2776A, 0xA05E4F, 0xBE9682, 0x835E51
 };
 constant uint wallSoot[12] = {
-    0x966353, 0x9C7D66, 0x90705D, 0x9B5E4C, 0x846E64, 0x86726B, 0x7E6F68, 0xA0866E, 0x8F5E54, 0x826760, 0xA17667, 0x7A625A
+    0x9C6350, 0xA28063, 0x967058, 0xA15D47, 0x8D6E5E, 0x8E7263, 0x86705F, 0xA68969, 0x965D4E, 0x8A6758, 0xA97660, 0x826252
 };
 
 static float3 wallHex(uint c) {
@@ -204,6 +204,7 @@ static void wallSurface(float3 world, float3 Ng, float2 uvIn, float2 facade, uin
         break;
     case 12u:               // boards: lapped, or upright with battens
         layer = (i12 & 1u) == 0u ? WL_LAP : WL_BATTEN;
+        if (trim) { layer = WL_STUCCO; A2 = A * 0.95; B = float3(0.30, 0.25, 0.20); relief = 0.35; rough = 0.6; break; }   // (a shop's fascia)
         A2 = A * 0.86;
         B = float3(0.27, 0.225, 0.18);
         peel = 0.10;

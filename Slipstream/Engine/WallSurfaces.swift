@@ -152,7 +152,8 @@ struct WallMarks {
             // Out in the open: a retaining wall, a ramp, a block of something.
             let d = b.max - b.min
             let middle = d.x + d.y + d.z - Swift.max(d.x, d.y, d.z) - Swift.min(d.x, d.y, d.z)
-            if Swift.max(d.x, d.y, d.z) > 5 && WallMarks.stone(b.mat) || middle > 1.9 && WallMarks.sheet(b.mat) {
+            if Swift.max(d.x, d.y, d.z) > 5 && WallMarks.stone(b.mat) || middle > 1.9 && WallMarks.sheet(b.mat)
+                || middle > 1.2 && b.mat == .wood && b.facade & 15 == 0 && outdoors(b) {
                 // (Where its sides have a pattern of their own, only its top wants saying.)
                 for i in first..<last where b.facade & 15 == 0 || abs(m.vertices[i].ny) > 0.9 { m.vertices[i].fw = WallMarks.part; m.vertices[i].fh = 0.37 }
             }
@@ -199,9 +200,8 @@ struct WallMarks {
                 if v.ny > 0.1 {
                     put(i, WallMarks.part, seed)
                 } else if v.ny < -0.5 {
-                    // Under the eaves: painted boards.
-                    m.vertices[i].info = UInt32(CityMat.white.rawValue)
-                    put(i, WallMarks.part, seed)
+                    // (The top floor's ceiling too: left as it is. The eaves are boarded over below.)
+                    continue
                 } else {
                     // The gable's end is the wall going on up.
                     m.vertices[i].info = fin.wall
@@ -210,6 +210,7 @@ struct WallMarks {
                     put(i, Swift.max(1, b.max.y - bd.base), b.max.y + 3)
                 }
             }
+            if lod == .full { eaves(b, float2(bd.x0, bd.z0), float2(bd.x1, bd.z1), seed, in: &m) }
         case .foundation, .slab, .roofUnit, .block, .column, .deck, .piece:
             if info.kind == .slab && (Int(info.storey) != bd.storeys - 1) { return }
             if info.kind == .slab {
@@ -226,6 +227,27 @@ struct WallMarks {
             for i in first..<last { put(i, WallMarks.part, seed) }
         default:
             return
+        }
+    }
+
+    /// Whether a box that rides on a building, or on nothing, is out in the weather: outside its walls or over its roof.
+    private func outdoors(_ b: CityBox) -> Bool {
+        guard b.part != 0, let s = city.structure, Int(PartID.id(b.part)) <= s.count else { return true }
+        let bi = s.building(of: PartID.id(b.part)), bd = s.buildings[Int(bi)], c = (b.min + b.max) * 0.5
+        guard let fin = finishes[bi] else { return false }
+        return c.x < bd.x0 || c.x > bd.x1 || c.z < bd.z0 || c.z > bd.z1 || b.min.y > fin.roofY - 0.05
+    }
+
+    /// Painted boards under a pitched roof's eaves, outside the walls from `lo` to `hi` (x, z).
+    private func eaves(_ b: CityBox, _ lo: float2, _ hi: float2, _ seed: Float, in m: inout CityMeshData) {
+        let y = b.min.y - 0.004, info = UInt32(CityMat.white.rawValue)
+        for (xa, xb, za, zb) in [(b.min.x, b.max.x, b.min.z, lo.y), (b.min.x, b.max.x, hi.y, b.max.z), (b.min.x, lo.x, lo.y, hi.y), (hi.x, b.max.x, lo.y, hi.y)]
+        where xb - xa > 0.02 && zb - za > 0.02 {
+            let base = UInt32(m.vertices.count)
+            for (x, z) in [(xa, za), (xb, za), (xb, zb), (xa, zb)] {
+                m.vertices.append(CityVertex(px: x, py: y, pz: z, nx: 0, ny: -1, nz: 0, u: x, v: z, ao: 0.6, info: info, fw: WallMarks.part, fh: seed))
+            }
+            m.indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
         }
     }
 

@@ -603,7 +603,9 @@ enum FacadePlanner {
         func reveal(_ w: Wall, a0: Float, a1: Float, y0: Float, y1: Float, d0: Float, d1: Float, mat: CityMat, tint: UInt8, nearOnly: Bool = false,
                     back: Bool = false) {
             let p0 = w.point(a0, y0, out: d0), p1 = w.point(a1, y1, out: d1)
-            set.boxes.append(FacadeBox(min: simd_min(p0, p1), max: simd_max(p0, p1), mat: mat, tint: tint, back: back ? w.face : nil, nearOnly: nearOnly))
+            // (The face against the wall is the one turned from the street. It was the street's that was left out.)
+            let hidden: FacadeFace = w.face == .north ? .south : w.face == .south ? .north : w.face == .west ? .east : .west
+            set.boxes.append(FacadeBox(min: simd_min(p0, p1), max: simd_max(p0, p1), mat: mat, tint: tint, back: back ? hidden : nil, nearOnly: nearOnly))
         }
 
         func storefront(_ w: Wall, a: Float, y0: Float, style: FacadeStyle, rng: inout SplitMix, theme th: Theme, section: Int, glass: UInt8) {

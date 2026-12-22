@@ -166,7 +166,7 @@ static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant
             float rel = facadeLum(albedo) / max(uniforms[16 + layer].x, 0.01);
             albedo = uniforms[paint].rgb * clamp(rel, 0.4, 1.25);
         }
-    } else if (layer == 0u || layer == 9u || layer == 10u || layer == 17u || layer == 18u || layer == 22u) {
+    } else if (layer == 0u || layer == 9u || layer == 10u || layer == 12u || layer == 17u || layer == 18u || layer == 22u) {
         // Mouldings, sills, caps and corner boards: the walls' own stone, paint and metal (Gfx/Walls.msl).
         float r, m, s, o;
         wallSurface(in.world, Ng, in.uv, float2(0.5, 0.37), 0u, layer, paint, true, in.ao, frame, city, wallTex, albedo, N, r, m, s, o);

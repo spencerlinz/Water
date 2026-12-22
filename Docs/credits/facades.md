@@ -3,8 +3,8 @@
 The window units, door surrounds, cornices, plinth course, fire escapes, roller shutters and gutters that dress Austin's
 buildings come from these Poly Haven models. All are **CC0** (public domain): no attribution is required, but here it is.
 
-`Tools/build_facade_models.py` (run in Blender) cuts the pieces out of each kit, takes out door leaves (the city's doors
-are open doorways), decimates each piece into a near and a far version, and writes them with smaller copies of their
+`Tools/build_facade_models.py` (run in Blender) cuts the pieces out of each kit, takes out door leaves (the doors
+hung in the city's doorways are its own: `Tools/build_door_models.py`), decimates each piece into a near and a far version, and writes them with smaller copies of their
 textures to `Assets/models/facade_kit/`.
 
 | Model | Author | Licence | Link | Used for (pieces in `facade_kit.gltf`) |

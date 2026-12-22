@@ -1,0 +1,438 @@
+// The picture from the scene's light to the screen (`PostChain`, Engine/PostChain.swift): how bright to take it (an
+// eye's adapting, `meter_kernel`, `adapt_kernel`), the film curve and the weather's grade (`filmic`), bloom, temporal
+// anti-aliasing (`velocity_*`, `taa_fs`) and the last sharpening (`sharpen_fs`). Taken in by Shaders.msl.
+
+static float luma709(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+// ------------------------------------------------------------------ how each light is taken
+
+// `take`: x how bright the middle of the picture should come out (lower keeps a night a night), y how far the eye goes
+// toward that (0..1), z the least and w the most it multiplies the map's own exposure by. `glow`: x how bright light must be
+// before the lens spreads it, y the share it spreads. `low` a tint of the darks and the contrast, `high` a tint of the
+// lights and the saturation (`filmic`). All of it gentle.
+struct PictureLook {
+    float4 take;
+    float4 glow;
+    float4 low;
+    float4 high;
+};
+
+constant PictureLook pictureLooks[9] = {
+    // 0: a map's own light by day
+    {float4(0.150, 0.62, 0.60, 2.0), float4(1.6, 0.45, 0, 0), float4(1.005, 1.000, 0.985, 1.38), float4(1.010, 1.000, 0.985, 1.24)},
+    // 1: morning
+    {float4(0.150, 0.62, 0.60, 2.0), float4(1.6, 0.45, 0, 0), float4(1.000, 1.000, 0.990, 1.36), float4(1.015, 1.000, 0.980, 1.24)},
+    // 2: midday
+    {float4(0.150, 0.62, 0.60, 2.0), float4(1.6, 0.45, 0, 0), float4(1.005, 1.000, 0.985, 1.38), float4(1.010, 1.000, 0.985, 1.24)},
+    // 3: golden hour
+    {float4(0.120, 0.62, 0.60, 1.8), float4(1.5, 0.50, 0, 0), float4(0.985, 1.000, 1.005, 1.36), float4(1.020, 1.000, 0.970, 1.20)},
+    // 4: night
+    {float4(0.048, 0.60, 0.60, 1.8), float4(1.0, 1.00, 0, 0), float4(0.975, 1.000, 1.025, 1.24), float4(1.010, 1.000, 0.985, 1.20)},
+    // 5: overcast
+    {float4(0.140, 0.62, 0.60, 2.0), float4(1.6, 0.45, 0, 0), float4(1.000, 1.000, 1.000, 1.36), float4(1.000, 1.000, 0.995, 1.20)},
+    // 6: rain
+    {float4(0.120, 0.62, 0.60, 2.0), float4(1.2, 0.80, 0, 0), float4(0.985, 1.000, 1.010, 1.34), float4(0.990, 1.000, 1.005, 1.14)},
+    // 7: storm
+    {float4(0.082, 0.62, 0.60, 2.0), float4(1.1, 0.95, 0, 0), float4(0.980, 1.000, 1.015, 1.28), float4(0.990, 1.000, 1.005, 1.10)},
+    // 8: a map's own night
+    {float4(0.050, 0.60, 0.60, 1.8), float4(1.0, 1.00, 0, 0), float4(0.975, 1.000, 1.025, 1.24), float4(1.005, 1.000, 0.990, 1.20)},
+};
+// How dark the corners go (barely), and how much the last pass sharpens.
+constant float cornerShade = 0.05;
+constant float sharpness = 0.13;
+
+static constant PictureLook &pictureLook(float index) { return pictureLooks[clamp(int(index + 0.5), 0, 8)]; }
+
+// ------------------------------------------------------------------ the film curve
+
+// Scene light (exposed) to display values, already encoded for the screen. AgX: the colours are drawn in toward grey a
+// little before each channel goes through a long S-curve in stops, and let out again after, so a bright colour fades to
+// white through its own hue (a fire stays orange, a sky blue) rather than clipping to yellow or cyan. Then the grade:
+// `low` and `high` tint the darks and the lights, `low.w` is the contrast and `high.w` the saturation; `flat` is more
+// contrast about the middle, for a scene that has little of its own (mist, a grey day, a city seen from the air).
+static float3 filmic(float3 x, float4 low, float4 high, float flat) {
+    const float3x3 inset = float3x3(float3(0.842479062253094, 0.0423282422610123, 0.0423756549057051),
+                                    float3(0.0784335999999992, 0.878468636469772, 0.0784336),
+                                    float3(0.0792237451477643, 0.0791661274605434, 0.879142973793104));
+    const float3x3 outset = float3x3(float3(1.19687900512017, -0.0528968517574562, -0.0529716355144438),
+                                     float3(-0.0980208811401368, 1.15190312990417, -0.0980434501171241),
+                                     float3(-0.0990297440797205, -0.0989611768448433, 1.15107367264116));
+    x = min(max(x, 0.0), 1e4) * 1.6;
+    // Shade lit by a blue sky leans violet on a screen, as skies do: leaned back toward blue.
+    float violet = max(x.b - x.g, 0.0);
+    x = max(x + violet * float3(-0.03, 0.055, -0.02), 0.0);
+    float3 v = inset * x;
+    v = saturate((log2(max(v, 1e-10)) + 12.47393) / 16.5);
+    v = ((((15.5 * v - 40.14) * v + 31.96) * v - 6.868) * v + 0.4298) * v * v + 0.1191 * v - 0.00232;
+    v = max(v, 0.0);
+    v *= mix(low.rgb, high.rgb, smoothstep(0.05, 0.75, luma709(v)));
+    const float middle = 0.4;
+    // The contrast eases off toward black: what is in the dark stays there to be seen.
+    float3 steep = 1.0 + (low.w * flat - 1.0) * mix(float3(0.35), float3(1.0), smoothstep(0.0, 0.35, v));
+    v = pow(v, steep) * pow(middle, 1.0 - flat);
+    v = mix(float3(luma709(v)), v, high.w);
+    return saturate(outset * v);
+}
+
+// The same with no weather's grade: pictures in the menus (`ui_image_fs`).
+static float3 filmic(float3 x) { return filmic(x, float4(1.0, 1.0, 1.0, 1.3), float4(1.0, 1.0, 1.0, 1.25), 1.1); }
+
+// Triangular noise of a step either way, another each frame, so a smooth sky doesn't band in eight bits.
+static float3 ditherStep(float2 pixel, float seed) {
+    float2 p = pixel + 5.588238 * fract(seed * float2(7.13, 11.7)) * 64.0;
+    float a = fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));
+    float b = fract(52.9829189 * fract(dot(p.yx + 47.0, float2(0.06711056, 0.00583715))));
+    return float3(a + b - 1.0) / 255.0;
+}
+
+// How much of the light the ambient occlusion leaves (the composite's, or the anti-aliasing's when that is on).
+static float3 occlude(float3 c, float occ, float strength) { return c * mix(1.0, occ, strength); }
+
+// ------------------------------------------------------------------ exposure
+
+#define METER_BINS 64
+
+// `look.x` which of `pictureLooks` it is taken with; `now.x` the map's own exposure, `now.y` seconds since the last frame
+// (below 0: settle at once), `now.zw` the grid the picture is sampled on.
+struct MeterUniforms {
+    float4 look;
+    float4 now;
+};
+
+// How bright the picture is: a spread of its points sorted by brightness, those in the middle of it counting for more,
+// the sky for less and the gun in hand for nothing.
+kernel void meter_kernel(uint2 g [[thread_position_in_grid]],
+                         constant MeterUniforms &m [[buffer(0)]],
+                         device atomic_uint *bins [[buffer(1)]],
+                         texture2d<float> scene [[texture(0)]],
+                         depth2d<float> depth [[texture(1)]]) {
+    float2 uv = (float2(g) + 0.5) / m.now.zw;
+    float d = depth.sample(pointClamp, uv);
+    if (d > 0.55) return;
+    float l = luma709(max(scene.sample(linearClamp, uv, level(0.0)).rgb, 0.0));
+    float2 q = uv * 2.0 - 1.0;
+    float w = exp(-1.1 * dot(q, q)) * (d < 1e-6 ? 0.25 : 1.0);
+    uint k = uint(clamp((log2(max(l, 1e-6)) + 11.0) / 17.0 * float(METER_BINS), 0.0, float(METER_BINS - 1)));
+    atomic_fetch_add_explicit(&bins[k], uint(w * 255.0) + 1u, memory_order_relaxed);
+}
+
+// The exposure for this frame (`state.x`), drawn toward what the meter says as an eye is: quicker to shut than to open.
+// `state.y` 1 once it is set, `state.z` what the meter read, `state.w` how much contrast to add for how few stops the
+// scene spreads over (`filmic`).
+kernel void adapt_kernel(uint g [[thread_position_in_grid]],
+                         constant MeterUniforms &m [[buffer(0)]],
+                         device uint *bins [[buffer(1)]],
+                         device float4 &state [[buffer(2)]]) {
+    float total = 0.0;
+    for (int i = 0; i < METER_BINS; ++i) total += float(bins[i]);
+    // The mean of the middle of them: neither the blackest corners nor the lamps and the sun.
+    float lo = total * 0.15, hi = total * 0.92;
+    float seen = 0.0, sum = 0.0, n = 0.0;
+    float dark = 0.0, light = 0.0;
+    for (int i = 0; i < METER_BINS; ++i) {
+        float c = float(bins[i]);
+        if (c > 0.0) {
+            if (seen <= total * 0.08 && seen + c > total * 0.08) dark = float(i) + (total * 0.08 - seen) / c;
+            if (seen <= hi && seen + c > hi) light = float(i) + (hi - seen) / c;
+        }
+        float take = max(min(seen + c, hi) - max(seen, lo), 0.0);
+        sum += take * ((float(i) + 0.5) / float(METER_BINS) * 17.0 - 11.0);
+        n += take;
+        seen += c;
+        bins[i] = 0;
+    }
+    float read = n > 0.0 ? exp2(sum / n) : 0.18;
+    float4 take = pictureLook(m.look.x).take;
+    float want = m.now.x * clamp(pow(take.x / max(read * m.now.x, 1e-5), take.y), take.z, take.w);
+    float had = state.x;
+    float stops = (light - dark) / float(METER_BINS) * 17.0;
+    float add = clamp(1.0 + (4.6 - stops) * 0.16, 1.0, 1.4);
+    if (state.y < 0.5 || m.now.y < 0.0 || !(had > 0.0)) {
+        had = want;
+        state.w = add;
+    }
+    float speed = want < had ? 2.6 : 1.1;
+    float e = had * exp2(log2(want / had) * (1.0 - exp(-max(m.now.y, 0.0) * speed)));
+    state = float4(e, 1.0, read, mix(state.w, add, 1.0 - exp(-max(m.now.y, 0.0) * 0.9)));
+}
+
+// ------------------------------------------------------------------ bloom
+
+// The light past what the film takes well, which the lens spreads (from `start` up).
+static float3 overBright(float3 c, float start) {
+    float m = max(c.r, max(c.g, c.b));
+    float s = clamp(m - start * 0.6, 0.0, start * 0.8);
+    float over = max(m - start, s * s / (start * 1.6));
+    return c * (over / max(m, 1e-4));
+}
+
+// The first level: a wide filter that weighs each group of four by how bright it is, so a glint of one pixel doesn't flash
+// a whole halo on and off.
+fragment float4 bloom_bright_fs(SkyOut in [[stage_in]],
+                                constant PostUniforms &post [[buffer(0)]],
+                                constant float4 &eye [[buffer(1)]],
+                                texture2d<float> src [[texture(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float2 t = post.texel;
+    float start = pictureLook(post.lens.x).glow.x;
+    float3 sum = 0.0;
+    float ws = 0.0;
+    const float2 at[5] = {float2(0, 0), float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)};
+    for (int i = 0; i < 5; ++i) {
+        float3 c = min(max(src.sample(linearClamp, uv + t * at[i]).rgb, 0.0) * eye.x, 60.0);
+        float w = (i == 0 ? 2.0 : 1.0) / (1.0 + max(c.r, max(c.g, c.b)) * 0.04);
+        sum += overBright(c, start) * w;
+        ws += w;
+    }
+    return float4(sum / ws, 1.0);
+}
+
+// ------------------------------------------------------------------ what moves by itself
+
+// The matrices of one thing drawn into the velocity picture, relative to the eye so that a city kilometres across costs
+// no precision: this frame's (unshifted), the last frame's, and in `shift.xy` how far this frame's picture is shifted.
+// `shift.z` 1 if the last frame's is known.
+struct VelocityUniforms {
+    float4x4 now;
+    float4x4 before;
+    float4 shift;
+};
+
+struct VelocityOut {
+    float4 position [[position]];
+    float4 now;
+    float4 before;
+    float known [[flat]];
+};
+
+static VelocityOut velocityAt(float3 p, float3 q, constant VelocityUniforms &v) {
+    VelocityOut o;
+    o.now = v.now * float4(p, 1.0);
+    o.before = v.before * float4(q, 1.0);
+    o.position = o.now;
+    o.position.xy += v.shift.xy * o.now.w;
+    o.known = v.shift.z;
+    return o;
+}
+
+vertex VelocityOut velocity_vs(uint vid [[vertex_id]],
+                               constant Vertex *verts [[buffer(0)]],
+                               constant VelocityUniforms &v [[buffer(1)]]) {
+    float3 p = float3(verts[vid].px, verts[vid].py, verts[vid].pz);
+    return velocityAt(p, p, v);
+}
+
+vertex VelocityOut velocity_skin_vs(uint vid [[vertex_id]],
+                                    constant Vertex *verts [[buffer(0)]],
+                                    constant VelocityUniforms &v [[buffer(1)]],
+                                    constant DrawUniforms &draw [[buffer(2)]],
+                                    constant SkinVertex *skin [[buffer(3)]],
+                                    constant matrix_float4x4 *palette [[buffer(4)]],
+                                    constant float4 *chain [[buffer(5)]],
+                                    constant matrix_float4x4 *paletteBefore [[buffer(6)]]) {
+    constant Vertex &b = verts[vid];
+    constant SkinVertex &s = skin[vid];
+    float4 p = float4(b.px, b.py, b.pz, 1.0);
+    float4 a = s.w0 * (palette[int(s.j0)] * p) + s.w1 * (palette[int(s.j1)] * p)
+             + s.w2 * (palette[int(s.j2)] * p) + s.w3 * (palette[int(s.j3)] * p);
+    float4 c = s.w0 * (paletteBefore[int(s.j0)] * p) + s.w1 * (paletteBefore[int(s.j1)] * p)
+             + s.w2 * (paletteBefore[int(s.j2)] * p) + s.w3 * (paletteBefore[int(s.j3)] * p);
+    return velocityAt(hairPoint(a.xyz, b.lr, b.lg, draw, chain), hairPoint(c.xyz, b.lr, b.lg, draw, chain), v);
+}
+
+vertex VelocityOut velocity_skin_dq_vs(uint vid [[vertex_id]],
+                                       constant Vertex *verts [[buffer(0)]],
+                                       constant VelocityUniforms &v [[buffer(1)]],
+                                       constant DrawUniforms &draw [[buffer(2)]],
+                                       constant SkinVertex *skin [[buffer(3)]],
+                                       constant float4 *dq [[buffer(4)]],
+                                       constant float4 *chain [[buffer(5)]],
+                                       constant float4 *dqBefore [[buffer(6)]]) {
+    constant Vertex &b = verts[vid];
+    float3 p = float3(b.px, b.py, b.pz);
+    float3 a = dualTransform(blendDual(skin[vid], dq), p), c = dualTransform(blendDual(skin[vid], dqBefore), p);
+    return velocityAt(hairPoint(a, b.lr, b.lg, draw, chain), hairPoint(c, b.lr, b.lg, draw, chain), v);
+}
+
+// xy how far across the picture it has come since the last frame, z how little to trust what was there before (1: not at
+// all), w how deep it was then (0: go by the camera's own movement). Only where it is what the scene shows.
+fragment float4 velocity_fs(VelocityOut in [[stage_in]], depth2d<float> depth [[texture(0)]]) {
+    float d = depth.read(uint2(in.position.xy));
+    if (in.position.z < d * 0.99 - 1e-7 || in.position.z > d * 1.02 + 1e-6) discard_fragment();
+    if (in.known < 0.5 || in.before.w <= 1e-4) return float4(0.0, 0.0, 1.0, 0.0);
+    float2 a = in.now.xy / in.now.w, b = in.before.xy / in.before.w;
+    return float4((a - b) * float2(0.5, -0.5), 0.0, max(in.before.z / in.before.w, 1e-6));
+}
+
+struct GlintOut {
+    float4 position [[position]];
+    float2 uv;
+    float mode [[flat]];
+    float strength;
+};
+
+// Sparks, tracers, rain and puffs, which are gone or elsewhere the next frame: into `z` as much as they show, so the frame
+// they are in shows them whole. (`eye` is this frame's exposure.)
+vertex GlintOut glint_vs(uint vid [[vertex_id]],
+                         constant ParticleVertex *verts [[buffer(0)]],
+                         constant float4x4 &viewProj [[buffer(1)]],
+                         constant float4 &eye [[buffer(2)]]) {
+    constant ParticleVertex &v = verts[vid];
+    GlintOut o;
+    o.position = viewProj * float4(v.px, v.py, v.pz, 1.0);
+    o.uv = float2(v.u, v.v);
+    o.mode = v.mode;
+    o.strength = saturate(max(v.r, max(v.g, v.b)) * eye.x * 3.0 + v.a);
+    return o;
+}
+
+fragment float4 glint_fs(GlintOut in [[stage_in]], depth2d<float> depth [[texture(0)]]) {
+    if (in.position.z < depth.read(uint2(in.position.xy))) discard_fragment();
+    float mask = 1.0;
+    if (in.mode < 0.5) mask = saturate(1.6 - 1.6 * length(in.uv * 2.0 - 1.0));
+    else if (in.mode < 1.5) mask = saturate(1.6 - 1.6 * abs(in.uv.y * 2.0 - 1.0));
+    else if (in.mode > 3.5) mask = 0.3;
+    return float4(0.0, 0.0, in.strength * mask, 0.0);
+}
+
+// ------------------------------------------------------------------ temporal anti-aliasing
+
+// Colours are weighed squeezed into 0..1 (as exposed), so one blinding sample doesn't outvote the rest.
+// How hard: more smooths the edge of a bright thing better, less keeps a lamp a pixel wide as bright as it is.
+constant float squeezed = 0.2;
+static float3 squeezeLight(float3 c, float e) {
+    c = min(max(c, 0.0) * e, 2000.0);
+    return c / (1.0 + squeezed * max(c.r, max(c.g, c.b)));
+}
+static float3 openLight(float3 c, float e) {
+    return c / (max(1.0 - squeezed * max(c.r, max(c.g, c.b)), 5e-4) * e);
+}
+static float3 toYCoCg(float3 c) {
+    return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+static float3 fromYCoCg(float3 y) { return max(float3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z), 0.0); }
+
+// The picture so far at a point between pixels, through a filter that keeps its edges (Catmull-Rom in five samples).
+static float3 pictureBefore(texture2d<float> h, float2 uv, float2 size, float e) {
+    float2 p = uv * size, c = floor(p - 0.5) + 0.5, f = p - c;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 t12 = (c + w2 / w12) / size, t0 = (c - 1.0) / size, t3 = (c + 2.0) / size;
+    float a = w12.x * w0.y, b = w0.x * w12.y, m = w12.x * w12.y, d = w3.x * w12.y, g = w12.x * w3.y;
+    float3 s = squeezeLight(h.sample(linearClamp, float2(t12.x, t0.y)).rgb, e) * a
+             + squeezeLight(h.sample(linearClamp, float2(t0.x, t12.y)).rgb, e) * b
+             + squeezeLight(h.sample(linearClamp, t12).rgb, e) * m
+             + squeezeLight(h.sample(linearClamp, float2(t3.x, t12.y)).rgb, e) * d
+             + squeezeLight(h.sample(linearClamp, float2(t12.x, t3.y)).rgb, e) * g;
+    return toYCoCg(max(s / (a + b + m + d + g), 0.0));
+}
+
+// This frame's picture, drawn a fraction of a pixel to one side (another each frame, `post.jitter.xy`), gathered into the
+// ones before it. What was at each point then is found by how the camera has moved, or for what moves by itself by the
+// velocity picture; it is dropped where something else was in front of it (its depth, kept in the picture's alpha), and
+// held within the colours round the point now, so nothing leaves a trail.
+fragment float4 taa_fs(SkyOut in [[stage_in]],
+                       constant PostUniforms &post [[buffer(0)]],
+                       constant float4 &eye [[buffer(1)]],
+                       texture2d<float> scene [[texture(0)]],
+                       texture2d<float> before [[texture(1)]],
+                       depth2d<float> depth [[texture(2)]],
+                       texture2d<float> velocity [[texture(3)]],
+                       texture2d<float> ao [[texture(4)]],
+                       texture2d<float> smokeCover [[texture(5)]]) {
+    int2 p = int2(in.position.xy);
+    int2 last = int2(scene.get_width(), scene.get_height()) - 1;
+    float2 size = float2(last + 1);
+    float2 uv = in.position.xy / size;
+    float e = eye.x;
+    float occ = occlude(float3(1.0), ao.sample(linearClamp, uv).r, post.aoStrength * (1.0 - smokeCover.sample(linearClamp, uv).r)).x;
+
+    float3 sum = 0.0, m1 = 0.0, m2 = 0.0, lo = 1e9, hi = -1e9;
+    float ws = 0.0, nearest = -1.0, farthest = 2.0;
+    int2 at = p;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            int2 o = int2(x, y), q = clamp(p + o, int2(0), last);
+            float3 c = toYCoCg(squeezeLight(scene.read(uint2(q)).rgb * occ, e));
+            float2 away = float2(o) - post.jitter.xy;
+            float w = exp(-2.3 * dot(away, away));
+            sum += c * w;
+            ws += w;
+            m1 += c;
+            m2 += c * c;
+            lo = min(lo, c);
+            hi = max(hi, c);
+            float d = depth.read(uint2(q));
+            if (d > nearest) { nearest = d; at = q; }
+            farthest = min(farthest, d);
+        }
+    }
+    float3 now = sum / ws;
+    float4 v = velocity.read(uint2(at));
+
+    float2 was;
+    float depthThen;
+    bool known = post.jitter.w > 0.5;
+    if (v.w > 0.0) {
+        was = uv - v.xy;
+        depthThen = v.w;
+    } else {
+        float4 c = post.reproject * float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, nearest, 1.0);
+        was = float2(c.x, -c.y) / c.w * 0.5 + 0.5;
+        depthThen = c.z / c.w;
+        // The gun in hand, not found in the last frame.
+        known = known && c.w > 0.0 && nearest < 0.55;
+    }
+    known = known && all(was > 0.0) && all(was < 1.0);
+    if (known) {
+        // Something nearer stood here then (all four of the pixels round the point): what is here now was hidden.
+        float4 g = before.gather(linearClamp, was, int2(0), component::w);
+        float then = min(min(g.x, g.y), min(g.z, g.w));
+        float slope = clamp(nearest / max(farthest, 1e-6), 1.0, 1e4);
+        if (then > (depthThen * 1.12 + 2e-6) * slope) known = false;
+    }
+    // A view's first frame stands as it is drawn (`fxaa_fs` smooths it).
+    if (post.jitter.w < 0.5) return float4(clamp(scene.read(uint2(p)).rgb, 0.0, 1e4) * occ, nearest);
+    if (!known) return float4(openLight(fromYCoCg(now), e), nearest);
+
+    float speed = length((uv - was) * size);
+    m1 /= 9.0;
+    float3 dev = sqrt(max(m2 / 9.0 - m1 * m1, 0.0));
+    float reach = mix(1.6, 1.05, saturate(speed * 0.5));
+    float3 bLo = max(lo, m1 - dev * reach), bHi = min(hi, m1 + dev * reach);
+    float3 h = pictureBefore(before, was, size, e);
+    // Drawn straight in toward the middle of the box until it is in it.
+    float3 mid = 0.5 * (bLo + bHi), half_ = 0.5 * (bHi - bLo) + 1e-4;
+    float3 off = h - mid, k = abs(off / half_);
+    float most = max(k.x, max(k.y, k.z));
+    if (most > 1.0) h = mid + off / most;
+
+    float differs = abs(now.x - h.x) / max(max(now.x, h.x), 0.15);
+    float share = mix(0.055, 0.13, saturate(differs * 1.2)) + 0.05 * saturate(speed / 24.0);
+    share = max(share, post.jitter.z);
+    share = max(share, saturate(v.z) * 0.9);
+    return float4(openLight(fromYCoCg(mix(h, now, share)), e), nearest);
+}
+
+// ------------------------------------------------------------------ the last pass
+
+// Contrast-adaptive sharpening: each pixel pulled away from its neighbours, less where there is no room left (near black
+// or white) so that no edge rings. It gives back what the anti-aliasing (and drawing smaller than the screen) softens.
+fragment float4 sharpen_fs(SkyOut in [[stage_in]],
+                           constant PostUniforms &post [[buffer(0)]],
+                           texture2d<float> src [[texture(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float2 t = post.texel;
+    float3 c = src.sample(linearClamp, uv).rgb;
+    float3 n = src.sample(linearClamp, uv - float2(0, t.y)).rgb, s = src.sample(linearClamp, uv + float2(0, t.y)).rgb;
+    float3 w = src.sample(linearClamp, uv - float2(t.x, 0)).rgb, e = src.sample(linearClamp, uv + float2(t.x, 0)).rgb;
+    float3 lo = min(c, min(min(n, s), min(w, e))), hi = max(c, max(max(n, s), max(w, e)));
+    float3 room = sqrt(saturate(min(lo, 1.0 - hi) / max(hi, 1e-3)));
+    float k = -room.g * sharpness;
+    float3 o = saturate((c + (n + s + w + e) * k) / (1.0 + 4.0 * k));
+    // Barely past what is round it: no pale rim along a dark edge.
+    float3 past = (hi - lo) * 0.05;
+    o = clamp(o, lo - past, hi + past);
+    return float4(o + ditherStep(in.position.xy, post.lens.y), 1.0);
+}

@@ -585,27 +585,31 @@ enum KitVehicles: DecorKit {
         let sd: Float = serviceSide >= 0 ? 1 : -1
         let hw: Float = 1.15, bw: Float = 1.05
         let extra: (Float, Float) = sd > 0 ? (-hw, hw + 1.1) : (-hw - 1.1, hw)
-        guard truckShell(p, paint: paint(color), width: 2.3, length: 6.4, cargoEnd: 4.7, cargoTop: 3.0, open: false, extra: extra, gap: gap) else { return false }
-        func su(_ a: Float, _ b: Float, _ v0: Float, _ v1: Float, _ y0: Float, _ y1: Float, _ s: Sf, solid: Bool = true) {
-            p.vb(a * sd, b * sd, v0, v1, y0, y1, s, solid: solid)
+        var built = false
+        p.dressed(Dressing(sd > 0 ? "dr_food_truck_r" : "dr_food_truck_l", paint: p.pick(DressPaint.foodTrucks))) {
+            guard truckShell(p, paint: paint(color), width: 2.3, length: 6.4, cargoEnd: 4.7, cargoTop: 3.0, open: false, extra: extra, gap: gap) else { return }
+            func su(_ a: Float, _ b: Float, _ v0: Float, _ v1: Float, _ y0: Float, _ y1: Float, _ s: Sf, solid: Bool = true) {
+                p.vb(a * sd, b * sd, v0, v1, y0, y1, s, solid: solid)
+            }
+            su(bw, bw + 0.015, 1.1, 3.7, 1.3, 2.3, .glass, solid: false)
+            su(bw - 0.05, bw + 0.42, 1.0, 3.8, 1.18, 1.25, .chrome)
+            su(bw, bw + 0.4, 1.0, 1.07, 0.9, 1.25, .chrome, solid: false)
+            // Striped awning on two posts.
+            for i in 0..<5 {
+                let v0 = 0.7 + Float(i) * 0.68
+                su(bw, bw + 1.0, v0, v0 + 0.68, 2.6, 2.65, i % 2 == 0 ? .orange : Sf(.linen, 0), solid: false)
+            }
+            su(bw + 0.95, bw + 1.0, 0.7, 0.76, sink(p), 2.6, .chrome, solid: false)
+            su(bw + 0.95, bw + 1.0, 4.04, 4.1, sink(p), 2.6, .chrome, solid: false)
+            // Sign band, menu board, vent, chimney.
+            su(bw, bw + 0.015, 0.7, 4.1, 2.68, 2.95, Sf(.linen, CityTint.siding(1)), solid: false)
+            su(bw, bw + 0.015, 4.05, 4.6, 1.2, 2.2, .black, solid: false)
+            p.vb(-0.45, 0.45, 1.3, 2.2, 3.0, 3.35, .chrome)
+            p.vb(-0.14, 0.14, 3.0, 3.28, 3.0, 3.75, .black)
+            p.vb(-0.6, 0.6, 0.3, 0.9, 3.0, 3.18, .hub)
+            built = true
         }
-        su(bw, bw + 0.015, 1.1, 3.7, 1.3, 2.3, .glass, solid: false)
-        su(bw - 0.05, bw + 0.42, 1.0, 3.8, 1.18, 1.25, .chrome)
-        su(bw, bw + 0.4, 1.0, 1.07, 0.9, 1.25, .chrome, solid: false)
-        // Striped awning on two posts.
-        for i in 0..<5 {
-            let v0 = 0.7 + Float(i) * 0.68
-            su(bw, bw + 1.0, v0, v0 + 0.68, 2.6, 2.65, i % 2 == 0 ? .orange : Sf(.linen, 0), solid: false)
-        }
-        su(bw + 0.95, bw + 1.0, 0.7, 0.76, sink(p), 2.6, .chrome, solid: false)
-        su(bw + 0.95, bw + 1.0, 4.04, 4.1, sink(p), 2.6, .chrome, solid: false)
-        // Sign band, menu board, vent, chimney.
-        su(bw, bw + 0.015, 0.7, 4.1, 2.68, 2.95, Sf(.linen, CityTint.siding(1)), solid: false)
-        su(bw, bw + 0.015, 4.05, 4.6, 1.2, 2.2, .black, solid: false)
-        p.vb(-0.45, 0.45, 1.3, 2.2, 3.0, 3.35, .chrome)
-        p.vb(-0.14, 0.14, 3.0, 3.28, 3.0, 3.75, .black)
-        p.vb(-0.6, 0.6, 0.3, 0.9, 3.0, 3.18, .hub)
-        return true
+        return built
     }
 
     // MARK: buses

@@ -87,8 +87,27 @@ enum VegShots {
                 views.append((String(format: "lod_%03.0fm", d), float3(e.x, g(e.x, e.z) + 10 + d * 0.05, e.z), p + float3(0, 6, 0)))
             }
         }
+        // Each kind of tree by itself, one of each model it is drawn with: the most open of the first few hundred.
+        for s in TreeSpecies.allCases where s != .bush {
+            var seen = Set<String>()
+            for t in city.trees where kind(t) == s && abs(t.position.x) < 1900 && abs(t.position.z) < 1900 && openAround(t.position, s.size.radius * t.scale + 7) {
+                guard let m = TreeTrunks.model(t), seen.insert(m).inserted else { continue }
+                let h = s.size.height * t.scale, p = t.position, d = h * 1.05 + 5
+                let e = p + normalize(float3(0.8, 0, 0.6)) * d
+                views.append(("sp_\(s.name)_\(seen.count)", float3(e.x, g(e.x, e.z) + 1.7, e.z), p + float3(0, h * 0.46, 0)))
+                if seen.count == TreeTrunks.models[Int(s.rawValue)].count { break }
+            }
+        }
+        // Trees in the pavement and in pots.
+        for (name, mark) in [("street", CityBox.streetTree), ("pot", CityBox.potTree)] {
+            for (k, b) in city.boxes.filter({ $0.tree == mark }).prefix(400).enumerated() where k % 133 == 0 {
+                let c = float3(b.center.x, b.min.y, b.center.z), d: Float = mark == CityBox.streetTree ? 7 : 3
+                views.append(("sp_\(name)_\(k)", c + float3(d * 0.7, 1.65, d * 0.7), c + float3(0, mark == CityBox.streetTree ? 2.6 : 1, 0)))
+            }
+        }
         views.append(("10_aerial_neighbourhood", float3(-420, 160, -620), float3(-200, 20, -380)))
         views.append(("11_aerial_hills", float3(-1200, 200, -500), float3(-1500, 60, -800)))
+        if let only = CommandLine.arguments.firstIndex(of: "--only").map({ CommandLine.arguments[$0 + 1] }) { views.removeAll { !$0.0.contains(only) } }
         for (name, eye, target) in views {
             let (yaw, pitch) = FrameBench.look(from: eye, at: target)
             frame.eye = eye

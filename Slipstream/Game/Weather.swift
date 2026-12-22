@@ -121,7 +121,7 @@ enum Weather: UInt8, CaseIterable, Codable {
             // over it orange from below.
             e.skyFile = "sky_city_night.jpg"
             e.sunDirection = normalize(float3(0.62, 0.36, 0.70))
-            e.sunColor = float3(0.55, 0.66, 0.95) * 0.32
+            e.sunColor = float3(0.50, 0.66, 1.0) * 0.62
             e.ambient = 1.4
             e.fogColor = float3(0.034, 0.027, 0.024)
             haze(1.3, 0.0005)

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Turns the scanned plants and rock into the game's vegetation: Poly Haven's shrubs, weeds and dandelions, decimated
-to two levels of detail; its layered rock face cut and closed into limestone ledges and boulders; and, if they have
-been fetched (Tools/fetch_sketchfab.py), Sketchfab's bald cypresses and Mexican fan palm. Blender does the
+to two levels of detail; and its layered rock face cut and closed into limestone ledges and boulders. Blender does the
 decimating and cutting (`Tools/blender/veg_decimate.py`); this finishes them: the leaves' cut-out (Poly Haven ships
 these as JPEGs, without their alpha, which is recovered here: `veglib.recover_alpha`), limestone's pale colour, wind
 weights and sky light per vertex.
@@ -39,13 +38,6 @@ MODELS = os.path.join(ROOT, "Assets", "models")
 os.makedirs(SCANS, exist_ok=True)
 os.makedirs(TEX, exist_ok=True)
 WORK = tempfile.mkdtemp(prefix="vegscan")
-
-# The Sketchfab trees, if fetched: species, uid, height to scale to (TreeSpecies.size in Game/Flora.swift).
-SKETCHFAB_TREES = [
-    ("cypress", "feb56a05db3546d390d0957e03cf48a3", 23.0),
-    ("cypress", "dca97787b1b24fd8a0fb6bb536e383e3", 23.0),
-    ("palm", "94e5b980cb164cc6a8d56a3d5a004580", 15.0),
-]
 
 
 def ph(name):
@@ -324,65 +316,6 @@ def model_copy(name):
     json.dump(j, open(os.path.join(d, f"{name}.gltf"), "w"), indent=1)
 
 
-def sketchfab_trees(manifest):
-    """Any of the Sketchfab trees that have been fetched: unzipped (each into its own new folder), decimated for the far
-    level, scaled to the species' height, and listed for their species in place of the generated ones."""
-    got = {}
-    credits = []
-    for species, uid, height in SKETCHFAB_TREES:
-        z = os.path.join(SF, f"{uid}.zip")
-        if not os.path.exists(z):
-            continue
-        dest = tempfile.mkdtemp(prefix=f"sf_{uid[:8]}_", dir=WORK)
-        with zipfile.ZipFile(z) as f:
-            for m in f.namelist():
-                # Untrusted archive: nothing outside its own folder.
-                if m.startswith("/") or ".." in m.split("/"):
-                    continue
-                f.extract(m, dest)
-        gl = None
-        for r, _, files in os.walk(dest):
-            for fn in files:
-                if fn.endswith(".gltf"):
-                    gl = os.path.join(r, fn)
-        if not gl:
-            print("  no glTF in", z)
-            continue
-        npz = os.path.join(WORK, f"sf_{uid}.npz")
-        run_blender([{"src": gl, "nodes": [], "out": npz, "tris": [60000, 8000]}])
-        zz = np.load(npz)
-        mats = {}
-        wood = []
-        for i, (img, cut, nm) in enumerate(zip(zz["images"], zz["cut"], zz["names"])):
-            mname = f"m{i}"
-            uri = None
-            if img and os.path.exists(str(img)):
-                base = f"sf_{uid[:8]}_{i}{os.path.splitext(str(img))[1].lower()}"
-                im = Image.open(str(img))
-                im.thumbnail((1024, 1024))
-                if bool(cut):
-                    base = os.path.splitext(base)[0] + ".png"
-                    im.convert("RGBA").save(os.path.join(TEX, base))
-                else:
-                    im.convert("RGB").save(os.path.join(TEX, os.path.splitext(base)[0] + ".jpg"), quality=90)
-                    base = os.path.splitext(base)[0] + ".jpg"
-                uri = f"../textures/{base}"
-            mats[mname] = {"kind": "leaf" if bool(cut) else "bark", "color": uri, "roughness": 0.7, "translucency": 0.5, "alphaCutoff": 0.45}
-            if not bool(cut):
-                wood.append(mname)
-        n = len([k for k in got.get(species, [])])
-        name = f"{species}_sf{n}"
-        info = finish(npz, name, mats, "tree", scale_to=height, wood_mats=wood)
-        got.setdefault(species, []).append(info)
-        meta = os.path.join(SF, f"{uid}.json")
-        if os.path.exists(meta):
-            credits.append(json.load(open(meta)))
-        print(f"  {name}: from Sketchfab {uid}")
-    for species, variants in got.items():
-        manifest["species"][species] = {"variants": variants, "source": "sketchfab"}
-    manifest["sketchfab"] = credits
-
-
 def main():
     print("Poly Haven plants and rock")
     jobs = []
@@ -433,7 +366,7 @@ def main():
     lime = limestone_texture()
     lime_tile = limestone_tile()
 
-    manifest = {"species": {}, "shrubs": [], "small": [], "rocks": {}}
+    manifest = {"shrubs": [], "small": [], "rocks": {}}
     print("meshes")
     for name, src, nodes, tris in plan:
         t = tex[src]
@@ -458,10 +391,6 @@ def main():
                           settle_range=range(-90, 91, 10), flat_base=True)
         manifest["rocks"][name] = info
         model_copy(name)
-    print("Sketchfab trees")
-    sketchfab_trees(manifest)
-    if not manifest["species"]:
-        print("  none fetched: cypress stays the generated one, palms are drawn as crepe myrtles until they are")
     json.dump(manifest, open(os.path.join(OUT, "scans.json"), "w"), indent=1)
     shutil.rmtree(WORK, ignore_errors=True)
     print("wrote", os.path.join(OUT, "scans.json"))

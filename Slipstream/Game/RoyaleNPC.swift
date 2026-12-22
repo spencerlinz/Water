@@ -52,7 +52,8 @@ extension Game {
     /// rocket launcher's, and not homing, as they fire from the hip.
     static let npcMechSight: Float = 170
     static let npcRocketGap: ClosedRange<Float> = 4.5...7.5
-    static let npcRocketVsMech: Float = 600
+    /// A local's or hired gun's rocket against a mech: half what it once was, as every rocket's is.
+    static let npcRocketVsMech: Float = 300
 
     var royaleRules: RoyaleRules { map.royale == nil ? RoyaleRules() : RoyaleRules.of(map.id) }
 

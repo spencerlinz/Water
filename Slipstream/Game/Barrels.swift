@@ -209,6 +209,7 @@ extension Game {
         // A bullet's mark on a barrel stays on it: carried as it slides, gone when it goes up.
         effects.removeDecals(onBarrel: nil)
         effects.decalBarrel = barrels.isEmpty ? nil : { [unowned self] p in self.barrelMarked(at: p) }
+        findSurfaces()
     }
 
     /// The barrel a bullet's mark at `p` is on: on its side or top as it stands now, not the ground at its foot.

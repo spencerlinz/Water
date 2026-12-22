@@ -1260,8 +1260,6 @@ extension Game {
                 let byHand = person && room
                 guard back || byHand || swapPlan(for: b, s) != nil else { return }
             }
-            // In the suit both hands are full: no gun is picked up.
-            if item.type == .gun && s.kit.suit { return }
             // A plate no better than the one worn can't be taken.
             if item.plateLevel > 0 && item.plateLevel <= s.kit.plate { return }
             let to = item.pos + float3(0, 0.15, 0) - eye
@@ -1316,7 +1314,6 @@ extension Game {
         guard !item.taken else { return false }
         switch item.type {
         case .gun:
-            guard !s.kit.suit else { return false }
             let def = WeaponDef.def(item.gun)
             // Into its own slot: a launcher is carried as well as the main gun and the sidearm.
             let slotIndex = Soldier.slot(for: item.gun)

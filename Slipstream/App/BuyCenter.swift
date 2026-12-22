@@ -257,12 +257,12 @@ final class BuyCenter {
                     if game.mech(piloting: p) != nil {
                         state.tab = .supplies
                         state.page = 2
-                    } else if p.primary != nil && !p.kit.suit {
+                    } else if p.primary != nil {
                         state.tab = .gunsmith
                         state.slot = 0
                     } else {
                         state.tab = .supplies
-                        state.page = p.kit.suit ? 2 : 0
+                        state.page = 0
                     }
                     state.detail = nil
                 }
@@ -1150,7 +1150,7 @@ final class BuyCenter {
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]
             case .antiMechSuit:
                 return [BuyStat(name: "SPEED", value: 0.75, text: "1.5x"), BuyStat(name: "JUMP", value: 1, text: "3x, double"),
-                        BuyStat(name: "GUNS", value: 1, text: "uzi, rocket pistol"), BuyStat(name: "BLADE", value: 1, text: "laser katana (Q)")]
+                        BuyStat(name: "GUNS", value: 1, text: "yours, and a rocket pistol"), BuyStat(name: "BLADE", value: 1, text: "laser katana, for the knife")]
             case .suitCharge:
                 let b = game.player?.suitGuns.battery ?? 1
                 return [BuyStat(name: "BATTERY", value: b, text: "\(Int((b * 100).rounded()))% to 100%")]

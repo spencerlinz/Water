@@ -1,0 +1,164 @@
+// The lights of the night (Engine/NightLights.swift): every street lamp, shop window, doorway, signal and headlight,
+// found through a grid, so that a point near or far is lit by just the few that reach it.
+
+#define NIGHT_SIGNAL 7.0
+#define NIGHT_LAMPS_END 2.5
+
+// How bright each kind is (`NightLights.Kind`), of what it was built as: the picture's balance, all in one place.
+constant float nightGain[15] = {
+    2.6, 2.0, 1.5,            // street lamp, globe on a post, moonlight tower
+    1.9, 1.7, 1.4, 1.6,       // shop window, door, headlight, tail light
+    1.0, 1.0, 1.0,            // signal, police, beacon
+    1.5, 2.2, 0.9,            // crown wash, neon, billboard
+    1.0, 1.0,                 // lantern, fire
+};
+
+// How much of light `row` gets as far as `d` from it (across): the nearest wall that way, from `nightWalls`. Distances
+// here are |x| + |z|, in which a flat wall's is exactly a straight line between two of the ways looked.
+static float nightClear(float row, float2 d, constant FrameUniforms &frame) {
+    float sum = abs(d.x) + abs(d.y);
+    if (sum < 0.6) return 1.0;
+    float r = d.x / sum;
+    float q = (d.y >= 0.0 ? 1.0 - r : 3.0 + r) * (float(NIGHT_WALLS) * 0.25);
+    uint i = uint(q);
+    uint at = uint(row) * NIGHT_WALLS;
+    float a = float(frame.nightWalls[at + (i & (NIGHT_WALLS - 1u))]), b = float(frame.nightWalls[at + ((i + 1u) & (NIGHT_WALLS - 1u))]);
+    float v = mix(a, b, q - float(i)) * (1.0 / 65535.0);
+    if (v <= 0.0) return 1.0;
+    // The wall itself is lit, and what is a hand's breadth into it: past that the light goes over the next half metre.
+    return saturate((0.5 / v + 1.1 + 0.02 * sum - sum) * 1.6);
+}
+
+// How much of light `l` arrives at `world`: its falling off, its shape, the walls. `d` is the way to it.
+static float nightReach(constant NightLightGPU &l, float3 world, float3 d, float d2, constant FrameUniforms &frame) {
+    float r2 = l.pos.w * l.pos.w;
+    float on = l.color.w * nightGain[uint(l.look.y)] * (l.look.y < NIGHT_LAMPS_END ? frame.nightInfo.x : frame.nightInfo.y);
+    if (d2 >= r2 || on <= 0.0) return 0.0;
+    float t = d2 / r2;
+    float fall = 1.0 - t * t;
+    fall *= fall * on / (d2 + l.shape.w);
+    float c = -dot(d, l.dir.xyz) * rsqrt(max(d2, 1e-4));
+    fall *= mix(l.shape.y, 1.0, smoothstep(l.dir.w, l.shape.x, c));
+    // Nothing of it on a road running under the bridge it stands on.
+    fall *= saturate((world.y - l.look.x + 7.0) * 0.25);
+    return fall;
+}
+
+// All of them that reach a surface. What the walls keep off still comes round a little, off everything else that is lit.
+static float3 nightLight(float3 world, float3 N, float3 V, float NoV, float rough, float3 F0, float3 diffuseColor, float spec,
+                         constant FrameUniforms &frame) {
+    float2 g = (world.xz - frame.nightGrid.xy) * frame.nightGrid.z;
+    if (g.x < 0.0 || g.y < 0.0 || g.x >= frame.nightGrid.w || g.y >= frame.nightGrid.w) return float3(0.0);
+    uint cell = frame.nightCells[uint(g.y) * uint(frame.nightGrid.w) + uint(g.x)];
+    uint n = min(cell & 0xFFu, uint(frame.nightInfo.w)), first = cell >> 8;
+    float3 sum = float3(0.0), round = float3(0.0);
+    for (uint k = 0; k < n; ++k) {
+        constant NightLightGPU &l = frame.nightLights[frame.nightIndex[first + k]];
+        float3 d = l.pos.xyz - world;
+        float d2 = dot(d, d);
+        float fall = nightReach(l, world, d, d2, frame);
+        if (fall <= 0.0) continue;
+        round += l.color.rgb * fall;
+        float3 L = d * rsqrt(max(d2, 1e-4));
+        if (dot(L, N) <= 0.0) continue;
+        if (l.shape.z >= 0.0) fall *= nightClear(l.shape.z, -d.xz, frame);
+        if (fall <= 0.0) continue;
+        // (Below step 3 without its shine, which costs more than all the rest.)
+        if (frame.gfx.x > 2.5) sum += brdf(L, l.color.rgb * fall, N, V, NoV, max(rough, 0.12), F0, diffuseColor, spec);
+        else sum += diffuseColor * l.color.rgb * (fall * dot(L, N) / M_PI_F);
+    }
+    sum += diffuseColor * round * 0.022;
+    return sum;
+}
+
+// The same on leaves and grass: from in front, and a part of it through them.
+static float3 nightLeaves(float3 world, float3 N, float3 albedo, float through, constant FrameUniforms &frame) {
+    float2 g = (world.xz - frame.nightGrid.xy) * frame.nightGrid.z;
+    if (g.x < 0.0 || g.y < 0.0 || g.x >= frame.nightGrid.w || g.y >= frame.nightGrid.w) return float3(0.0);
+    uint cell = frame.nightCells[uint(g.y) * uint(frame.nightGrid.w) + uint(g.x)];
+    bool full = frame.gfx.x > 2.5;
+    uint n = min(cell & 0xFFu, full ? 10u : 3u), first = cell >> 8;
+    float3 sum = float3(0.0);
+    for (uint k = 0; k < n; ++k) {
+        constant NightLightGPU &l = frame.nightLights[frame.nightIndex[first + k]];
+        float3 d = l.pos.xyz - world;
+        float d2 = dot(d, d);
+        float fall = nightReach(l, world, d, d2, frame);
+        if (fall <= 0.0) continue;
+        if (full && l.shape.z >= 0.0) fall *= nightClear(l.shape.z, -d.xz, frame);
+        float NoL = dot(N, d) * rsqrt(max(d2, 1e-4));
+        sum += l.color.rgb * fall * (saturate((NoL + 0.4) / 1.4) + saturate(-NoL) * 0.45 * through);
+    }
+    return albedo * sum / M_PI_F;
+}
+
+// The nearest street lights as a wet road (or the water) shows them, stretched toward the eye: light coming from the way
+// `R` leads, `rough` how far it is smeared. For what mirrors: past where a lamp's light reaches, its reflection is still there.
+static float3 nightGleam(float3 world, float3 R, float rough, constant FrameUniforms &frame) {
+    float3 sum = float3(0.0);
+    int n = min(int(frame.lampInfo.x), frame.gfx.x > 2.5 ? 64 : 8);
+    float a = max(rough * rough, 0.012);
+    float p = 2.0 / (a * a) * 0.25;
+    for (int k = 0; k < n; ++k) {
+        float3 d = frame.lampPos[k].xyz - world;
+        float d2 = dot(d, d);
+        float3 L = d * rsqrt(max(d2, 1e-4));
+        // (Smeared up and down far more than across, as ripples lying nearly flat to the eye do.)
+        float3 e = L - R;
+        float across = dot(e.xz, normalize(float2(-R.z, R.x) + 1e-5));
+        float along = dot(e, e) - across * across;
+        sum += frame.lampColor[k].rgb * exp(-p * (across * across * 2.5 + along * 0.18)) * p * 0.05 / (d2 + 40.0);
+    }
+    return sum;
+}
+
+// A signal's lens: lit if it is the one its light shows now. `albedo` says which it is: red, yellow or green.
+static float3 nightSignal(float3 world, float3 albedo, constant FrameUniforms &frame) {
+    float which = albedo.g > albedo.r * 1.1 ? 2.0 : albedo.g > albedo.r * 0.42 ? 1.0 : 0.0;
+    float state = 0.0;
+    float2 g = (world.xz - frame.nightGrid.xy) * frame.nightGrid.z;
+    if (frame.nightGrid.w > 0.0 && all(g >= 0.0) && all(g < frame.nightGrid.w)) {
+        uint cell = frame.nightCells[uint(g.y) * uint(frame.nightGrid.w) + uint(g.x)];
+        float best = 4.0;
+        for (uint k = 0; k < min(cell & 0xFFu, 8u); ++k) {
+            constant NightLightGPU &l = frame.nightLights[frame.nightIndex[(cell >> 8) + k]];
+            if (l.look.y != NIGHT_SIGNAL) break;
+            float d = distance_squared(l.pos.xz, world.xz);
+            if (d < best) { best = d; state = l.look.z; }
+        }
+        // (Not one of a crossing's: a walk signal, which keeps its own.)
+        if (best >= 4.0) return albedo / max(max(albedo.r, albedo.g), max(albedo.b, 0.02)) * (1.2 + 2.0 * frame.weather.z);
+    }
+    float3 c = which > 1.5 ? float3(0.02, 1.0, 0.38) : which > 0.5 ? float3(1.0, 0.45, 0.01) : float3(1.0, 0.03, 0.012);
+    return c * (abs(which - state) < 0.5 ? 3.5 + 5.5 * frame.weather.z : 0.025);
+}
+
+// What a street lamp's glass burns: the colour of the nearest of the lamps.
+static float3 nightLens(float3 world, constant FrameUniforms &frame) {
+    float3 c = float3(1.0, 0.72, 0.42);
+    float2 g = (world.xz - frame.nightGrid.xy) * frame.nightGrid.z;
+    if (frame.nightGrid.w <= 0.0 || any(g < 0.0) || any(g >= frame.nightGrid.w)) return c * 6.0;
+    uint cell = frame.nightCells[uint(g.y) * uint(frame.nightGrid.w) + uint(g.x)];
+    float best = 9.0;
+    for (uint k = 0; k < min(cell & 0xFFu, 14u); ++k) {
+        constant NightLightGPU &l = frame.nightLights[frame.nightIndex[(cell >> 8) + k]];
+        float d = distance_squared(l.pos.xyz, world);
+        if (l.look.y < NIGHT_LAMPS_END && d < best) {
+            best = d;
+            c = l.color.rgb / max(max(l.color.r, l.color.g), max(l.color.b, 1e-3));
+        }
+    }
+    return c * c * 7.0;
+}
+
+// The wall art that is lit at night: a shop's hanging sign from inside, and a billboard a little of its own besides the
+// lamps at its foot.
+static float3 nightArt(float3 albedo, uint layer, float3 world, constant FrameUniforms &frame) {
+    float l = float(layer);
+    if (l >= frame.nightArt.x && l <= frame.nightArt.y) {
+        float h = weatherHash(floor(world.xz * 0.5));
+        return h < 0.12 ? float3(0.0) : albedo * (1.5 + 1.2 * h) * frame.nightInfo.y;
+    }
+    if (l >= frame.nightArt.z && l <= frame.nightArt.w) return albedo * 0.35 * frame.nightInfo.y;
+    return float3(0.0);
+}

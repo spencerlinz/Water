@@ -31,6 +31,8 @@ struct MechLook {
     /// What its upgrades' marks put on it, by the part they hang on, and what hangs on none (`MechMarkLooks.swift`).
     var hung: [String: [Fitting]] = [:]
     var loose: [String: Fitting] = [:]
+    /// Rails, rungs, cable and stowage on its own parts, by part (`Tools/gfx/make_mech_kits.py`): only to be seen.
+    var kits: [String: Part] = [:]
 
     /// The parts each kind can't be drawn without.
     static func needed(_ kind: Mech.Kind) -> [String] {
@@ -96,6 +98,13 @@ struct MechLook {
         }
         var look = MechLook(parts: parts)
         (look.hung, look.loose) = fittings(models, kind)
+        if let data = try? Data(contentsOf: AssetPath.root.appendingPathComponent("models/mech_kits.json")),
+           let kits = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] {
+            for (name, p) in list {
+                guard let base = parts[name], let kit = kits[p.model], let model = kit["model"] as? String, let at = vec(kit["at"]) else { continue }
+                look.kits[name] = Part(model: models.model(model), pivot: base.pivot - at, points: [:])
+            }
+        }
         // The sword is the first mech's alone.
         guard kind == .standard else { return look }
         let swordFile = AssetPath.root.appendingPathComponent("models/mech_sword.json")
@@ -166,13 +175,12 @@ extension Presenter {
             if r.kind == .suitRocket {
                 // A short, hot blue-white burn behind the small rocket.
                 let tail = r.pos - dir * 0.15
-                addFlash(to: &f.particles, at: tail, size: 0.2, right: right, up: up, color: float4(5, 7, 10, 0))
-                addFlash(to: &f.particles, at: tail - dir * 0.25, size: 0.12, right: right, up: up, color: float4(2, 3.5, 6, 0))
+                addJet(f, at: tail, dir: -dir, length: 0.8, width: 0.085, color: float4(3, 5.2, 9, 0), seed: Float(r.shooter) * 0.31)
                 f.lights.append(DynamicLight(position: tail, radius: 5, color: float3(2.5, 4, 6)))
                 continue
             }
             let tail = r.pos - dir * 0.4 * scale
-            addFlash(to: &f.particles, at: tail, size: 0.35 * scale, right: right, up: up, color: float4(9, 5, 2, 0))
+            addJet(f, at: tail, dir: -dir, length: 1.9 * scale, width: 0.16 * scale, color: float4(8, 4.2, 1.5, 0), seed: Float(r.shooter) * 0.31)
             f.lights.append(DynamicLight(position: tail, radius: 6, color: float3(6, 3.5, 1.5)))
         }
     }
@@ -181,6 +189,11 @@ extension Presenter {
     /// one (`mechShowcaseItems`).
     func addMech(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, baked: float4, right: float3, up: float3) {
         if skipMech == m.id { return }
+        let first = f.items.count
+        defer {
+            dressMech(f, m, from: first)
+            addMechHurt(f, m, p, right: right, up: up)
+        }
         // Bought and coming down out of the sky: its hidden bubble where struck, its rockets (`PresenterSkyDrop.swift`).
         if m.skyH > 0 && !m.landed { addSkyDrop(f, m, right: right, up: up) }
         // Hit: a moment's glint of hot metal.
@@ -275,13 +288,13 @@ extension Presenter {
         // Falling from the sky: burning underneath it.
         if !m.landed && !m.skyFalling {
             let under = m.shownPos + float3(0, -0.4, 0)
-            addFlash(to: &f.particles, at: under, size: 2.2 * Mech.size, right: right, up: up, color: float4(9, 5, 2, 0))
+            addFallFire(f, under: under, size: 2.2 * Mech.size)
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
         }
         // Dashing: its thrusters.
         if m.speed > Mech.runSpeed + 2, !addJetsStandard(f, m, p, right: right, up: up) {
             let back = p.torso.transformPoint(float3(0, 1.0, 1.0) * Mech.size)
-            addFlash(to: &f.particles, at: back, size: 0.9 * Mech.size, right: right, up: up, color: float4(3, 5, 9, 0))
+            addJet(f, at: back, dir: p.torso.transformDir(float3(0, -0.35, 1)), length: 2.4 * Mech.size, width: 0.34 * Mech.size, color: float4(2.4, 4.4, 9, 0), seed: 0.3)
         }
     }
 
@@ -397,8 +410,11 @@ extension Presenter {
             // A shot: a hard blue-white flash at the fist, lighting what is round it.
             if m.fistKick[i] > 0.6 {
                 let a = (m.fistKick[i] - 0.6) / 0.4
-                addFlash(to: &f.particles, at: muzzle, size: 0.55 * k * a * big, right: right, up: up, color: float4(4, 7, 14, 0))
-                addFlash(to: &f.particles, at: muzzle, size: 0.25 * k * a * big, right: right, up: up, color: float4(9, 10, 12, 0))
+                let shot: Float = ((f.time + m.fistKick[i] * 0.1) * 12).rounded()
+                let seed: Float = fract(Float(m.id) * 0.37 + shot * 0.618)
+                let size: Float = k * a * big
+                f.fxLive.sharp.append(.star(muzzle, 0.95 * size, float4(3, 5.6, 12, 0), seed: seed))
+                f.fxLive.sharp.append(.glow(muzzle, 0.8 * size, float4(1.6, 3, 7, 0)))
                 f.lights.append(DynamicLight(position: muzzle, radius: 22, color: float3(4, 8, 18) * a))
             }
             // The heat: the emitters glow brighter as they heat, and flicker hot while venting.
@@ -422,14 +438,14 @@ extension Presenter {
         // Falling from the sky: burning underneath it.
         if !m.landed && !m.skyFalling {
             let under = m.shownPos + float3(0, -0.4, 0)
-            addFlash(to: &f.particles, at: under, size: 2.2 * k, right: right, up: up, color: float4(9, 5, 2, 0))
+            addFallFire(f, under: under, size: 2.2 * k)
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
         }
         // Dashing: its two thruster nozzles; or, with thrusters bought, every one they have (`MarkLooksAnvil.swift`).
         if m.speed > m.spec.runSpeed + 2, !anvilJets(f, m, p, right: right, up: up) {
             for s: Float in [-1, 1] {
                 let nozzle = p.torso.transformPoint(float3(s * 0.36, 0.78, 1.2) * k)
-                addFlash(to: &f.particles, at: nozzle, size: 0.7 * k, right: right, up: up, color: float4(3, 5, 9, 0))
+                addJet(f, at: nozzle, dir: p.torso.transformDir(float3(0, -0.35, 1)), length: 1.9 * k, width: 0.26 * k, color: float4(2.4, 4.4, 9, 0), seed: s * 0.21 + 0.4)
             }
         }
     }
@@ -507,9 +523,7 @@ extension Presenter {
             let flicker = 0.85 + 0.15 * sin(f.time * 47)
             let boost = m.mark(.boost)
             func jet(_ at: float3, _ dir: float3, _ size: Float) {
-                addFlash(to: &f.particles, at: at, size: size * k * power * flicker, right: right, up: up, color: float4(2, 4.5, 10, 0))
-                addFlash(to: &f.particles, at: at + dir * size * 2.2 * k * power, size: size * 0.7 * k * power, right: right, up: up,
-                         color: float4(0.8, 1.8, 5, 0))
+                addJet(f, at: at, dir: dir, length: size * 6.5 * k * power * flicker, width: size * 0.95 * k, color: float4(1.8, 4.0, 9.5, 0), seed: size * 7)
                 // Stronger by its wings' mark: a longer tongue of flame.
                 if boost >= 2 { flame(f, at, dir, size * (0.7 + 0.15 * Float(boost)), power, boost >= Mech.tideMark, right, up) }
             }
@@ -525,7 +539,7 @@ extension Presenter {
         }
         if !m.landed && !m.skyFalling {
             let under = m.shownPos + float3(0, -0.4, 0)
-            addFlash(to: &f.particles, at: under, size: 2.2 * k, right: right, up: up, color: float4(9, 5, 2, 0))
+            addFallFire(f, under: under, size: 2.2 * k)
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
         }
     }
@@ -550,13 +564,10 @@ extension Presenter {
     /// everything it passes.
     private func addPlasmaBolt(_ f: RenderFrame, _ r: Projectile, dir: float3, right: float3, up: float3) {
         let flicker = 0.85 + 0.15 * sin(f.time * 90 + r.pos.x)
-        addFlash(to: &f.particles, at: r.pos, size: 1.15, right: right, up: up, color: float4(0.35, 0.9, 3.2, 0) * flicker)
-        addFlash(to: &f.particles, at: r.pos, size: 0.42, right: right, up: up, color: float4(3.2, 5.2, 9, 0))
-        for k in 1...14 {
-            let t = Float(k) / 14
-            addFlash(to: &f.particles, at: r.pos - dir * (t * 4.5), size: 0.52 * (1 - t * 0.6), right: right, up: up,
-                     color: float4(0.25, 0.7, 2.4, 0) * (1 - t) * flicker)
-        }
+        f.fxLive.sharp.append(.glow(r.pos, 1.5, float4(0.5, 1.3, 4.6, 0) * flicker))
+        f.fxLive.sharp.append(.jet(r.pos + dir * 0.35, along: dir * -(4.4 * flicker), width: 0.34, float4(0.9, 2.5, 8, 0), seed: fract(Float(r.shooter) * 0.31)))
+        f.fxLive.sharp.append(.star(r.pos, 0.62, float4(3.2, 5.2, 9, 0), seed: fract(f.time * 13)))
+        f.fxLive.sharp.append(.glow(r.pos, 0.34, float4(9, 11, 14, 0)))
         f.lights.append(DynamicLight(position: r.pos, radius: 16, color: float3(1.8, 4, 11)))
     }
 }

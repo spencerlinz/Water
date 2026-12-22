@@ -320,7 +320,7 @@ extension Presenter {
         // up and out on the canopy.
         addPiece(look, m, "cockpit", p.torso, put)
         addPiece(look, m, "dash", canopy, put)
-        if glassHidden != m.id { addPiece(look, m, "canopy_glass", canopy, put) }
+        addPiece(look, m, "canopy_glass", canopy, put)   // (looked out through: `dressMech` takes it out again)
         addPiece(look, m, "deck", deck, put)
         let up = p.torso.transformDir(float3(0, 1, 0))
         for (leaf, base, lugs, bodyName, rodName) in [(canopy, Mech.sylvaraCanopyRam, look.parts["canopy"]?.points, "ram_body", "ram_rod"),

@@ -240,6 +240,14 @@ final class StreetLightField {
         lock.unlock()
     }
 
+    /// Every light that isn't as built, by itself, if any has changed since `seen` (the night's lights, which go out and
+    /// lean with them).
+    func poses(since seen: Int) -> (revision: Int, poses: [Int32: StreetLightGPU])? {
+        lock.lock()
+        defer { lock.unlock() }
+        return revision == seen ? nil : (revision, poses)
+    }
+
     /// What has changed since `seen`: the places among all the chunks' lights of those not as built, and the chunks they
     /// are in. Nil if nothing has.
     func changes(since seen: Int) -> (revision: Int, lights: [(place: Int, pose: StreetLightGPU)], chunks: Set<Int>)? {

@@ -1,19 +1,23 @@
 import Foundation
 import simd
 
-/// The anti-mech suit on screen: its two guns, its grapple and its thrusters at the bottom right, in the suit's cyan,
+/// The anti-mech suit on screen: its rocket pistol, its grapple and its thrusters over the gun slots at the right, in the suit's cyan,
 /// and at the crosshair whether the grapple would reach what it is on and whether a rocket would drift onto a mech.
 extension HUD {
     static let suitCyan = float4(0.3, 0.95, 1, 1)
 
-    func drawSuit(_ ui: UIBatch, _ p: Soldier) {
-        let W = ui.size.x, H = ui.size.y
+    /// How tall its panel is: more with the katana out, for its three lines.
+    static func suitPanelH(_ p: Soldier) -> Float { p.katanaOut ? 180 : 146 }
+
+    /// Its panel, its bottom at `bottom`.
+    func drawSuit(_ ui: UIBatch, _ p: Soldier, bottom: Float) {
+        let W = ui.size.x
         let g = p.suitGuns, m = p.motion
         let cyan = HUD.suitCyan
         let faint = float4(1, 1, 1, 0.45)
-        let x = W - 344, w: Float = 320, top = H - 196
-        ui.rect(x, top, w, 178, dim)
-        ui.rect(x, top, 4, 178, cyan)
+        let x = W - 344, w: Float = 320, h = HUD.suitPanelH(p), top = bottom - h
+        ui.rect(x, top, w, h, dim)
+        ui.rect(x, top, 4, h, cyan)
         ui.text("ANTI-MECH SUIT", x + 16, top + 8, size: 14, color: cyan)
         // Its armour: four bars, filled as far as it holds.
         let shield = g.shield / Suit.shieldMax * Float(Suit.shieldBars)
@@ -24,9 +28,9 @@ extension HUD {
             if fill > 0 { ui.rect(bx, top + 11, 30 * fill, 8, cyan) }
         }
 
-        // The katana out: what the trigger does, where the combo has got to, and the guard, in place of the guns.
+        // The katana out: what the trigger does, where the combo has got to, and the guard, in place of the rocket pistol.
         var y = top + 30
-        if p.katana.drawn || p.katana.drawT > 0 {
+        if p.katanaOut {
             ui.text("\(inputName(.fire))  KATANA", x + 16, y + 6, size: 14, color: faint)
             let k = p.katana
             let names = p.katanaFooting ? ["DOWN", "ACROSS", "SPIN"] : ["SWEEP", "CLEAVE"]
@@ -44,32 +48,19 @@ extension HUD {
             ui.text("\(inputName(.swap))  GUNS", x + 16, y + 6, size: 14, color: faint)
             ui.text("PUT AWAY", x + w - 14, y + 6, size: 12, color: faint, align: .right)
         } else {
-        // The uzi: rounds, or its reload filling.
-        ui.text("\(inputName(.fire))  UZI", x + 16, y + 6, size: 14, color: faint)
-        if g.uziReload > 0 {
-            let f = 1 - saturate(g.uziReload / Suit.uzi.reloadTime)
-            ui.rect(x + 140, y + 10, 120, 8, float4(1, 1, 1, 0.15))
-            ui.rect(x + 140, y + 10, 120 * f, 8, cyan)
-            ui.text("RELOADING", x + w - 14, y + 6, size: 12, color: faint, align: .right)
-        } else {
-            let low = g.uziMag <= Suit.uzi.magazine / 4
-            ui.text("\(g.uziMag)", x + w - 54, y - 2, size: 28, color: low ? float4(1, 0.45, 0.35, 1) : white, align: .right)
-            ui.text("/ \(Suit.uzi.magazine)", x + w - 50, y + 8, size: 14, color: faint)
-        }
-
-        // The rocket pistol: a pip a rocket.
-        y += 32
-        ui.text("\(inputName(.scope))  ROCKETS", x + 16, y + 6, size: 14, color: faint)
+        // The rocket pistol: a pip a rocket; faint with some other gun in hand than the sidearm it goes with.
+        let out: Float = p.suitPair ? 1 : 0.45
+        ui.text(p.suitPair ? "\(inputName(.scope))  ROCKETS" : "WITH THE SIDEARM", x + 16, y + 6, size: p.suitPair ? 14 : 12, color: faint)
         if g.rocketReload > 0 {
             let f = 1 - saturate(g.rocketReload / Suit.rocketReload)
             ui.rect(x + 140, y + 10, 120, 8, float4(1, 1, 1, 0.15))
-            ui.rect(x + 140, y + 10, 120 * f, 8, float4(1, 0.7, 0.3, 1))
+            ui.rect(x + 140, y + 10, 120 * f, 8, float4(1, 0.7, 0.3, out))
             ui.text("RELOADING", x + w - 14, y + 6, size: 12, color: faint, align: .right)
         } else {
             for k in 0..<Suit.rocketShots {
                 let px = x + w - 16 - Float(Suit.rocketShots - k) * 26
                 ui.rect(px, y + 6, 20, 14, float4(1, 1, 1, 0.12))
-                if k < g.rockets { ui.rect(px + 2, y + 8, 16, 10, float4(1, 0.72, 0.3, 1)) }
+                if k < g.rockets { ui.rect(px + 2, y + 8, 16, 10, float4(1, 0.72, 0.3, out)) }
             }
         }
         }
@@ -119,6 +110,8 @@ extension HUD {
 
     /// At the crosshair: a ring when the grapple would bite what it is on, brackets when a rocket would drift onto a mech.
     private func drawSuitAim(_ ui: UIBatch, _ p: Soldier) {
+        // Not over the sights.
+        guard !p.scoped else { return }
         let c = float2(ui.size.x * 0.5, ui.size.y * 0.5)
         let at = game.suitAim(p, range: Suit.grappleRange + 15, soldiers: false, solid: true)
         let reach = length(at - (p.pos + float3(0, Suit.ropeHeight, 0)))
@@ -129,7 +122,7 @@ extension HUD {
                 ui.line(c + float2(cos(t0), sin(t0)) * 19, c + float2(cos(t1), sin(t1)) * 19, 1.6, float4(0.3, 0.95, 1, a))
             }
         }
-        if game.suitRocketTarget(p) != nil {
+        if p.suitPair, game.suitRocketTarget(p) != nil {
             let col = float4(1, 0.72, 0.3, 0.95)
             for (sx, sy) in [(Float(-1), Float(-1)), (1, -1), (1, 1), (-1, 1)] {
                 let x = c.x + sx * 34, y = c.y + sy * 34

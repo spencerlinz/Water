@@ -162,7 +162,7 @@ static float roadKerbAt(constant RoadLink &l, float s) {
 static float3 roadGrey(float3 albedo, thread uint ids[4]) {
     float n = 0.0;
     for (int k = 0; k < 4; ++k) n += ids[k] == 4u || ids[k] == 13u ? 0.25 : 0.0;
-    return mix(albedo, dot(albedo, float3(0.30, 0.59, 0.11)) * float3(1.06, 1.0, 0.86), n);
+    return mix(albedo, dot(albedo, float3(0.30, 0.59, 0.11)) * float3(1.03, 1.0, 0.93), n);
 }
 
 static RoadHit roadNone(float3 world) {
@@ -313,7 +313,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     o.occl = 1.0;
     o.bump = 1.0;
     float old = 0.35 + 0.65 * age;                     // older asphalt has faded grey and cracked more
-    float3 fresh = float3(0.075, 0.071, 0.063), faded = float3(0.158, 0.147, 0.123);
+    float3 fresh = float3(0.0725, 0.071, 0.0675), faded = float3(0.151, 0.147, 0.137);
     float speck = grain;
     o.albedo = mix(fresh, faded, old) * mix(1.0, speck, 0.44 + 0.24 * old);
     o.albedo *= 0.76 + 0.28 * wear.b + 0.24 * wide.b;

@@ -67,10 +67,17 @@ enum KitYard: DecorKit {
     static func privacyFence(_ p: Placer, length: Float = 3, height: Float = 1.8, tint: UInt8 = CityTint.lightConcrete, mat: CityMat = .wood) -> Bool {
         let h = length * 0.5
         guard p.reserve(-h, h, 0, 0.11, gap: 0) else { return false }
-        p.box(-h + 0.01, h - 0.01, 0.025, 0.085, -0.15, height, mat, tint: tint)
-        p.box(-h, -h + 0.12, 0, 0.11, dig, height + 0.12, mat, tint: tint)
-        p.box(h - 0.12, h, 0, 0.11, dig, height + 0.12, mat, tint: tint)
-        p.box(-h + 0.12, h - 0.12, -0.01, 0.12, height, height + 0.06, mat, tint: tint)
+        // (Panels of about three metres, each with its posts.)
+        let panels = max(1, Int((length / 3).rounded())), each = length / Float(panels)
+        let look = mat != .wood ? [] : (0..<panels).map {
+            Dressing("dr_fence", -h + each * (Float($0) + 0.5), scale: float3(each / 3, height / 1.8, 1))
+        }
+        p.dressed(look) {
+            p.box(-h + 0.01, h - 0.01, 0.025, 0.085, -0.15, height, mat, tint: tint)
+            p.box(-h, -h + 0.12, 0, 0.11, dig, height + 0.12, mat, tint: tint)
+            p.box(h - 0.12, h, 0, 0.11, dig, height + 0.12, mat, tint: tint)
+            p.box(-h + 0.12, h - 0.12, -0.01, 0.12, height, height + 0.06, mat, tint: tint)
+        }
         return true
     }
 
@@ -79,15 +86,19 @@ enum KitYard: DecorKit {
     static func picketFence(_ p: Placer, length: Float = 3, tint: UInt8 = 0) -> Bool {
         let h = length * 0.5
         guard p.reserve(-h, h, 0, 0.11, gap: 0) else { return false }
-        p.box(-h, -h + 0.1, 0, 0.11, dig, 1.2, .linen, tint: tint)
-        p.box(h - 0.1, h, 0, 0.11, dig, 1.2, .linen, tint: tint)
-        p.box(-h + 0.1, h - 0.1, 0.02, 0.06, 0.8, 0.88, .linen, tint: tint)
-        p.box(-h + 0.1, h - 0.1, 0.02, 0.06, 0.18, 0.26, .linen, tint: tint)
-        let n = Swift.max(2, Int((length - 0.3) / 0.4))
-        let step = (length - 0.4) / Float(n)
-        for i in 0..<n {
-            let m = -h + 0.2 + (Float(i) + 0.5) * step
-            p.box(m - 0.09, m + 0.09, 0.06, 0.09, -0.05, 1.02, .linen, tint: tint, solid: false)
+        let panels = max(1, Int((length / 3).rounded())), each = length / Float(panels)
+        let look = (0..<panels).map { Dressing("dr_picket", -h + each * (Float($0) + 0.5), scale: float3(each / 3, 1, 1)) }
+        p.dressed(look) {
+            p.box(-h, -h + 0.1, 0, 0.11, dig, 1.2, .linen, tint: tint)
+            p.box(h - 0.1, h, 0, 0.11, dig, 1.2, .linen, tint: tint)
+            p.box(-h + 0.1, h - 0.1, 0.02, 0.06, 0.8, 0.88, .linen, tint: tint)
+            p.box(-h + 0.1, h - 0.1, 0.02, 0.06, 0.18, 0.26, .linen, tint: tint)
+            let n = Swift.max(2, Int((length - 0.3) / 0.4))
+            let step = (length - 0.4) / Float(n)
+            for i in 0..<n {
+                let m = -h + 0.2 + (Float(i) + 0.5) * step
+                p.box(m - 0.09, m + 0.09, 0.06, 0.09, -0.05, 1.02, .linen, tint: tint, solid: false)
+            }
         }
         return true
     }
@@ -226,18 +237,20 @@ enum KitYard: DecorKit {
     @discardableResult
     static func mailbox(_ p: Placer, brick: Bool = false, tint: UInt8 = CityTint.siding(2)) -> Bool {
         guard p.reserve(-0.25, 0.25, 0, 0.6, gap: 0.3) else { return false }
-        if brick {
-            p.box(-0.22, 0.22, 0.05, 0.49, dig, 0.95, .brick)
-            p.box(-0.28, 0.28, -0.01, 0.55, 0.95, 1.0, .sandstone, tint: CityTint.limestone)
-        } else {
-            p.box(-0.05, 0.05, 0.17, 0.27, dig, 1.0, .wood, tint: CityTint.wall(11))
-            p.box(-0.04, 0.04, 0.0, 0.17, 0.92, 0.98, .wood, tint: CityTint.wall(11), solid: false)
+        p.dressed(Dressing(brick ? "dr_mailbox_brick" : "dr_mailbox_post", paint: p.pick(DressPaint.mailboxes))) {
+            if brick {
+                p.box(-0.22, 0.22, 0.05, 0.49, dig, 0.95, .brick)
+                p.box(-0.28, 0.28, -0.01, 0.55, 0.95, 1.0, .sandstone, tint: CityTint.limestone)
+            } else {
+                p.box(-0.05, 0.05, 0.17, 0.27, dig, 1.0, .wood, tint: CityTint.wall(11))
+                p.box(-0.04, 0.04, 0.0, 0.17, 0.92, 0.98, .wood, tint: CityTint.wall(11), solid: false)
+            }
+            let y: Float = 1.0
+            p.box(-0.1, 0.1, 0.06, 0.5, y, y + 0.12, .metal, tint: tint)
+            p.box(-0.1, 0.1, 0.06, 0.5, y + 0.12, y + 0.24, .metal, tint: tint, shape: .gableZ)
+            p.box(-0.085, 0.085, 0.5, 0.52, y + 0.01, y + 0.22, .metal, tint: CityTint.tar, solid: false)
+            p.box(0.1, 0.12, 0.12, 0.16, y + 0.04, y + 0.34, .linen, tint: CityTint.burntOrange, solid: false)
         }
-        let y: Float = 1.0
-        p.box(-0.1, 0.1, 0.06, 0.5, y, y + 0.12, .metal, tint: tint)
-        p.box(-0.1, 0.1, 0.06, 0.5, y + 0.12, y + 0.24, .metal, tint: tint, shape: .gableZ)
-        p.box(-0.085, 0.085, 0.5, 0.52, y + 0.01, y + 0.22, .metal, tint: CityTint.tar, solid: false)
-        p.box(0.1, 0.12, 0.12, 0.16, y + 0.04, y + 0.34, .linen, tint: CityTint.burntOrange, solid: false)
         return true
     }
 
@@ -246,18 +259,20 @@ enum KitYard: DecorKit {
     static func shed(_ p: Placer, width: Float = 2.4, depth: Float = 2.0, tint: UInt8 = CityTint.lightConcrete, roofTint: UInt8 = CityTint.tar) -> Bool {
         let w = width * 0.5
         guard p.reserve(-w - 0.15, w + 0.15, 0, depth + 0.3) else { return false }
-        p.box(-w - 0.06, w + 0.06, 0, depth + 0.1, dig, 0.08, .concrete, tint: CityTint.lightConcrete)
-        p.box(-w, w, 0, depth, 0.08, 2.1, .wood, tint: tint)
-        p.box(-w - 0.12, w + 0.12, 0, depth + 0.22, 2.1, 2.75, .roof, tint: roofTint, shape: .gableX)
-        // Double door in the front wall, white trim, a window in the right wall.
-        let dw: Float = Swift.min(0.62, w - 0.25)
-        p.box(-dw - 0.06, dw + 0.06, depth, depth + 0.02, 0.08, 2.0, .linen)
-        p.box(-dw, -0.015, depth + 0.02, depth + 0.045, 0.1, 1.95, .wood, tint: CityTint.wall(11))
-        p.box(0.015, dw, depth + 0.02, depth + 0.045, 0.1, 1.95, .wood, tint: CityTint.wall(11))
-        p.box(0.07, 0.11, depth + 0.045, depth + 0.07, 0.95, 1.05, .metal, tint: CityTint.tar, solid: false)
-        let wv = depth * 0.5
-        p.box(w, w + 0.025, wv - 0.4, wv + 0.4, 1.2, 1.85, .linen)
-        p.box(w + 0.025, w + 0.045, wv - 0.33, wv + 0.33, 1.27, 1.78, .linen, tint: 52, solid: false)
+        p.dressed(Dressing("dr_shed", scale: float3(width / 2.4, 1, depth / 2), paint: p.pick(DressPaint.sheds))) {
+            p.box(-w - 0.06, w + 0.06, 0, depth + 0.1, dig, 0.08, .concrete, tint: CityTint.lightConcrete)
+            p.box(-w, w, 0, depth, 0.08, 2.1, .wood, tint: tint)
+            p.box(-w - 0.12, w + 0.12, 0, depth + 0.22, 2.1, 2.75, .roof, tint: roofTint, shape: .gableX)
+            // Double door in the front wall, white trim, a window in the right wall.
+            let dw: Float = Swift.min(0.62, w - 0.25)
+            p.box(-dw - 0.06, dw + 0.06, depth, depth + 0.02, 0.08, 2.0, .linen)
+            p.box(-dw, -0.015, depth + 0.02, depth + 0.045, 0.1, 1.95, .wood, tint: CityTint.wall(11))
+            p.box(0.015, dw, depth + 0.02, depth + 0.045, 0.1, 1.95, .wood, tint: CityTint.wall(11))
+            p.box(0.07, 0.11, depth + 0.045, depth + 0.07, 0.95, 1.05, .metal, tint: CityTint.tar, solid: false)
+            let wv = depth * 0.5
+            p.box(w, w + 0.025, wv - 0.4, wv + 0.4, 1.2, 1.85, .linen)
+            p.box(w + 0.025, w + 0.045, wv - 0.33, wv + 0.33, 1.27, 1.78, .linen, tint: 52, solid: false)
+        }
         return true
     }
 
@@ -266,11 +281,13 @@ enum KitYard: DecorKit {
     static func metalShed(_ p: Placer, width: Float = 1.8, depth: Float = 1.2, tint: UInt8 = CityTint.lightConcrete) -> Bool {
         let w = width * 0.5
         guard p.reserve(-w - 0.05, w + 0.05, 0, depth + 0.15) else { return false }
-        p.box(-w, w, 0, depth, dig, 1.6, .metal, tint: tint)
-        p.box(-w - 0.04, w + 0.04, -0.02, depth + 0.1, 1.6, 1.95, .metal, tint: CityTint.darkConcrete, shape: .gableX)
-        p.box(-w * 0.8, w * 0.1, depth, depth + 0.025, 0.05, 1.5, .metal, tint: CityTint.darkConcrete)
-        p.box(w * 0.1, w * 0.8, depth, depth + 0.025, 0.05, 1.5, .metal, tint: CityTint.lightConcrete)
-        p.box(w * 0.05, w * 0.12, depth + 0.025, depth + 0.045, 0.6, 1.0, .metal, tint: CityTint.tar, solid: false)
+        p.dressed(Dressing("dr_metal_shed", scale: float3(width / 1.8, 1, depth / 1.2), paint: p.pick(DressPaint.cabinets))) {
+            p.box(-w, w, 0, depth, dig, 1.6, .metal, tint: tint)
+            p.box(-w - 0.04, w + 0.04, -0.02, depth + 0.1, 1.6, 1.95, .metal, tint: CityTint.darkConcrete, shape: .gableX)
+            p.box(-w * 0.8, w * 0.1, depth, depth + 0.025, 0.05, 1.5, .metal, tint: CityTint.darkConcrete)
+            p.box(w * 0.1, w * 0.8, depth, depth + 0.025, 0.05, 1.5, .metal, tint: CityTint.lightConcrete)
+            p.box(w * 0.05, w * 0.12, depth + 0.025, depth + 0.045, 0.6, 1.0, .metal, tint: CityTint.tar, solid: false)
+        }
         return true
     }
 
@@ -419,11 +436,13 @@ enum KitYard: DecorKit {
     @discardableResult
     static func sunLounger(_ p: Placer, towel: UInt8 = CityTint.siding(2)) -> Bool {
         guard p.reserve(-0.45, 0.45, 0, 2.0, gap: 0.3) else { return false }
-        p.box(-0.3, 0.3, 0.05, 0.15, 0, 0.2, .linen)
-        p.box(-0.3, 0.3, 1.8, 1.9, 0, 0.2, .linen)
-        p.box(-0.3, 0.3, 0.05, 1.9, 0.2, 0.28, .linen)
-        p.box(-0.28, 0.28, 0.9, 1.9, 0.28, 0.33, .linen, tint: towel)
-        p.box(-0.28, 0.28, 0.0, 0.9, 0.28, 0.68, .linen, tint: towel, shape: .wedgeNZ)
+        p.dressed(Dressing("dr_lounger", paint: p.pick(DressPaint.cushions))) {
+            p.box(-0.3, 0.3, 0.05, 0.15, 0, 0.2, .linen)
+            p.box(-0.3, 0.3, 1.8, 1.9, 0, 0.2, .linen)
+            p.box(-0.3, 0.3, 0.05, 1.9, 0.2, 0.28, .linen)
+            p.box(-0.28, 0.28, 0.9, 1.9, 0.28, 0.33, .linen, tint: towel)
+            p.box(-0.28, 0.28, 0.0, 0.9, 0.28, 0.68, .linen, tint: towel, shape: .wedgeNZ)
+        }
         return true
     }
 
@@ -587,19 +606,21 @@ enum KitYard: DecorKit {
     @discardableResult
     static func basketballHoop(_ p: Placer, tint: UInt8 = CityTint.burntOrange) -> Bool {
         guard p.reserve(-1.0, 1.0, 0, 1.4) else { return false }
-        p.box(-0.3, 0.3, 0, 0.6, dig, 0.5, .linen, tint: CityTint.tar)
-        p.box(-0.06, 0.06, 0.2, 0.32, 0.5, 3.6, .metal, tint: CityTint.darkConcrete)
-        p.beam(float3(0, 3.4, 0.26), float3(0, 3.35, 0.95), radius: 0.035, .metal, tint: CityTint.darkConcrete)
-        p.box(-0.9, 0.9, 0.95, 1.0, 2.9, 3.95, .linen, tint: 52 - 4, solid: false)
-        p.box(-0.3, 0.3, 0.93, 1.0, 3.05, 3.5, .linen, tint: tint, solid: false)
-        let c = float2(0, 1.22)
-        for k in 0..<8 {
-            let a0 = Float(k) * .pi / 4, a1 = Float(k + 1) * .pi / 4
-            p.beam(float3(c.x + cos(a0) * 0.23, 3.05, c.y + sin(a0) * 0.23), float3(c.x + cos(a1) * 0.23, 3.05, c.y + sin(a1) * 0.23), radius: 0.015, .metal, tint: tint)
-        }
-        for k in 0..<4 {
-            let a = Float(k) * .pi / 2 + 0.4
-            p.beam(float3(c.x + cos(a) * 0.23, 3.05, c.y + sin(a) * 0.23), float3(c.x + cos(a) * 0.12, 2.65, c.y + sin(a) * 0.12), radius: 0.008, .linen, tint: CityTint.lightConcrete)
+        p.dressed(Dressing("dr_hoop")) {
+            p.box(-0.3, 0.3, 0, 0.6, dig, 0.5, .linen, tint: CityTint.tar)
+            p.box(-0.06, 0.06, 0.2, 0.32, 0.5, 3.6, .metal, tint: CityTint.darkConcrete)
+            p.beam(float3(0, 3.4, 0.26), float3(0, 3.35, 0.95), radius: 0.035, .metal, tint: CityTint.darkConcrete)
+            p.box(-0.9, 0.9, 0.95, 1.0, 2.9, 3.95, .linen, tint: 52 - 4, solid: false)
+            p.box(-0.3, 0.3, 0.93, 1.0, 3.05, 3.5, .linen, tint: tint, solid: false)
+            let c = float2(0, 1.22)
+            for k in 0..<8 {
+                let a0 = Float(k) * .pi / 4, a1 = Float(k + 1) * .pi / 4
+                p.beam(float3(c.x + cos(a0) * 0.23, 3.05, c.y + sin(a0) * 0.23), float3(c.x + cos(a1) * 0.23, 3.05, c.y + sin(a1) * 0.23), radius: 0.015, .metal, tint: tint)
+            }
+            for k in 0..<4 {
+                let a = Float(k) * .pi / 2 + 0.4
+                p.beam(float3(c.x + cos(a) * 0.23, 3.05, c.y + sin(a) * 0.23), float3(c.x + cos(a) * 0.12, 2.65, c.y + sin(a) * 0.12), radius: 0.008, .linen, tint: CityTint.lightConcrete)
+            }
         }
         return true
     }
@@ -623,11 +644,13 @@ enum KitYard: DecorKit {
         let h = length * 0.5
         guard p.reserve(-h, h, 0, depth, gap: 0.35) else { return false }
         let wood = CityTint.wall(11)
-        p.box(-h, h, 0, 0.07, dig, 0.4, .wood, tint: wood)
-        p.box(-h, h, depth - 0.07, depth, dig, 0.4, .wood, tint: wood)
-        p.box(-h, -h + 0.07, 0.07, depth - 0.07, dig, 0.4, .wood, tint: wood)
-        p.box(h - 0.07, h, 0.07, depth - 0.07, dig, 0.4, .wood, tint: wood)
-        p.box(-h + 0.07, h - 0.07, 0.07, depth - 0.07, 0.1, 0.34, .dirt, solid: false)
+        p.dressed(Dressing("dr_bed", scale: float3(length / 2.4, 1, depth))) {
+            p.box(-h, h, 0, 0.07, dig, 0.4, .wood, tint: wood)
+            p.box(-h, h, depth - 0.07, depth, dig, 0.4, .wood, tint: wood)
+            p.box(-h, -h + 0.07, 0.07, depth - 0.07, dig, 0.4, .wood, tint: wood)
+            p.box(h - 0.07, h, 0.07, depth - 0.07, dig, 0.4, .wood, tint: wood)
+            p.box(-h + 0.07, h - 0.07, 0.07, depth - 0.07, 0.1, 0.34, .dirt, solid: false)
+        }
         let cols = Swift.max(1, Int((length - 0.2) / 0.5))
         let rows = Swift.max(1, Int((depth - 0.2) / 0.45))
         let colours: [UInt8] = [CityTint.siding(4), CityTint.siding(1), CityTint.siding(11), CityTint.burntOrange, CityTint.siding(7)]
@@ -660,10 +683,12 @@ enum KitYard: DecorKit {
     @discardableResult
     static func birdbath(_ p: Placer) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.6, gap: 0.3) else { return false }
-        cyl(p, 0, 0.3, 0.2, dig, 0.1, .sandstone, tint: CityTint.limestone)
-        cyl(p, 0, 0.3, 0.08, 0.1, 0.62, .sandstone, tint: CityTint.limestone)
-        cyl(p, 0, 0.3, 0.3, 0.62, 0.74, .sandstone, tint: CityTint.limestone)
-        cyl(p, 0, 0.3, 0.24, 0.74, 0.76, .limewash, tint: aqua, solid: false)
+        p.dressed(Dressing("dr_birdbath")) {
+            cyl(p, 0, 0.3, 0.2, dig, 0.1, .sandstone, tint: CityTint.limestone)
+            cyl(p, 0, 0.3, 0.08, 0.1, 0.62, .sandstone, tint: CityTint.limestone)
+            cyl(p, 0, 0.3, 0.3, 0.62, 0.74, .sandstone, tint: CityTint.limestone)
+            cyl(p, 0, 0.3, 0.24, 0.74, 0.76, .limewash, tint: aqua, solid: false)
+        }
         return true
     }
 
@@ -675,11 +700,13 @@ enum KitYard: DecorKit {
         let pink = CityTint.siding(4)
         for i in 0..<n {
             let u = (Float(i) - Float(n - 1) * 0.5) * 0.5
-            let lean: Float = i % 2 == 0 ? 0.04 : -0.04
-            p.box(u - 0.012, u + 0.012, 0.19, 0.21, 0, 0.55, .linen, tint: pink, solid: false)
-            p.box(u - 0.07, u + 0.07, 0.1, 0.3, 0.5, 0.7, .linen, tint: pink, solid: false, shape: .dome)
-            p.box(u + lean - 0.02, u + lean + 0.02, 0.2, 0.24, 0.7, 0.98, .linen, tint: pink, solid: false)
-            p.box(u + lean - 0.03, u + lean + 0.03, 0.2, 0.34, 0.94, 1.0, .linen, tint: pink, solid: false)
+            p.dressed(Dressing("dr_flamingo", u, 0.2, yaw: (p.moved(u, 0).look() - 0.5) * 2)) {
+                let lean: Float = i % 2 == 0 ? 0.04 : -0.04
+                p.box(u - 0.012, u + 0.012, 0.19, 0.21, 0, 0.55, .linen, tint: pink, solid: false)
+                p.box(u - 0.07, u + 0.07, 0.1, 0.3, 0.5, 0.7, .linen, tint: pink, solid: false, shape: .dome)
+                p.box(u + lean - 0.02, u + lean + 0.02, 0.2, 0.24, 0.7, 0.98, .linen, tint: pink, solid: false)
+                p.box(u + lean - 0.03, u + lean + 0.03, 0.2, 0.34, 0.94, 1.0, .linen, tint: pink, solid: false)
+            }
         }
         return true
     }
@@ -688,14 +715,16 @@ enum KitYard: DecorKit {
     @discardableResult
     static func wheelbarrow(_ p: Placer, tint: UInt8 = CityTint.siding(3)) -> Bool {
         guard p.reserve(-0.4, 0.4, 0, 1.5, gap: 0.3) else { return false }
-        p.box(-0.3, 0.3, 0.45, 1.25, 0.34, 0.58, .metal, tint: tint, shape: .wedgePZ)
-        p.box(-0.3, 0.3, 0.45, 1.25, 0.3, 0.34, .metal, tint: CityTint.darkConcrete)
-        p.box(-0.03, 0.03, 1.05, 1.35, 0, 0.36, .linen, tint: CityTint.tar, solid: false)
-        p.box(-0.29, -0.23, 0.0, 0.5, 0.45, 0.5, .wood, solid: false)
-        p.box(0.23, 0.29, 0.0, 0.5, 0.45, 0.5, .wood, solid: false)
-        p.box(-0.27, -0.23, 0.5, 0.58, 0, 0.45, .metal, tint: CityTint.darkConcrete, solid: false)
-        p.box(0.23, 0.27, 0.5, 0.58, 0, 0.45, .metal, tint: CityTint.darkConcrete, solid: false)
-        p.box(-0.1, 0.1, 0.7, 1.0, 0.58, 0.72, .dirt, solid: false, shape: .dome)
+        p.dressed(Dressing("dr_wheelbarrow", paint: p.pick(DressPaint.barrows))) {
+            p.box(-0.3, 0.3, 0.45, 1.25, 0.34, 0.58, .metal, tint: tint, shape: .wedgePZ)
+            p.box(-0.3, 0.3, 0.45, 1.25, 0.3, 0.34, .metal, tint: CityTint.darkConcrete)
+            p.box(-0.03, 0.03, 1.05, 1.35, 0, 0.36, .linen, tint: CityTint.tar, solid: false)
+            p.box(-0.29, -0.23, 0.0, 0.5, 0.45, 0.5, .wood, solid: false)
+            p.box(0.23, 0.29, 0.0, 0.5, 0.45, 0.5, .wood, solid: false)
+            p.box(-0.27, -0.23, 0.5, 0.58, 0, 0.45, .metal, tint: CityTint.darkConcrete, solid: false)
+            p.box(0.23, 0.27, 0.5, 0.58, 0, 0.45, .metal, tint: CityTint.darkConcrete, solid: false)
+            p.box(-0.1, 0.1, 0.7, 1.0, 0.58, 0.72, .dirt, solid: false, shape: .dome)
+        }
         return true
     }
 
@@ -745,11 +774,13 @@ enum KitYard: DecorKit {
     static func firewoodRack(_ p: Placer, width: Float = 2.0) -> Bool {
         let h = width * 0.5
         guard p.reserve(-h, h, 0, 0.7, gap: 0.35) else { return false }
-        p.box(-h, -h + 0.08, 0, 0.5, dig, 1.3, .wood, tint: CityTint.wall(11))
-        p.box(h - 0.08, h, 0, 0.5, dig, 1.3, .wood, tint: CityTint.wall(11))
-        p.box(-h + 0.08, h - 0.08, 0.05, 0.5, 0.05, 1.2, .wood, tint: CityTint.siding(10))
-        for y: Float in [0.38, 0.72, 1.02] { p.box(-h + 0.08, h - 0.08, 0.5, 0.52, y, y + 0.04, .wood, tint: CityTint.wall(11), solid: false) }
-        p.box(-h - 0.1, h + 0.1, -0.05, 0.7, 1.3, 1.62, .roof, tint: CityTint.tar, shape: .wedgeNZ)
+        p.dressed(Dressing("dr_firewood", scale: float3(width / 2, 1, 1))) {
+            p.box(-h, -h + 0.08, 0, 0.5, dig, 1.3, .wood, tint: CityTint.wall(11))
+            p.box(h - 0.08, h, 0, 0.5, dig, 1.3, .wood, tint: CityTint.wall(11))
+            p.box(-h + 0.08, h - 0.08, 0.05, 0.5, 0.05, 1.2, .wood, tint: CityTint.siding(10))
+            for y: Float in [0.38, 0.72, 1.02] { p.box(-h + 0.08, h - 0.08, 0.5, 0.52, y, y + 0.04, .wood, tint: CityTint.wall(11), solid: false) }
+            p.box(-h - 0.1, h + 0.1, -0.05, 0.7, 1.3, 1.62, .roof, tint: CityTint.tar, shape: .wedgeNZ)
+        }
         return true
     }
 
@@ -763,9 +794,11 @@ enum KitYard: DecorKit {
         for i in 0..<n {
             let u = (Float(i) - Float(n - 1) * 0.5) * 0.68
             let t = tints[(i + hash(p) % 2) % tints.count]
-            p.box(u - 0.29, u + 0.29, 0.06, 0.72, 0.12, 1.0, .linen, tint: t)
-            p.box(u - 0.31, u + 0.31, 0.03, 0.75, 1.0, 1.07, .linen, tint: t)
-            p.box(u - 0.28, u + 0.28, 0.0, 0.12, 0, 0.18, .linen, tint: CityTint.tar, solid: false)
+            p.dressed(Dressing("dr_wheelie", u, paint: DressPaint.wheelies[(i + hash(p) % 2) % DressPaint.wheelies.count])) {
+                p.box(u - 0.29, u + 0.29, 0.06, 0.72, 0.12, 1.0, .linen, tint: t)
+                p.box(u - 0.31, u + 0.31, 0.03, 0.75, 1.0, 1.07, .linen, tint: t)
+                p.box(u - 0.28, u + 0.28, 0.0, 0.12, 0, 0.18, .linen, tint: CityTint.tar, solid: false)
+            }
         }
         return true
     }

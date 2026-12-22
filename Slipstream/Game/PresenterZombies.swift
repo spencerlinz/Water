@@ -225,10 +225,17 @@ extension Presenter {
         let flicker = 0.8 + 0.12 * sin(t * 13) + 0.08 * sin(t * 29 + 1.3) + 0.06 * sin(t * 7.3)
         f.lights.append(DynamicLight(position: float3(fire.x, fy + 0.9, fire.y), radius: 13, color: float3(5.5, 2.4, 0.8) * flicker))
         for s in game.soldiers where !s.npc && s.alive && !s.kit.aboard {
-            // Carried at the chest, a step ahead: a warm, white pool round them.
+            // What their torch throws back off everything: a warm, white pool round them, from over their head, so that a
+            // log or a crate they lean on isn't burnt out.
             let ahead = float3(-sin(s.yaw), 0, -cos(s.yaw))
-            let at = s.pos + float3(0, s.kit.downed ? 0.5 : 1.3, 0) + ahead * 0.9
-            f.lights.append(DynamicLight(position: at, radius: 15, color: float3(2.3, 2.15, 1.9)))
+            let at = s.pos + float3(0, s.kit.downed ? 1.2 : 2.2, 0) + ahead * 0.5
+            f.lights.append(DynamicLight(position: at, radius: 15, color: float3(2.5, 2.3, 2.0)))
+            // The torch itself, on the chest (a gun with its own light on has that instead).
+            let w = s.heldWeapon
+            if game.mods(of: s, firing: w).lightShining(on: w) { continue }
+            let aim = s.forward
+            f.torches.append(SpotLight(position: s.pos + float3(0, s.kit.downed ? 0.5 : 1.35, 0) + ahead * 0.35, direction: normalize(aim + float3(0, -0.05, 0)), range: 34,
+                                       color: float3(96, 90, 78), cosOuter: cos(0.42), cosInner: cos(0.1)))
         }
     }
 }

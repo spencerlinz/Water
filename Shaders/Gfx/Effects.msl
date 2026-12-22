@@ -1,0 +1,619 @@
+// ------------------------------------------------------------------ effects
+//
+// Everything that burns, bangs, sparks and drifts (Game/Effects.swift spawns it, Engine/EffectsRenderer.swift draws it).
+//
+//  - Soft ones (smoke, dust, fireballs, flames): cards facing the eye that play a picture book of a real fluid simulation
+//    (Tools/gfx/fx_sim.py), each frame of it lit from six ways, so that the sun, the sky, lamps and the fire itself light
+//    the billows from where they are. Sorted, drawn at half the picture's size, stopping softly at whatever solid thing
+//    stands in them, then laid over the scene.
+//  - Sharp ones (sparks, tracers, muzzle flashes, jets, shock rings): additive, full size, after them.
+//  - Chips (rubble, splinters, glass, brass): little solid meshes.
+//  - Marks (bullet holes by what was hit, scorches, cracks): flat on the surface and lit as it is.
+//
+// Built on Shaders.msl (`FrameUniforms`, `skyAmbient`, `fogAmount`, `shadowSampler`). Uses the smoke grenades' cube of
+// noise (`smoke_noise_kernel`).
+
+constexpr sampler fxBook(address::clamp_to_edge, filter::linear, mip_filter::linear, lod_clamp(0.0, 3.0));
+constexpr sampler fxNoise(address::repeat, filter::linear);
+
+#define FX_PUFF 0
+#define FX_FIREBALL 1
+#define FX_FLAME 2
+#define FX_STREAK 3
+#define FX_STAR 4
+#define FX_GLOW 5
+#define FX_JET 6
+#define FX_RING 7
+
+static float fxHash(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+
+// What a fire of heat `h` (0 out, 1 its hottest) looks like: deep red where it dies, orange, yellow, near white in the
+// middle. Kept coloured at its brightest: a picture of a fire is orange, not white.
+static float3 fxFire(float h) {
+    h = clamp(h, 0.0, 1.6);
+    return float3(7.5 * pow(h, 1.5), 3.6 * pow(h, 2.4), 1.15 * pow(h, 4.2));
+}
+
+static float fxSunShadow(float3 p, constant FrameUniforms &frame, depth2d_array<float> map) {
+    float dist = length(p - frame.cameraPos);
+    int cascade = dist < frame.shadowParams.x ? 0 : 1;
+    float4 lp = frame.shadow[cascade] * float4(p, 1.0);
+    float3 s = lp.xyz / lp.w;
+    float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float t = 2.5 / float(map.get_width()), z = s.z - frame.shadowDepthBias[cascade], sum = 0.0;
+    sum += map.sample_compare(shadowSampler, uv + float2(-t, -t), cascade, z, level(0.0));
+    sum += map.sample_compare(shadowSampler, uv + float2(t, -t), cascade, z, level(0.0));
+    sum += map.sample_compare(shadowSampler, uv + float2(-t, t), cascade, z, level(0.0));
+    sum += map.sample_compare(shadowSampler, uv + float2(t, t), cascade, z, level(0.0));
+    return sum * 0.25;
+}
+
+// ---------------------------------------------------------------- soft: smoke, dust, fire
+
+struct FxSoftOut {
+    float4 position [[position]];
+    float2 uv;                    // 0..1 across a frame of the book, y down
+    float4 cells [[flat]];        // this frame's corner in the book and the next one's, in frames
+    float4 info [[flat]];         // kind, how far from one frame to the next, half size in metres, how thick
+    float4 look [[flat]];         // rgb what it scatters, w how hot its fire is
+    float4 noiseAt [[flat]];      // where in the noise its detail is, and how much of it shows
+    float3 right, top, back, left, bottom, front;   // the light that falls on it from each way
+    float z;                      // metres in front of the eye
+    float fog;
+};
+
+struct FxSoftColors {
+    float4 color [[color(0)]];
+    float4 cover [[color(1)]];
+};
+
+// The light from one way, shared among the ways it is lit from in the book.
+static void fxAdd(thread FxSoftOut &o, float3 l, float3 c, float3 R, float3 U, float3 F) {
+    float3 w = float3(dot(l, R), dot(l, U), dot(l, F));
+    float3 p = max(w, 0.0), n = max(-w, 0.0);
+    p *= p;
+    n *= n;
+    o.right += c * p.x;
+    o.left += c * n.x;
+    o.top += c * p.y;
+    o.bottom += c * n.y;
+    o.front += c * p.z;
+    o.back += c * n.z;
+}
+
+vertex FxSoftOut fx_soft_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                            constant FrameUniforms &frame [[buffer(1)]],
+                            constant EffectSprite *sprites [[buffer(2)]],
+                            texture2d<float> sky [[texture(3)]],
+                            depth2d_array<float> shadowMap [[texture(4)]]) {
+    const float2 corners[6] = {float2(-1, 1), float2(1, 1), float2(1, -1), float2(-1, 1), float2(1, -1), float2(-1, -1)};
+    constant EffectSprite &s = sprites[iid];
+    float2 c = corners[vid];
+    FxSoftOut o;
+    int kind = int(s.look.x + 0.5);
+    float seed = s.look.w, half_ = s.pos.w;
+
+    float3 camR = float3(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
+    float3 camU = float3(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
+    float3 F = frame.cameraPos - s.pos.xyz;
+    float dist = max(length(F), 1e-3);
+    F /= dist;
+    // Up is up for what rises (a fireball, a flame); the rest are turned any way.
+    float upright = s.axis.z;
+    float3 up = mix(camU, float3(0.0, 1.0, 0.0), upright);
+    float3 R = cross(up, F);
+    R = length(R) < 0.05 ? camR : normalize(R);
+    float3 U = cross(F, R);
+    if (kind == FX_FLAME) U = normalize(mix(U, float3(0.0, 1.0, 0.0), 0.65));
+    float cr = cos(s.axis.x), sr = sin(s.axis.x);
+    float3 R2 = R * cr + U * sr, U2 = U * cr - R * sr;
+    if (fract(seed * 7.13) > 0.5) R2 = -R2;
+
+    float aspect = s.axis.y;
+    float3 at;
+    if (kind == FX_PUFF && s.axis.w > 0.0) {
+        // A wisp: drawn out along the way it goes (its axis, as long as it is drawn out).
+        float drawn = max(length(s.axis.xyz), 1e-3);
+        float3 way = s.axis.xyz / drawn;
+        float3 flat_ = way - F * dot(way, F);
+        float fl = length(flat_);
+        U2 = fl > 0.05 ? flat_ / fl : U;
+        R2 = cross(U2, F);
+        at = s.pos.xyz + (R2 * c.x + U2 * (c.y * mix(1.0, drawn, fl))) * half_;
+    } else {
+        at = s.pos.xyz + (R2 * c.x / aspect + U2 * c.y) * half_;
+    }
+    if (kind == FX_FLAME) at += U2 * half_;       // stands on its foot
+    o.position = frame.viewProj * float4(at, 1.0);
+    o.z = o.position.w;
+    o.uv = float2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+
+    // (A fireball's fire is all in the first two fifths of its book: they take more than half its life.)
+    float page = clamp(s.look.y, 0.0, 1.0);
+    if (kind == FX_FIREBALL) page = page < 0.58 ? 0.42 * pow(page / 0.58, 0.8) : mix(0.42, 1.0, (page - 0.58) / 0.42);
+    float f = kind == FX_FLAME ? fract(s.look.y) * 64.0 : page * 63.0;
+    float f0 = floor(f), f1 = kind == FX_FLAME ? fmod(f0 + 1.0, 64.0) : min(f0 + 1.0, 63.0);
+    f0 = min(f0, 63.0);
+    o.cells = float4(fmod(f0, 8.0), floor(f0 / 8.0), fmod(f1, 8.0), floor(f1 / 8.0));
+    // Fades as the eye goes into it, rather than popping as its card passes.
+    float into = smoothstep(0.0, 0.7, (o.z - 0.05) / max(half_, 0.05));
+    float centreIn = saturate(dist / max(half_ * 0.9, 0.05));
+    o.info = float4(float(kind), f - floor(f), half_, s.color.a * mix(0.35, 1.0, centreIn) * (into > 0.0 ? 1.0 : 0.0));
+    o.look = float4(s.color.rgb, s.look.z);
+    o.noiseAt = float4(seed * 3.7, seed * 11.3, seed * 5.1 + s.look.y * 0.35, clamp(half_ * 0.9, 0.7, 2.2));
+
+    o.right = o.left = o.top = o.bottom = o.front = o.back = float3(0.0);
+    float3 lit = s.pos.xyz + (at - s.pos.xyz) * 0.55;
+    // The book was lit by suns of 3 (and 0.62 of that behind it).
+    if (frame.sunDir.y > -0.05) {
+        float sh = fxSunShadow(lit, frame, shadowMap);
+        if (sh > 0.0) fxAdd(o, frame.sunDir, frame.sunColor * (sh / 3.0), R2, U2, F);
+    }
+    for (int i = 0; i < frame.lightCount; ++i) {
+        float3 d = frame.lightPos[i].xyz - lit;
+        float l = length(d), fall = saturate(1.0 - l / frame.lightPos[i].w);
+        if (fall <= 0.0) continue;
+        fall = fall * fall / (1.0 + l * l * 0.5);
+        fxAdd(o, d / max(l, 0.05), frame.lightColor[i].rgb * (fall / 3.0), R2, U2, F);
+    }
+    int lamps = int(frame.lampInfo.x);
+    for (int k = 0; k < lamps; ++k) {
+        float3 d = frame.lampPos[k].xyz - lit;
+        float d2 = dot(d, d), r = frame.lampPos[k].w;
+        if (d2 >= r * r) continue;
+        float fall = 1.0 - d2 / (r * r);
+        fall = fall * fall / (d2 + 1.0);
+        fxAdd(o, d * rsqrt(max(d2, 1e-2)), frame.lampColor[k].rgb * (fall / 3.0), R2, U2, F);
+    }
+    // The sky from all round.
+    float amb = frame.ambient * 0.62;
+    o.right += skyAmbient(R2, sky) * amb;
+    o.left += skyAmbient(-R2, sky) * amb;
+    o.top += skyAmbient(U2, sky) * amb;
+    o.bottom += skyAmbient(-U2, sky) * amb;
+    o.front += skyAmbient(F, sky) * amb;
+    o.back += skyAmbient(-F, sky) * (amb * 0.62);
+    // Smoke with a fire in or under it: lit from below and within, a dull orange.
+    if (kind == FX_PUFF && s.look.z > 0.0) {
+        float3 glow = float3(1.0, 0.33, 0.07) * s.look.z;
+        o.bottom += glow * 2.6;
+        o.front += glow * 0.5;
+        o.left += glow * 0.6;
+        o.right += glow * 0.6;
+    }
+    if (kind == FX_PUFF) o.look.w = saturate(s.axis.w);
+    o.right *= s.color.rgb; o.left *= s.color.rgb; o.top *= s.color.rgb;
+    o.bottom *= s.color.rgb; o.front *= s.color.rgb; o.back *= s.color.rgb;
+    o.fog = fogAmount(at, dist, frame);
+    return o;
+}
+
+static float2 fxCell(float2 cell, float2 uv, float2 inset) {
+    return (cell + clamp(uv, inset, 1.0 - inset)) / 8.0;
+}
+
+fragment FxSoftColors fx_soft_fs(FxSoftOut in [[stage_in]],
+                                 constant FrameUniforms &frame [[buffer(1)]],
+                                 depth2d<float> sceneDepth [[texture(5)]],
+                                 texture3d<float> noise [[texture(6)]],
+                                 texture2d<float> fireA [[texture(10)]], texture2d<float> fireB [[texture(11)]],
+                                 texture2d<float> puffA [[texture(12)]], texture2d<float> puffB [[texture(13)]],
+                                 texture2d<float> flameTex [[texture(14)]]) {
+    int kind = int(in.info.x);
+    float half_ = in.info.z;
+
+    // How much of a ball of it lies before whatever solid thing the scene shows here, and in front of the eye.
+    float2 disc = in.uv * 2.0 - 1.0;
+    float deep = max(sqrt(saturate(1.0 - dot(disc, disc))) * half_ * 0.75, 0.02 + half_ * 0.08);
+    uint2 full = uint2(sceneDepth.get_width(), sceneDepth.get_height());
+    uint2 at = min(uint2(in.position.xy) * 2, full - 2);
+    float d = max(max(sceneDepth.read(at), sceneDepth.read(at + uint2(1, 0))),
+                  max(sceneDepth.read(at + uint2(0, 1)), sceneDepth.read(at + uint2(1, 1))));
+    float sceneZ = d > 0.0 ? 0.05 / d : 1e6;
+    if (kind == FX_FLAME) deep = half_ * 0.22;
+    float seen = saturate((min(sceneZ, in.z + deep) - max(in.z - deep, 0.12)) / (2.0 * deep));
+    if (seen <= 0.0) discard_fragment();
+
+    float2 inset = float2(0.006);
+    FxSoftColors out;
+    if (kind == FX_GLOW) {
+        // The light of a blast on the air round it: no edge anywhere, and none where the ground cuts it.
+        float m = saturate(1.0 - length(disc));
+        out.color = float4(in.look.rgb * (m * m * m * seen * in.info.w * (1.0 - in.fog)), 0.0);
+        out.cover = float4(0.0);
+        return out;
+    }
+    if (kind == FX_FLAME) {
+        // The book holds only its own light and how thick its soot is.
+        // Licks: the tongues shear a little, more the higher up.
+        float n = noise.sample(fxNoise, float3(in.uv.x * 0.7 + in.noiseAt.x, in.uv.y * 0.8 + frame.time * 0.9, in.noiseAt.y)).r - 0.5;
+        float2 uv = in.uv + float2(n * 0.10 * (1.0 - in.uv.y), 0.0);
+        float4 a = mix(flameTex.sample(fxBook, fxCell(in.cells.xy, uv, inset)), flameTex.sample(fxBook, fxCell(in.cells.zw, uv, inset)), in.info.y);
+        float h = pow(a.r, 1.35) * 0.96 * in.look.w;
+        float cover = saturate(a.g * a.g * 0.5) * seen * in.info.w;
+        float3 c = fxFire(h) * seen * in.info.w;
+        out.color = float4(c * (1.0 - in.fog) + frame.fogColor * (in.fog * cover), cover);
+        out.cover = float4(cover, 0.0, 0.0, cover);
+        return out;
+    }
+
+    float2 u0 = fxCell(in.cells.xy, in.uv, inset), u1 = fxCell(in.cells.zw, in.uv, inset);
+    float4 a, b;
+    if (kind == FX_FIREBALL) {
+        a = mix(fireA.sample(fxBook, u0), fireA.sample(fxBook, u1), in.info.y);
+        b = mix(fireB.sample(fxBook, u0), fireB.sample(fxBook, u1), in.info.y);
+    } else {
+        a = mix(puffA.sample(fxBook, u0), puffA.sample(fxBook, u1), in.info.y);
+        b = mix(puffB.sample(fxBook, u0), puffB.sample(fxBook, u1), in.info.y);
+    }
+    float alpha = a.a;
+    if (alpha < 0.004) discard_fragment();
+    a *= a;
+    b *= b;
+    // Finer billows than the book holds, eaten out of its thin edges and shaded into the thick of it.
+    float n = noise.sample(fxNoise, float3(in.uv * in.noiseAt.w + in.noiseAt.xy, in.noiseAt.z)).r;
+    float thin = kind == FX_PUFF ? in.look.w : 0.0;       // a wisp is torn right through
+    float eaten = saturate(alpha - (1.0 - alpha) * (0.75 - n) * (0.9 + 1.3 * thin));
+    eaten *= mix(1.0, smoothstep(0.24, 0.66, n), thin * 0.85);
+    float dens = 1.0 - pow(1.0 - min(eaten, 0.995), max(in.info.w, 0.0));
+    float cover = dens * seen;
+    float3 light = in.right * a.r + in.top * a.g + in.back * a.b + in.left * b.r + in.bottom * b.g + in.front * b.b;
+    light *= (0.82 + 0.36 * n) / max(alpha, 0.02);
+    float3 c = light * cover;
+    if (in.look.w > 0.0 && kind == FX_FIREBALL) {
+        float h = b.a * in.look.w * (0.72 + 0.56 * n);
+        c += fxFire(h) * seen * saturate(in.info.w * 1.5);
+    }
+    out.color = float4(c * (1.0 - in.fog) + frame.fogColor * (in.fog * cover), cover);
+    out.cover = float4(cover, 0.0, 0.0, cover);
+    return out;
+}
+
+// Laid over the scene from half size: where the scene's depth jumps, from the neighbours nearest its own.
+fragment float4 fx_apply_fs(SkyOut in [[stage_in]], texture2d<float> soft [[texture(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    return soft.sample(linearClamp, uv);
+}
+
+// ---------------------------------------------------------------- sharp: sparks, flashes, jets, rings
+
+struct FxSharpOut {
+    float4 position [[position]];
+    float2 uv;                    // -1..1
+    float4 color [[flat]];
+    float4 look [[flat]];         // kind, life, extra, seed
+};
+
+vertex FxSharpOut fx_sharp_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                              constant FrameUniforms &frame [[buffer(1)]],
+                              constant EffectSprite *sprites [[buffer(2)]],
+                              constant float4 &view [[buffer(3)]]) {     // x a pixel's size at one metre
+    const float2 corners[6] = {float2(-1, 1), float2(1, 1), float2(1, -1), float2(-1, 1), float2(1, -1), float2(-1, -1)};
+    constant EffectSprite &s = sprites[iid];
+    float2 c = corners[vid];
+    int kind = int(s.look.x + 0.5);
+    FxSharpOut o;
+    o.uv = c;
+    o.color = s.color;
+    o.look = s.look;
+    float3 at;
+    float3 F = frame.cameraPos - s.pos.xyz;
+    float dist = max(length(F), 1e-3);
+    if (kind == FX_STREAK || kind == FX_JET) {
+        // From its head back along its axis; never thinner than a pixel, only fainter.
+        float3 ax = s.axis.xyz;
+        float len = max(length(ax), 1e-4);
+        ax /= len;
+        float3 tail = s.pos.xyz - s.axis.xyz;
+        float3 mid = mix(s.pos.xyz, tail, 0.5 - 0.5 * c.x);
+        float3 toEye = frame.cameraPos - mid;
+        float away = max(length(toEye), 0.02);
+        float3 side = cross(ax, toEye / away);
+        float sl = length(side);
+        side = sl > 1e-3 ? side / sl : float3(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
+        float w = s.pos.w;
+        if (kind == FX_STREAK) {
+            float px = view.x * away * 0.85;
+            float wide = max(w, px);
+            o.color.rgb *= mix(1.0, w / wide, 0.75);
+            w = wide;
+            // Seen end on it is still a dot.
+            at = mid + side * (c.y * w) + ax * (c.x * w);
+        } else {
+            at = mid + side * (c.y * w);
+        }
+    } else if (kind == FX_RING) {
+        float3 n = normalize(s.axis.xyz);
+        float3 t = normalize(cross(n, abs(n.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
+        at = s.pos.xyz + (t * c.x + cross(n, t) * c.y) * s.pos.w;
+    } else {
+        float3 camU = float3(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
+        F /= dist;
+        float3 R = normalize(cross(camU, F)), U = cross(F, R);
+        float cr = cos(s.axis.x), sr = sin(s.axis.x);
+        at = s.pos.xyz + ((R * cr + U * sr) * (c.x * s.axis.y) + (U * cr - R * sr) * c.y) * s.pos.w;
+    }
+    o.color.rgb *= 1.0 - fogAmount(at, dist, frame);
+    o.position = frame.viewProj * float4(at, 1.0);
+    return o;
+}
+
+fragment float4 fx_sharp_fs(FxSharpOut in [[stage_in]],
+                            constant FrameUniforms &frame [[buffer(1)]],
+                            texture3d<float> noise [[texture(6)]]) {
+    int kind = int(in.look.x + 0.5);
+    float2 p = in.uv;
+    float seed = in.look.w;
+    float3 c = in.color.rgb;
+    if (kind == FX_STREAK) {
+        // White hot down the middle and at its head, cooling back along it.
+        float across = 1.0 - p.y * p.y;
+        float along = p.x * 0.5 + 0.5;
+        float m = across * across * along * (0.35 + 0.65 * along) * saturate((1.0 - p.x) * 12.0);
+        float peak = max(c.r, max(c.g, c.b));
+        return float4(c * m + float3(peak * 0.7) * pow(m, 4.0), 0.0);
+    }
+    if (kind == FX_STAR) {
+        // A muzzle flash end on: a ragged hot heart and tongues of burning gas, as many, as long and as wide as each
+        // shot throws them.
+        float r = length(p);
+        if (r > 1.0) discard_fragment();
+        float n1 = noise.sample(fxNoise, float3(p * 0.42 + seed * 13.0, seed * 7.0)).r;
+        float n2 = noise.sample(fxNoise, float3(p * 1.3 - seed * 5.0, seed * 3.0)).r;
+        float gas = (n1 - 0.45) * 0.9 + (n2 - 0.45) * 0.5;
+        float m = exp(-r * r * 70.0) * 1.3 + saturate(0.24 + gas * 0.9 - r * 1.05) * 1.25;
+        int k = 4 + int(fxHash(seed + 0.31) * 4.0);
+        float turn = fxHash(seed) * 6.283;
+        for (int i = 0; i < k; ++i) {
+            float h0 = fxHash(seed * 17.0 + float(i)), h1 = fxHash(seed * 29.0 + float(i) * 1.7);
+            float a = turn + (float(i) + (h0 - 0.5) * 0.75) / float(k) * 6.283;
+            float2 d = float2(cos(a), sin(a));
+            float reach = 0.48 + 0.52 * h1;
+            float x = dot(p, d) / reach;
+            if (x <= 0.0 || x >= 1.0) continue;
+            float wide = (0.050 + 0.085 * h0) * (0.6 + 1.5 * x) * (1.0 - x * x);
+            float y = abs(p.x * d.y - p.y * d.x + gas * 0.10 * x) / max(wide, 1e-3);
+            m += exp(-y * y * 1.6) * pow(1.0 - x, 0.8) * (1.15 + gas * 1.6);
+        }
+        m = max(m, 0.0) * smoothstep(1.0, 0.75, r);
+        float3 hot = float3(1.0, 0.78, 0.5), cool = float3(1.0, 0.36, 0.08);
+        return float4(c * mix(cool, hot, saturate(m * 0.9)) * m, 0.0);
+    }
+    if (kind == FX_GLOW) {
+        float r = length(p);
+        float m = saturate(1.0 - r);
+        return float4(c * (m * m * m), 0.0);
+    }
+    if (kind == FX_JET) {
+        // A tongue of burning gas blown along its axis: narrow at the nozzle (p.x = 1), swelling, tearing into licks.
+        float x = 1.0 - (p.x * 0.5 + 0.5);
+        float n = noise.sample(fxNoise, float3(x * 1.1 - frame.time * 5.0 + seed * 9.0, p.y * 0.35 + seed * 4.0, frame.time * 1.7)).r;
+        float n2 = noise.sample(fxNoise, float3(x * 2.6 - frame.time * 8.0, p.y * 0.9 + seed * 2.0, frame.time * 2.3 + seed)).r;
+        float wide = (0.30 + 0.62 * sqrt(saturate(x * 1.6))) * (1.0 - x * x * 0.75);
+        float y = abs(p.y + (n - 0.5) * 0.5 * x) / max(wide, 0.02);
+        float body = saturate(1.0 - y * y) * smoothstep(1.0, 0.45, x + (n2 - 0.5) * 0.75);
+        float core = saturate(1.0 - y * 2.1) * saturate(1.0 - x * 2.4);
+        float peak = max(c.r, max(c.g, c.b));
+        return float4(c * body * (0.55 + 0.9 * n2) + float3(peak * 0.55) * core * core, 0.0);
+    }
+    if (kind == FX_RING) {
+        float r = length(p);
+        float n = noise.sample(fxNoise, float3(p * 0.9 + seed * 5.0, seed * 3.0)).r;
+        float edge = (r - 0.84 + (n - 0.5) * 0.12) / (r < 0.84 ? 0.30 : 0.075);
+        return float4(c * exp(-edge * edge) * smoothstep(0.2, 0.75, n), 0.0);
+    }
+    return float4(0.0);
+}
+
+// ---------------------------------------------------------------- chips
+
+struct FxChipOut {
+    float4 position [[position]];
+    float3 color;
+};
+
+vertex FxChipOut fx_chip_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                            constant packed_float3 *shape [[buffer(0)]],
+                            constant FrameUniforms &frame [[buffer(1)]],
+                            constant EffectChip *chips [[buffer(2)]],
+                            texture2d<float> sky [[texture(3)]],
+                            depth2d_array<float> shadowMap [[texture(4)]]) {
+    constant EffectChip &s = chips[iid];
+    float3 p = float3(shape[vid * 2]) * s.size.xyz, n = float3(shape[vid * 2 + 1]) / max(s.size.xyz, 1e-4);
+    float4 q = s.turn;
+    p += 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
+    n = normalize(n + 2.0 * cross(q.xyz, cross(q.xyz, n) + q.w * n));
+    float3 at = s.pos.xyz + p;
+    float dist = length(at - frame.cameraPos);
+    float3 V = (frame.cameraPos - at) / max(dist, 1e-3);
+    float sh = fxSunShadow(s.pos.xyz + frame.sunDir * 0.05, frame, shadowMap);
+    float gloss = s.size.w;
+    float3 light = frame.sunColor * (sh * saturate(dot(n, frame.sunDir)) / M_PI_F) + skyAmbient(n, sky) * frame.ambient * 0.8;
+    float3 shine = float3(0.0);
+    if (gloss > 0.0) {
+        float3 H = normalize(V + frame.sunDir);
+        shine = frame.sunColor * (sh * pow(saturate(dot(n, H)), 60.0) * 1.6 * gloss) + skyAmbient(reflect(-V, n), sky) * (frame.ambient * gloss * 0.6);
+    }
+    for (int i = 0; i < frame.lightCount; ++i) {
+        float3 d = frame.lightPos[i].xyz - at;
+        float l = length(d), fall = saturate(1.0 - l / frame.lightPos[i].w);
+        light += frame.lightColor[i].rgb * (fall * fall / (1.0 + l * l * 0.5) * saturate(dot(n, d / max(l, 0.01))) / M_PI_F);
+    }
+    int lamps = int(frame.lampInfo.x);
+    for (int k = 0; k < lamps; ++k) {
+        float3 d = frame.lampPos[k].xyz - at;
+        float d2 = dot(d, d), r = frame.lampPos[k].w;
+        if (d2 >= r * r) continue;
+        float fall = 1.0 - d2 / (r * r);
+        light += frame.lampColor[k].rgb * (fall * fall / (d2 + 1.0) * saturate(dot(n, d * rsqrt(d2 + 1e-3))) / M_PI_F);
+    }
+    // Still glowing from the fire.
+    float3 c = s.color.rgb * (light + shine) + fxFire(s.color.a) * 0.35;
+    FxChipOut o;
+    o.color = mix(c, frame.fogColor, fogAmount(at, dist, frame));
+    o.position = frame.viewProj * float4(at, 1.0);
+    return o;
+}
+
+fragment float4 fx_chip_fs(FxChipOut in [[stage_in]]) { return float4(in.color, 1.0); }
+
+// ---------------------------------------------------------------- marks
+
+#define MARK_BRUISE 0
+#define MARK_STONE 1
+#define MARK_METAL 2
+#define MARK_WOOD 3
+#define MARK_GLASS 4
+#define MARK_EARTH 5
+#define MARK_SCORCH 6
+#define MARK_CRACK 7
+
+struct FxMarkOut {
+    float4 position [[position]];
+    float2 uv;                 // -1..1
+    float3 light;              // what falls on the surface
+    float3 T, B, N;
+    float3 world;
+    float4 color [[flat]];
+    float4 look [[flat]];      // kind, seed, how hot it still is, half size in metres
+    float fog;
+};
+
+vertex FxMarkOut fx_mark_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                            constant FrameUniforms &frame [[buffer(1)]],
+                            constant EffectMark *marks [[buffer(2)]],
+                            texture2d<float> sky [[texture(3)]],
+                            depth2d_array<float> shadowMap [[texture(4)]]) {
+    const float2 corners[6] = {float2(-1, 1), float2(1, 1), float2(1, -1), float2(-1, 1), float2(1, -1), float2(-1, -1)};
+    constant EffectMark &m = marks[iid];
+    float2 c = corners[vid];
+    FxMarkOut o;
+    float3 at = m.center.xyz + m.right.xyz * c.x + m.up.xyz * c.y;
+    float dist = length(at - frame.cameraPos);
+    // Off the surface by more the farther it is seen from, or it shimmers with it.
+    float3 V = (frame.cameraPos - at) / max(dist, 1e-3);
+    o.N = normalize(cross(m.right.xyz, m.up.xyz));
+    o.T = normalize(m.right.xyz);
+    o.B = normalize(m.up.xyz);
+    at += V * min(dist * 0.0012, 0.25);
+    float sh = fxSunShadow(at + o.N * 0.05, frame, shadowMap);
+    o.light = frame.sunColor * (sh / M_PI_F);
+    o.world = at;
+    o.uv = c;
+    o.color = m.color;
+    o.look = float4(m.center.w, m.right.w, m.up.w, length(m.up.xyz));
+    o.fog = fogAmount(at, dist, frame);
+    o.position = frame.viewProj * float4(at, 1.0);
+    return o;
+}
+
+fragment float4 fx_mark_fs(FxMarkOut in [[stage_in]],
+                           constant FrameUniforms &frame [[buffer(1)]],
+                           texture2d<float> sky [[texture(3)]],
+                           texture3d<float> noise [[texture(6)]]) {
+    int kind = int(in.look.x + 0.5);
+    float2 p = in.uv;
+    float seed = in.look.y;
+    float r = length(p);
+    if (r > 1.0 && kind != MARK_CRACK) discard_fragment();
+    float3 at = float3(p * 0.45 + seed * 7.0, seed * 3.0);
+    float n1 = noise.sample(fxNoise, at).r - 0.45, n2 = noise.sample(fxNoise, at * 3.1).g - 0.45;
+    // How high the surface stands by here (its slope lights the crater's lip), what colour it is, how much of it is mark.
+    float3 albedo = in.color.rgb;
+    float cover = 0.0, slope = 0.0, dark = 0.0;
+    float2 out2 = r > 1e-3 ? p / r : float2(0.0);
+    if (kind == MARK_STONE) {
+        // The hole, and round it a shallow crater where the face spalled off, paler than the wall and ragged; dust round that.
+        float ang = atan2(p.y, p.x);
+        float rag = n1 * 0.34 + n2 * 0.16 + 0.07 * sin(ang * 3.0 + seed * 40.0) + 0.04 * sin(ang * 7.0 + seed * 90.0);
+        float lip = 0.50 + rag, hole = 0.17 + rag * 0.12;
+        float inside = smoothstep(lip + 0.03, lip - 0.03, r);
+        dark = smoothstep(hole + 0.05, hole - 0.04, r);
+        slope = inside * smoothstep(hole, lip, r) * -1.1;
+        albedo = min(in.color.rgb, 0.5) * (0.85 + n2 * 0.7);
+        cover = max(inside * 0.93, smoothstep(0.98, 0.45, r + n1 * 0.5) * 0.28);
+        cover = max(cover, dark);
+    } else if (kind == MARK_METAL) {
+        // Punched through: a black hole in a bright, dished ring of bare metal, the paint cracked off past it.
+        float hole = 0.24 + n1 * 0.05, ring = 0.40 + n1 * 0.10, bare = 0.56 + n1 * 0.42 + n2 * 0.12;
+        dark = smoothstep(hole + 0.04, hole - 0.04, r);
+        slope = smoothstep(ring + 0.10, ring, r) * (r < (hole + ring) * 0.5 ? -1.0 : 0.9) * (1.0 - dark);
+        albedo = float3(0.50, 0.49, 0.47) * (0.8 + n2 * 0.5);
+        cover = max(smoothstep(bare + 0.04, bare - 0.04, r) * 0.85, dark);
+        cover = max(cover, smoothstep(0.9, 0.5, r) * 0.18);
+    } else if (kind == MARK_WOOD) {
+        // Splintered along the grain (its own up), pale inside.
+        float2 g = p * float2(1.0, 0.42);
+        float frayed = length(g) + (noise.sample(fxNoise, float3(p.x * 1.9 + seed * 5.0, p.y * 0.12, seed)).r - 0.45) * 0.55 * saturate(abs(p.y) * 2.0);
+        dark = smoothstep(0.20, 0.12, length(p * float2(1.0, 0.8)) + n1 * 0.08);
+        float torn = smoothstep(0.36, 0.28, frayed);
+        slope = torn * -0.8;
+        albedo = float3(0.52, 0.36, 0.21) * (0.75 + n2 * 0.9);
+        cover = max(torn * 0.92, dark);
+    } else if (kind == MARK_GLASS) {
+        // A small hole, crushed white glass round it, cracks run out and rings between them.
+        float ang = atan2(p.y, p.x);
+        float k = 9.0 + floor(fxHash(seed) * 5.0);
+        float a = (ang + seed * 6.283 + n1 * 0.35) / 6.283 * k;
+        float cell = abs(fract(a) - 0.5), id = floor(a);
+        float reach = 0.45 + 0.55 * fxHash(id * 3.1 + seed);
+        float line = smoothstep(0.035 / max(r, 0.08), 0.0, (0.5 - cell) / k * 6.283 * r * 2.2) * step(r, reach);
+        float rings = smoothstep(0.03, 0.0, abs(fract(r * 3.2 + n1 * 0.9 + fxHash(id + seed) * 0.4) - 0.5) * 0.35) * step(r, reach * 0.7) * step(0.35, fxHash(id * 1.7 + floor(r * 3.2)));
+        dark = smoothstep(0.10, 0.07, r + n1 * 0.06);
+        float crushed = smoothstep(0.24, 0.10, r + n2 * 0.10);
+        albedo = float3(0.80, 0.86, 0.86);
+        cover = max(max(line * 0.75, rings * 0.5), crushed * 0.85);
+        cover = max(cover, dark) * smoothstep(1.0, 0.8, r);
+    } else if (kind == MARK_EARTH) {
+        // Kicked-up soil round a small pit.
+        float rag = n1 * 0.7 + n2 * 0.35;
+        dark = smoothstep(0.32, 0.05, r + rag * 0.3) * 0.75;
+        albedo = in.color.rgb * (0.55 + n2);
+        cover = smoothstep(0.85, 0.35, r + rag * 0.9) * 0.8;
+        slope = smoothstep(0.6, 0.3, r) * -0.7;
+    } else if (kind == MARK_SCORCH) {
+        // Soot thrown out from where it went off: black and solid in the middle, streaked and thinning outward.
+        float ang = atan2(p.y, p.x);
+        float streak = noise.sample(fxNoise, float3(cos(ang) * 0.9 + seed * 5.0, sin(ang) * 0.9, r * 0.22 + seed)).r - 0.45;
+        float soot = 1.0 - smoothstep(0.18, 0.92, r + streak * 0.95 + n1 * 0.25);
+        float ash = smoothstep(0.42, 0.1, r + n2 * 0.4) * 0.35;
+        albedo = mix(float3(0.022, 0.020, 0.018), float3(0.15, 0.14, 0.13), ash * saturate(0.5 + n2 * 2.0));
+        cover = soot * in.color.a * (0.9 + n2 * 0.3);
+        // Its cracks and edges still burn a while.
+        float ember = saturate(in.look.z) * smoothstep(0.10, 0.0, abs(n1 + 0.02) + 0.03) * soot;
+        float3 lit = albedo * (in.light * saturate(dot(in.N, frame.sunDir)) + skyAmbient(in.N, sky) * frame.ambient) + fxFire(ember * 0.75) * 0.8;
+        cover = saturate(cover);
+        return float4(mix(lit, frame.fogColor, in.fog) * cover, cover);
+    } else if (kind == MARK_CRACK) {
+        // One dark line, broken and wandering, wider in its middle.
+        float y = p.y + n1 * 0.9;
+        float w = 0.38 * (1.0 - p.x * p.x * 0.75);
+        cover = smoothstep(w + 0.25, w - 0.05, abs(y)) * in.color.a;
+        albedo = float3(0.012);
+    } else {
+        cover = saturate(1.0 - r);
+        cover = cover * cover * (3.0 - 2.0 * cover) * in.color.a;
+        albedo = float3(0.02);
+    }
+    float3 N = normalize(in.N + (in.T * out2.x + in.B * out2.y) * slope);
+    float3 light = in.light * saturate(dot(N, frame.sunDir)) + skyAmbient(normalize(in.N * 2.0 + N), sky) * frame.ambient * 0.9;
+    for (int i = 0; i < frame.lightCount; ++i) {
+        float3 d = frame.lightPos[i].xyz - in.world;
+        float l = length(d), fall = saturate(1.0 - l / frame.lightPos[i].w);
+        light += frame.lightColor[i].rgb * (fall * fall / (1.0 + l * l * 0.5) * saturate(dot(N, d / max(l, 0.01))) / M_PI_F);
+    }
+    int lamps = int(frame.lampInfo.x);
+    for (int k = 0; k < lamps; ++k) {
+        float3 d = frame.lampPos[k].xyz - in.world;
+        float d2 = dot(d, d), rr = frame.lampPos[k].w;
+        if (d2 >= rr * rr) continue;
+        float fall = 1.0 - d2 / (rr * rr);
+        light += frame.lampColor[k].rgb * (fall * fall / (d2 + 1.0) * saturate(dot(N, d * rsqrt(d2 + 1e-3))) / M_PI_F);
+    }
+    float3 c = albedo * light * (1.0 - dark * 0.96);
+    // Still red from the bullet, a moment.
+    c += fxFire(in.look.z * smoothstep(0.36, 0.1, r)) * 0.4;
+    cover = saturate(cover);
+    return float4(mix(c, frame.fogColor, in.fog) * cover, cover);
+}

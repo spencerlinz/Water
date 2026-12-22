@@ -552,7 +552,10 @@ final class BotBrain {
         let w = me.weapon
         let skillAim = aim
 
-        if me.slot == 1 && me.primary != nil && me.mag[0] > 0 && dist > 4 && me.reloadT <= 0 {
+        // In the suit at a mech, the pair, for its rocket pistol; at people, whatever gun they would use out of it.
+        let pairWanted = me.kit.suit && t.mechID != nil
+        if pairWanted && me.slot != 1 && !me.katanaOut && me.grenadeInHand == 0 { cmd.selectSlot = 1 }
+        if !pairWanted && me.slot == 1 && me.primary != nil && me.mag[0] > 0 && dist > 4 && me.reloadT <= 0 && !me.katanaOut {
             cmd.selectSlot = 0
         }
         if me.mag[me.slot] == 0 && me.reserve[me.slot] == 0 && me.slot == 0 { cmd.selectSlot = 1 }
@@ -594,14 +597,14 @@ final class BotBrain {
         // A bullet takes time to get there and drops past its zero (`Bullets.swift`): a moving target is led, a far one
         // held over, the better bots nearer right.
         var aimAt = aimPoint
-        let speed = me.kit.suit ? 0 : w.muzzleVelocity
+        let speed = w.muzzleVelocity
         if theirMech == nil && speed > 0 {
             let far = length(aimPoint - me.eye)
             let lead = simd_clamp(0.7 + 0.2 * skillAim.recoilControl, 0, 1)
             aimAt += float3(t.vel.x, 0, t.vel.z) * (far / speed) * lead
             aimAt.y += Game.bulletDrop(over: far, speed: speed)
         }
-        // In the suit the guns converge on what the middle of the view over its shoulder meets.
+        // In the suit, from where its view is.
         let to = aimAt - (me.kit.suit ? g.suitPivot(me) : me.eye)
         let d = length(to)
         let wantYaw = atan2(-to.x, -to.z) + aimErr.x
@@ -616,8 +619,8 @@ final class BotBrain {
         // A 6x scope is no help up close: the FAL wearing one comes up to the eye only for a fight further off.
         let aimRange: Float = w.hasScope ? 6 : me.sight.isScope ? 24 : w.isHandgun ? 14 : 18
         let wantAim = reaction < 0.15 && dist > aimRange && me.grenadeInHand == 0
-        // The suit has no sights (its sights key fires the rocket pistol: see below).
-        if !me.kit.suit && wantAim != me.scoped && (wantAim || dist < aimRange * 0.6) { wantsScope = wantAim; cmd.scopeToggle = true }
+        // The suit's pair has no sights (that key fires the rocket pistol: see below).
+        if !me.suitHeld && !pairWanted && wantAim != me.scoped && (wantAim || dist < aimRange * 0.6) { wantsScope = wantAim; cmd.scopeToggle = true }
 
         // Fire control: wait for reaction, be on target, keep bursts controlled at range.
         let yawDelta = abs(wrapAngle(wantYaw - aimYaw))
@@ -637,6 +640,7 @@ final class BotBrain {
                     if g.mode == .royale && dist > 25 { burstT = randf(0.3, 0.55) }
                 }
             }
+            var suitBusy = false
             if me.kit.suit {
                 // Close in, the katana: drawn within reach of someone or a mech's legs, a cut every so often (the
                 // combo runs on), and put away again once they are out of reach (`Katana.swift`).
@@ -650,21 +654,26 @@ final class BotBrain {
                 if me.katana.drawn {
                     cmd.fire = close && katanaT <= 0
                     if cmd.fire { katanaT = randf(0.3, 0.55) }
-                } else {
-                    // The uzi at people; at a mech, the rocket pistol, a rocket a press.
-                    cmd.fire = burstOn && t.mechID == nil
+                    suitBusy = true
+                } else if t.mechID != nil {
+                    // At a mech, the rocket pistol, a rocket a press.
+                    suitBusy = true
+                    cmd.fire = false
                     suitRocketT -= dt
-                    if t.mechID != nil && suitRocketT <= 0 && dist < Suit.rocketRange {
+                    if me.suitPair && suitRocketT <= 0 && dist < Suit.rocketRange {
                         suitRocketT = randf(0.45, 0.7)
                         cmd.scopeToggle = true
                     }
                     // And now and then the grapple, straight onto its hull.
                     suitGrappleT -= dt
-                    if t.mechID != nil && suitGrappleT <= 0 && dist > 14 && dist < Suit.grappleRange - 3 && me.motion.grappleCool <= 0 && me.motion.hook == .none {
+                    if suitGrappleT <= 0 && dist > 14 && dist < Suit.grappleRange - 3 && me.motion.grappleCool <= 0 && me.motion.hook == .none {
                         suitGrappleT = randf(5, 9)
                         cmd.grapple = true
                     }
                 }
+            }
+            if suitBusy {
+                // (The suit's own way, above.)
             } else if !w.automatic {
                 cmd.fire = burstOn && me.cooldown <= 0 && !me.triggerHeld
                 // The FAL at range: a shot, then wait for the muzzle to settle, rather than spraying its heat wide.
@@ -709,7 +718,7 @@ final class BotBrain {
                 cmd.firePressed = false
             }
             let range: Float
-            switch me.kit.suit ? (t.mechID != nil ? WeaponKind.marksman : .smg) : w.kind {
+            switch pairWanted ? WeaponKind.marksman : w.kind {
             case .marksman: range = 160
             case .fifty: range = 220
             case .fal: range = me.sight.isScope ? 140 : 110

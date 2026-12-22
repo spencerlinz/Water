@@ -32,6 +32,11 @@ final class HUD {
     var spectate = SpectateStatus()
     /// The picture of a character's portrait, for the cards between rounds.
     var portrait: (String) -> MTLTexture? = { _ in nil }
+    /// Downpour's station picker (`drawDownpourPicker`): the pointer over it, the choice a controller is on (-1, nearest
+    /// the fight), and where each choice was drawn, for a click.
+    var pickerMouse = float2(-1, -1)
+    var pickerFocus: Int?
+    var pickerRects: [(k: Int, rect: float4)] = []
     /// The royale map from above (`MapPicture`), for the minimap and the full map.
     var mapPicture: () -> MTLTexture? = { nil }
     /// Mech Royale: the same ground bombed flat (`MapPicture.makeRuined`), shown in each hex bombed.
@@ -380,7 +385,9 @@ final class HUD {
         }
         cueTime = Swift.max(0, cueTime - dt)
         // (Not over Downpour's result, which has the middle of the screen.)
-        if cueTime > 0, let s = cueSubject, spectate.mode != .free, game.royale?.downpour?.phase != .over {
+        // (Nor over Downpour's station picker.)
+        let picking = game.player.map { game.downpourWaiting($0) } ?? false
+        if cueTime > 0, let s = cueSubject, spectate.mode != .free, game.royale?.downpour?.phase != .over, !picking {
             let a = saturate(cueTime * 2.5)
             let c = s.team.color
             ui.text(game.isEnemy(s, game.player) ? "NOW WATCHING AN ENEMY" : "NOW WATCHING", W * 0.5, H * 0.17, size: 18, color: float4(1, 1, 1, 0.85 * a), align: .center)
@@ -415,6 +422,8 @@ final class HUD {
                 ui.text("AWAY DOWNRIVER", W * 0.5, H - 90, size: 22, color: HUD.downpourShallows, align: .center)
                 return
             }
+            // Not in yet at the start of Downpour: nobody died.
+            if let d = game.royale?.downpour, let me = game.player, d.starting.contains(me.id) { return }
             ui.text("YOU DIED", W * 0.5, H - 90, size: 22, color: float4(0.95, 0.35, 0.3, 1), align: .center)
             return
         }
@@ -1091,7 +1100,7 @@ final class HUD {
     /// The gun in hand's attachments, in a line: the underbarrel launcher and what it has to fire, the light on or off,
     /// with the input that works them. Nil with none, or nothing gun-like in hand.
     func attachmentLine(_ p: Soldier) -> String? {
-        guard p.slot < 2, !p.knifeInHand, p.grenadeInHand == 0, !p.chargeInHand, !p.kit.suit else { return nil }
+        guard p.slot < 2, !p.knifeInHand, p.grenadeInHand == 0, !p.chargeInHand, !p.katanaOut else { return nil }
         let w = p.weapon, m = p.mods[p.slot]
         var parts: [String] = []
         if m.hasLauncher(on: w) { parts.append("40MM  x\(p.grenades)" + (p.underbarrelCool > 0 ? "  ..." : "")) }

@@ -111,6 +111,9 @@ final class BuildingRecord {
     var section = -1
     /// Set when a section has furnished it; the rest get their old plain furniture.
     var furnished = false
+    /// What each floor was furnished as, where a kit did it (`Interiors.swift`): only for how it is lit and finished.
+    var uses: [Int: RoomKind] = [:]
+    func use(_ room: DecorRoom, _ k: RoomKind) { uses[room.floor.index] = k }
 
     init(id: Int, spec: BuildingSpec, base: Float, fh: Float, alongX: Bool, inner: DRect, roofY: Float, roofKeepClear: [DRect],
          stairZone: DRect?, doors: [float3]) {
@@ -349,6 +352,11 @@ struct Placer {
         ctx?.boxesAdded += 1
         return b.box(r.x0, r.x1, r.z0, r.z1, origin.y + y0, origin.y + y1, mat, tint: tint, flags: f, shape: turnedShape(shape),
                      walk: walk ?? (leaves ? .foliage : nil))
+    }
+
+    /// Marks the boxes made since there were `count` as one tree, its trunk first: drawn as a real one (`CityBox.tree`).
+    func tree(_ kind: UInt8, since count: Int) {
+        for i in count..<b.city.boxes.count { b.city.boxes[i].tree = i == count ? kind : CityBox.treeCrown }
     }
 
     /// Shapes with a direction turn with the piece. In local terms `.wedgePZ` is high at the front (+v) and slopes down
@@ -632,6 +640,7 @@ enum DecorPass {
             DecorPass.plain(r, b)
             plain += 1
         }
+        b.city.interiors = Interiors(records: b.records, goods: b.goods, city: b.city)
         print(String(format: "decor: %d buildings, %d left plain, %d boxes and %d props added by sections, in %.2f s",
                      b.records.count, plain, report.reduce(0) { $0 + $1.boxesAdded }, report.reduce(0) { $0 + $1.propsAdded },
                      Date().timeIntervalSince(t0)))

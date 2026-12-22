@@ -116,6 +116,48 @@ enum SuitShots {
         settle(3)
         snap("standing")
 
+        // The pair with each sidearm, the main gun at the hip and down its sights, the launcher, and the katana.
+        do {
+            for (name, k) in [("pair_deagle", WeaponKind.heavyPistol), ("pair_howdah", .pistolShotgun)] {
+                me.give(k)
+                settle(1, cmd)
+                snap(name)
+            }
+            me.give(.pistol)
+            settle(0.4, cmd)
+            me.mag[1] = 3
+            var load = cmd
+            load.reload = true
+            settle(dt, load)
+            settle(me.reloadTime * 0.5, cmd)
+            snap("pair_reloading")
+            settle(2, cmd)
+            for (name, k) in [("main_rifle", WeaponKind.rifle), ("main_smg", .smg), ("main_fal", .fal), ("main_fifty", .fifty), ("launcher", .rocketLauncher)] {
+                me.give(k)
+                settle(1.5, cmd)
+                snap(name)
+                if k == .rifle {
+                    var sights = cmd
+                    sights.scopeToggle = true
+                    settle(dt, sights)
+                    settle(0.6, cmd)
+                    snap("main_rifle_aimed")
+                    settle(dt, sights)
+                    settle(0.5, cmd)
+                }
+            }
+            me.launcher = nil
+            me.give(.carbine)
+            var pick = cmd
+            pick.selectSlot = 4
+            settle(dt, pick)
+            settle(0.6, cmd)
+            snap("katana")
+            pick.selectSlot = 1
+            settle(dt, pick)
+            settle(1.2, cmd)
+        }
+
         // Crouched, through their own eyes (never inside their own body): ahead, down, up, and creeping forward.
         do {
             var low = cmd
@@ -259,6 +301,12 @@ enum SuitShots {
         closeUp("grips_above_behind", from: me.pos - ahead * 1.2 + side * 0.5 + float3(0, 0.5, 0), at: hands)
         closeUp("whole_front", from: me.pos + ahead * 3.6 + side * 1.2, at: me.pos + float3(0, 1.0, 0))
         closeUp("whole_back", from: me.pos - ahead * 3.6 - side * 1.2, at: me.pos + float3(0, 1.0, 0))
+        me.slot = 0
+        settle(0.8)
+        closeUp("main_gun_front", from: me.pos + ahead * 2.6 + side * 1.0, at: me.pos + float3(0, 1.2, 0))
+        closeUp("main_gun_side", from: me.pos - side * 2.2 + ahead * 0.6, at: me.pos + float3(0, 1.2, 0))
+        me.slot = 1
+        settle(0.8)
         // Looking up and down: the arms go with the aim.
         for (name, pitch) in [("aim_up", Float(0.7)), ("aim_down", Float(-0.6))] {
             cmd = UserCmd(yaw: along, pitch: pitch)

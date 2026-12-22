@@ -1,0 +1,114 @@
+{
+ "sylvara_torso": {
+  "model": "sylvara_torso_kit",
+  "at": [
+   2.4e-05,
+   0.159643,
+   0.094318
+  ]
+ },
+ "sylvara_thigh": {
+  "model": "sylvara_thigh_kit",
+  "at": [
+   1e-06,
+   0.240611,
+   0.189351
+  ]
+ },
+ "sylvara_shin": {
+  "model": "sylvara_shin_kit",
+  "at": [
+   -3.1e-05,
+   0.166007,
+   0.047665
+  ]
+ },
+ "mech_torso": {
+  "model": "mech_torso_kit",
+  "at": [
+   -0.004417,
+   0.313709,
+   -0.144331
+  ]
+ },
+ "mech_shin": {
+  "model": "mech_shin_kit",
+  "at": [
+   -0.0,
+   0.310496,
+   0.003747
+  ]
+ },
+ "mech_thigh": {
+  "model": "mech_thigh_kit",
+  "at": [
+   0.0,
+   0.690358,
+   -0.11111
+  ]
+ },
+ "mech_foot": {
+  "model": "mech_foot_kit",
+  "at": [
+   0.0,
+   0.039031,
+   -0.689996
+  ]
+ },
+ "mech_arm_gun": {
+  "model": "mech_arm_gun_kit",
+  "at": [
+   0.268466,
+   0.176933,
+   0.119962
+  ]
+ },
+ "mech_arm_rockets": {
+  "model": "mech_arm_rockets_kit",
+  "at": [
+   -0.311046,
+   0.1,
+   0.06605
+  ]
+ },
+ "anvil_hull": {
+  "model": "anvil_hull_kit",
+  "at": [
+   0.0,
+   0.163544,
+   -0.021531
+  ]
+ },
+ "anvil_shin": {
+  "model": "anvil_shin_kit",
+  "at": [
+   0.0,
+   0.30862,
+   -0.008713
+  ]
+ },
+ "anvil_thigh": {
+  "model": "anvil_thigh_kit",
+  "at": [
+   0.0,
+   0.643005,
+   0.108276
+  ]
+ },
+ "anvil_foot": {
+  "model": "anvil_foot_kit",
+  "at": [
+   0.0,
+   0.09542,
+   -0.476756
+  ]
+ },
+ "anvil_pod": {
+  "model": "anvil_pod_kit",
+  "at": [
+   0.0,
+   0.804992,
+   -0.246131
+  ]
+ }
+}

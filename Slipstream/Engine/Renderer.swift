@@ -1044,6 +1044,7 @@ final class Renderer {
         uniforms.gfx = float4(Float(quality.step), 0, 0, 0)
         // (The rails and rungs on the mechs, coat 12 in `Shaders/Gfx/Mech.msl`: for the two top steps.)
         if quality.step < 3 { f.items.removeAll { $0.mech.x == 12 } }
+        worldStream?.interiors?.apply(to: &uniforms)
         if !f.cityLamps.isEmpty {
             var pos = [float4](repeating: .zero, count: Int(CITY_LAMPS)), col = pos
             for (k, l) in f.cityLamps.prefix(Int(CITY_LAMPS)).enumerated() {
@@ -1229,6 +1230,7 @@ final class Renderer {
         guard var enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
         enc.label = "scene"
         night.use(enc)
+        worldStream?.interiors?.use(enc)
         enc.setFrontFacing(.counterClockwise)
         enc.setCullMode(.back)
         enc.setDepthStencilState(dsWrite)
@@ -1383,6 +1385,7 @@ final class Renderer {
                 enc = next
                 enc.label = "water"
                 night.use(enc)
+                ws.interiors?.use(enc)
                 enc.setFrontFacing(.counterClockwise)
                 enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
                 enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1423,6 +1426,7 @@ final class Renderer {
             enc = next
             enc.label = "cloak"
             night.use(enc)
+            worldStream?.interiors?.use(enc)
             enc.setFrontFacing(.counterClockwise)
             enc.setCullMode(.back)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1595,6 +1599,7 @@ final class Renderer {
                 enc = next
                 enc.label = "view model"
                 night.use(enc)
+                worldStream?.interiors?.use(enc)
                 // The clouds over the scene, drawn at half size and smoothed back up.
                 enc.setRenderPipelineState(apply)
                 enc.setDepthStencilState(dsAlways)

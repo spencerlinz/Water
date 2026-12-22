@@ -15,7 +15,8 @@ enum CityLOD: Int {
 struct CityMeshData {
     var vertices: [CityVertex] = []
     var indices: [UInt32] = []
-    /// Indices before this are buildings; from here on, the simple trees (left out when the real trees are drawn).
+    /// Indices before this are buildings; from here on, the simple trees (left out when the real trees are drawn), or
+    /// close up the dressing of rooms (lamps, pipes, pictures: left out of shadows, and from `WorldStream.dressRange` on).
     var treeStart = 0
     /// The towers' faces (`TowerLook`), kept apart as they come and then put together, just before the trees, so that they
     /// can be drawn by their own pipeline: where they are in `indices`.
@@ -93,8 +94,16 @@ struct CityMesher {
                 emitLight(b, l, light, into: &m, lod: lod)
             } else if b.mat == .rock && (b.shape == .dome || b.shape == .pyramid) {
                 emitRock(b, into: &m, lod: lod)
+            } else if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, let kind = city.interiors?.blocks[Interiors.key(b.min)] {
+                // A plain block of furniture, as something that suits the room (`InteriorDressing.swift`).
+                var d = InteriorDressing(x0: 0, z0: 0, x1: 0, z1: 0)
+                swap(&d.m, &m)
+                d.furniture(b.min, b.max, metal: b.mat == .metal, kind)
+                swap(&d.m, &m)
             } else {
+                let first = m.vertices.count
                 emit(b, into: &m, lod: lod)
+                if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, b.facade == 0 { stampThing(b, from: first, &m) }
             }
         }
         if lod != .far {
@@ -113,6 +122,7 @@ struct CityMesher {
             m.towers = []
         }
         m.treeStart = m.indices.count
+        if lod == .full { dressRooms(chunk: chunk, down: down, fallen: !fallen.isEmpty, into: &m) }
         if lod != .full && CityMesher.simpleTrees {
             for i in c.trees {
                 let t = city.trees[i]

@@ -32,6 +32,8 @@ final class WorldStream {
     static let shellRange: Float = 1100
     /// Trees within this are drawn as their models, props within that.
     static let treeModelRange: Float = 250
+    /// The lamps, pipes and pictures in rooms are drawn as near as this.
+    static let dressRange: Float = 35
     static let propRange: Float = 150
     /// Memory for chunk meshes: an eighth of what the GPU may use, between 768 MB and 2 GB. The decorated city needs
     /// about 1 GB around the player at street level; at 768 MB it evicts and rebuilds chunks it is still drawing.
@@ -63,6 +65,8 @@ final class WorldStream {
     let device: MTLDevice
     let city: CityModel
     private let mesher: CityMesher
+    /// The light and the finishes of rooms.
+    private(set) var interiors: InteriorField?
 
     private var heightTex: MTLTexture!
     private var coverTex: MTLTexture!
@@ -264,6 +268,7 @@ final class WorldStream {
             print(String(format: "water mesh in %.2fs", Date().timeIntervalSince(tw)))
         }
         writeUniforms()
+        interiors = InteriorField(device: device, city: city)
         facades = FacadeStream(device: device, queue: queue, library: library, city: city)
         doors = DoorStream(device: device, queue: queue, library: library, city: city)
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
@@ -835,7 +840,7 @@ final class WorldStream {
                     var drawn = -1
                     if let m = chunkMeshes[chunk][desired] {
                         drawn = desired
-                        sceneDraws.append(Draw(mesh: m, start: 0, count: desired == 1 && d < WorldStream.treeModelRange ? m.treeStart : m.indexCount,
+                        sceneDraws.append(Draw(mesh: m, start: 0, count: (desired == 1 && d < WorldStream.treeModelRange) || (desired == 0 && d > WorldStream.dressRange) ? m.treeStart : m.indexCount,
                                                chunk: chunk, lod: desired))
                     } else if let m = chunkMeshes[chunk][1 - desired] {
                         drawn = 1 - desired
@@ -881,7 +886,7 @@ final class WorldStream {
                 let d = distance(eye, c.bounds)
                 if let mesh {
                     lastUsed[chunk] = frameIndex
-                    let withTrees = !(lodUsed == 1 && d < WorldStream.treeModelRange)
+                    let withTrees = lodUsed != 0 && !(lodUsed == 1 && d < WorldStream.treeModelRange)
                     shadowDraws[ci].append(Draw(mesh: mesh, start: 0, count: withTrees ? mesh.indexCount : mesh.treeStart, chunk: chunk, lod: lodUsed))
                 } else {
                     let r = (chunk / cps / WorldStream.regionSize) * rps + (chunk % cps) / WorldStream.regionSize
@@ -1020,6 +1025,7 @@ final class WorldStream {
         let st = damage.current
         damageRevision = st.revision
         syncHoles(st)
+        interiors?.sync(fallen: st.fallen, structure: city.structure)
         // Buildings that have changed: what they reach is built again.
         var changed: [AABB] = []
         // (A street light down is still in its chunk's mesh, and bent there: `syncLights`.)

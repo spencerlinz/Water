@@ -361,6 +361,9 @@ static float3 torchLight(float3 world, float3 N, float3 V, float NoV, float roug
     return sum;
 }
 
+// The insides of buildings: `roomLight` for anything in one, `roomFinish` for its own floors, walls, ceilings and stairs.
+#include "Gfx/Interiors.msl"
+
 /// The anti-mech suit's glowing seams, at a point on the body as it was bound (x forward, y up, z right, in metres):
 /// a line down the outside of each leg, rings at the knees and the hips, and a band round each upper arm. How much of
 /// a seam is here, 0 to 1, soft at its edges.
@@ -609,6 +612,9 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     // A mech: its plates, wear and dirt (Shaders/Gfx/Mech.msl).
     float3 mechGlow = 0.0;
     bool mechLit = draw.mech.x > 0.5 && mechSurface(albedo, rough, metal, ao, sceneSpecular, N, mechGlow, in, camDist, draw, frame, emissiveTex, mechGrunge, mechDecals);
+    // Indoors: lit by the room (`room.k` how far in).
+    RoomLight room = roomLight(in.world, normalize(in.normal), N, V, rough, true, frame, sky);
+    in.light.a *= 1.0 - room.k;
     // Out in the rain: wet, and the map's own floors (drawn without a model's baked light) with puddles on them.
     if (frame.weather.x > 0.0 && draw.viewModel < 0.5) {
         rainSurface(albedo, rough, sceneSpecular, N, normalize(in.normal), in.world, in.light.a, camDist,
@@ -648,6 +654,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         ambient = mix(ambient, float3(ambientLum), 0.45);
     }
     color += diffuseColor * ambient * skyVis * ao;
+    color += diffuseColor * room.ambient * room.k * ao;
 
     // Cheap environment reflection (split-sum analytic approximation)
     float3 R = reflect(-V, N);
@@ -666,12 +673,14 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     // creases (the baked visibility counts twice).
     if (skin) env = float3(dot(env, float3(0.3, 0.6, 0.1))) * 0.6 * skyVis;
     color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * skyVis * ao;
+    color += room.env * (F0 * ab.x + ab.y * spec) * room.k * ao * (skin ? 0.4 : 1.0);
+    if (room.k > 0.0) color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.2), F0, float3(0.0), spec) * room.k * ao;
 
     // Baked interior lamps
     color += diffuseColor * in.light.rgb * ao;
 
     // The street lights at night.
-    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) color += nightLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao;
+    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) color += nightLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao * mix(1.0, room.open, room.k);
     // Gun lights.
     if (frame.torchInfo.x > 0.0) color += torchLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
 
@@ -1185,6 +1194,9 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float3 toCam = frame.cameraPos - world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
+    // Indoors: lit by the room, and out of the rain.
+    RoomLight room = roomLight(world, geomN, N, V, rough, false, frame, sky);
+    if (room.k > 0.0) skyVis = 0.0;
     if (frame.weather.x > 0.0) rainSurface(albedo, rough, specular, N, geomN, world, skyVis, camDist, true, frame);
     float NoV = clamp(dot(N, V), 1e-3, 1.0);
     float3 F0 = mix(float3(0.04 * specular), albedo, metal);
@@ -1193,13 +1205,14 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float shadow = shadowAt(world, geomN, frame.sunDir, camDist, frame, shadowMap);
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     if (frame.nightInfo.x + frame.nightInfo.y > 0.0) {
-        color += nightLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl;
+        color += nightLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl * room.open;
         // Wet through, a road shows the lamps down the street.
-        if (rough < 0.4 && N.y > 0.5 && frame.lampInfo.x > 0.0) {
+        if (room.k <= 0.0 && rough < 0.4 && N.y > 0.5 && frame.lampInfo.x > 0.0) {
             color += nightGleam(world, reflect(-V, N), rough, frame) * (F0 + (1.0 - F0) * pow(1.0 - NoV, 5.0)) * occl;
         }
     }
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
+    if (room.k > 0.0) return applyFog(color + roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V, frame.gfx.x > 1.5) * occl, world, camDist, frame);
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += diffuseColor * ambient * skyVis * occl;
     float3 R = reflect(-V, N);
@@ -1572,6 +1585,21 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     uint fac = (in.info >> 16) & 0xFFu;
     float3 Ng = normalize(in.normal);
     bool side = abs(Ng.y) < 0.5;
+    float nook = 1.0;
+    if ((fac & 15u) == 0u) {
+        // The inside of a building has finishes and light of its own (Gfx/Interiors.msl).
+        float3 albedo, N, emit = float3(0.0);
+        float rough, metal, specular, occl;
+        if (roomFinish(in.world, Ng, in.uv, in.facade, mat, tint, fac >> 4, city.tint[tint].rgb, frame, albedo, N, rough, metal, specular, occl, emit, nook)) {
+            wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
+            if (soot > 0.0) {
+                scorch(albedo, rough, specular, soot);
+                emit *= 1.0 - soot;
+            }
+            if (burnt > 0.0) emit += emberGlow(in.world, frame.time) * burnt;
+            return float4(roomShade(albedo, rough, metal, specular, occl, emit, N, in.world, Ng, frame, sky, shadowMap), 1.0);
+        }
+    }
     float4 mp = city.mat[mat];
     float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
     float3 albedo = albedoArr.sample(linearRepeat, tuv, mat).rgb * city.tint[tint].rgb;
@@ -1586,6 +1614,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     uint style = fac & 15u;
     float3 emit = float3(0.0);
     float4 windows = 0.0;
+    occl *= nook;
     if (style == 15u && side) {
         // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
         uint mask = fac >> 4;

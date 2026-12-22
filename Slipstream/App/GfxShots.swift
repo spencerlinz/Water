@@ -7,8 +7,9 @@ import simd
 ///
 /// The list is `Tools/gfx/views.txt` (or `--spec`), a line a view: `name | weather | eye x,y,z | target x,y,z [| fov]`.
 /// The weather is a `Weather.key`, or `own` for the map's own light. A `y` of `~h` is h metres over the ground there (over a
-/// floor or a roof, if one is above it). `--only` keeps the views whose name holds the text. Prints each view's median time on
-/// the GPU over 40 frames, which only means something with nothing else drawing.
+/// floor or a roof, if one is above it). An eye of `room <kind> <n> <floor>` stands in a corner of that floor of the nth
+/// building with such a room there (`RoomKind`), looking across it (the target says how much further up). `--only`
+/// keeps the views whose name holds the text. Prints each view's median time on the GPU over 40 frames, which only means something with nothing else drawing.
 enum GfxShots {
     struct View {
         var name: String
@@ -44,12 +45,22 @@ enum GfxShots {
             }
             return Float(n[1]).map { float3(x, $0, z) }
         }
+        /// A corner of a room, and a point across it.
+        func room(_ s: String) -> (float3, float3)? {
+            let f = s.split(separator: " ")
+            guard f.count == 4, f[0] == "room", let k = RoomKind.allCases.first(where: { "\($0)" == f[1] }), let n = Int(f[2]), let at = Int(f[3]) else { return nil }
+            return InteriorBuilding.corner(of: k, n, floor: at, in: map.city)
+        }
         var views: [View] = []
         let only = value("--only")
         for line in text.split(separator: "\n") where !line.hasPrefix("#") {
             let f = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            if let only, f.count > 0, !f[0].contains(only) { continue }
+            if f.count >= 4, let (eye, across) = room(f[2]) {
+                views.append(View(name: f[0], weather: Weather(key: f[1]), eye: eye, target: across + float3(0, Float(f[3]) ?? 0, 0), fov: f.count > 4 ? Float(f[4]) ?? 80 : 80))
+                continue
+            }
             guard f.count >= 4, let eye = point(f[2]), let target = point(f[3]) else { continue }
-            if let only, !f[0].contains(only) { continue }
             views.append(View(name: f[0], weather: Weather(key: f[1]), eye: eye, target: target, fov: f.count > 4 ? Float(f[4]) ?? 70 : 70))
         }
 

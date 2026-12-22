@@ -887,7 +887,79 @@ final class MapBuilder {
                 }
             }
         }
-        print(String(format: "light bake: %.2fs", Date().timeIntervalSince(start)))
+        let direct = Date()
+        if !InteriorField.off { bounce(buckets: &buckets, world: world) }
+        print(String(format: "light bake: %.2fs, %.2f of it what comes back off things", Date().timeIntervalSince(start), Date().timeIntervalSince(direct)))
+    }
+
+    /// Light off what is round it, for what sees little of the sky: a ceiling is lit by its floor. Each point's rays land
+    /// on others whose own light has just been worked out, kept by the two metre cube they are in.
+    private static func bounce(buckets: inout [Bucket], world: World) {
+        var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
+        for b in buckets { for v in b.verts { let p = float3(v.px, v.py, v.pz); lo = simd_min(lo, p); hi = simd_max(hi, p) } }
+        guard lo.x < hi.x else { return }
+        let cell: Float = 2
+        let n = SIMD3<Int32>((hi - lo) / cell) &+ 1
+        let total = Int(n.x) * Int(n.y) * Int(n.z)
+        guard total < 6_000_000 else { return }
+        func at(_ p: float3) -> Int {
+            let i = simd_clamp(SIMD3<Int32>((p - lo) / cell), SIMD3(repeating: 0), n &- 1)
+            return (Int(i.y) * Int(n.z) + Int(i.z)) * Int(n.x) + Int(i.x)
+        }
+        // rgb the lamps' light, w the sky's; and how many points there are.
+        var light = [float4](repeating: .zero, count: total), count = [Float](repeating: 0, count: total)
+        for b in buckets {
+            for v in b.verts {
+                let i = at(float3(v.px + v.nx * 0.05, v.py + v.ny * 0.05, v.pz + v.nz * 0.05))
+                light[i] += float4(v.lr, v.lg, v.lb, v.ao)
+                count[i] += 1
+            }
+        }
+        for i in 0..<total where count[i] > 0 { light[i] /= count[i] }
+        // The middle of a big face has no points of its own: as its neighbours are.
+        for _ in 0..<3 {
+            let was = light, had = count
+            for y in 0..<Int(n.y) {
+                for z in 0..<Int(n.z) {
+                    for x in 0..<Int(n.x) {
+                        let i = (y * Int(n.z) + z) * Int(n.x) + x
+                        if had[i] > 0 { continue }
+                        var sum = float4.zero, k: Float = 0
+                        for dz in -1...1 {
+                            for dx in -1...1 where x + dx >= 0 && x + dx < Int(n.x) && z + dz >= 0 && z + dz < Int(n.z) {
+                                let j = i + dz * Int(n.x) + dx
+                                if had[j] > 0 { sum += was[j]; k += 1 }
+                            }
+                        }
+                        if k > 0 { light[i] = sum / k; count[i] = 1 }
+                    }
+                }
+            }
+        }
+        let dirs = hemisphereSamples(16)
+        for bi in buckets.indices where !buckets[bi].verts.isEmpty {
+            let many = buckets[bi].verts.count
+            buckets[bi].verts.withUnsafeMutableBufferPointer { ptr in
+                let verts = ptr.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: many) { i in
+                    let v = verts[i]
+                    guard v.ao < 0.42 else { return }
+                    let normal = float3(v.nx, v.ny, v.nz), p = float3(v.px, v.py, v.pz) + normal * 0.03
+                    let t = abs(normal.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), normal)), b = cross(normal, t)
+                    var sum = float4.zero
+                    for d in dirs {
+                        let w = t * d.x + normal * d.y + b * d.z
+                        if let h = world.raycast(origin: p, dir: w, maxT: 30) { sum += light[at(h.position + h.normal * 0.05)] }
+                    }
+                    sum /= Float(dirs.count)
+                    // (Never so much that it counts as out in the rain.)
+                    verts[i].ao = Swift.max(v.ao, Swift.min(v.ao + sum.w * 0.8 + 0.16, 0.29))
+                    verts[i].lr += sum.x * 0.4
+                    verts[i].lg += sum.y * 0.36
+                    verts[i].lb += sum.z * 0.3
+                }
+            }
+        }
     }
 }
 

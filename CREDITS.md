@@ -161,3 +161,7 @@ they are mixed by) is made by `Tools/blender/build_ground_scatter.py` and `Tools
 stones, clods, beds, cracks and stains all modelled or computed by the scripts. The leaves in it are cut from ambientCG's
 [LeafSet009](https://ambientcg.com/view?id=LeafSet009) and [LeafSet030](https://ambientcg.com/view?id=LeafSet030) (CC0), and
 the fine grain of the bare rock follows Poly Haven's [rock face 01](https://polyhaven.com/a/rock_face_01) (CC0).
+
+The finishes of rooms (`Assets/textures/rooms/`: floorboards, planks, carpet tile, ceiling tile, paint, terrazzo, stone, vinyl,
+glazed tile, veneer, wallpaper, block, roof deck, a rug, a concrete floor and beadboard) are original work, drawn from
+nothing but noise by `Tools/gfx/interior_textures.py`, and are CC0.

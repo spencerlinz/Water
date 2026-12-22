@@ -1244,6 +1244,7 @@ extension KitIndustrial {
     /// A storeroom or supply closet for rooms from 3 x 3 m: boltless shelving along the walls, a pallet of stock, drums, a stack of
     /// pallets, a hopper. Keeps the middle open.
     static func furnishStockroom(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S
         let start = ctx.boxesAdded
         let wall: [Item] = [item(1.8) { binShelf($0, width: 1.8) }, item(1.2) { binShelf($0, width: 1.2) }, item(1.8) { binShelf($0, width: 1.8) },
@@ -1266,6 +1267,7 @@ extension KitIndustrial {
     /// aisle, loose pallet loads staged in the open lanes, and in big rooms (22 m and longer) a floor-marked staging yard at one
     /// end with a grid of loads and a second forklift. Hanging lamps along the aisles. Narrower rooms get a stockroom.
     static func furnishWarehouse(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         if S < 5 { furnishStockroom(room, ctx); return }
@@ -1349,6 +1351,7 @@ extension KitIndustrial {
     /// presses, a press, a CNC centre, a welding bay) along the other, an island of benches in the middle of wide shops, a parts
     /// cage at one end, gas bottles and a compressor at the other, drums and cabinets in between. Ducts and lamps overhead.
     static func furnishWorkshop(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         let bench: [Item] = [item(2.0) { workbench($0, width: 2.0) }, item(2.0) { workbench($0, width: 2.0) }, item(1.6) { workbench($0, width: 1.6) },
@@ -1386,6 +1389,7 @@ extension KitIndustrial {
     /// wall, rows of staged pallet loads (with lanes kept open in front of every door), conveyors, a parts cage, hoppers and shelves
     /// along the far wall, forklifts and pallet jacks working the floor, a safety station. Ducts and lamps overhead.
     static func furnishLoadingBay(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         if S < 6 { furnishStockroom(room, ctx); return }
@@ -1431,6 +1435,7 @@ extension KitIndustrial {
     /// and a clear apron either side; engine stands, ground power units, scissor lifts, access stands, tool chests, benches and gas
     /// bottles along the walls and scattered in the open; shelving and racks on the end walls. Lamps and ducts overhead.
     static func furnishHangar(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         var plane = false
@@ -1465,6 +1470,7 @@ extension KitIndustrial {
     /// along the walls and, in garages 8 m across and wider, two-post car lifts in clear 4.8 m bays down the middle (park cars from
     /// the vehicles kit in them). Engine stands and hoppers fill the gaps.
     static func furnishGarage(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         let wall: [Item] = [item(2.0) { workbench($0, width: 2.0) }, item(0.8) { toolChest($0) }, item(0.8) { toolChest($0, paint: .blue) },

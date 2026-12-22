@@ -101,6 +101,8 @@ final class GameMap {
     var props: [PropPlacement] = []
     var stencils: [StencilPlacement] = []
     var lamps: [Lamp] = []
+    /// A night of its own, lit by its lamps point by point (`NightLights`), not baked into what they stand among.
+    var nightLit: Bool { id == .timberfallNight }
     /// The prop each lamp shines out of (`World.fixture(of:)`), once the props collide.
     var lampFixtures: [Int?] = []
     /// The barrels as drawn, by their place in `props`: drawn each frame where they are now, while they stand, not with
@@ -452,9 +454,13 @@ final class MapBuilder {
                 let vis = map.world.skyVisibility(at: top, samples: samples)
                 map.barrelItems[k] = DrawItem(model: model, matrix: m, baked: float4(0, 0, 0, vis * 0.85 + 0.05))
             }
+            renderer.night.load(map, textures: renderer.textures)
             return []
         }
         renderer.detachCity()
+        renderer.night.load(map, textures: renderer.textures)
+        // (A night's lamps light each point as it is drawn: none of them is baked.)
+        let lamps = map.nightLit ? [] : map.lamps
         // Props first: their colliders also shadow the bake.
         var items: [DrawItem] = []
         let samples = hemisphereSamples(32)
@@ -477,7 +483,7 @@ final class MapBuilder {
             // A rock or a bush under the trees is in their shade; a tree's own top is not.
             if let shade = map.groundShade, model.bounds.max.y * p.scale < 3.5 { vis *= shade(p.position.x, p.position.z) }
             var lamp = float3.zero
-            for (k, l) in map.lamps.enumerated() {
+            for (k, l) in lamps.enumerated() {
                 let d = length(l.position - top)
                 if d < l.radius && map.world.lampReaches(top, l, fixture: fixtures[k]) {
                     let f = saturate(1 - d / l.radius)
@@ -508,7 +514,7 @@ final class MapBuilder {
             // Only what lies on the ground: a roof or a tower's floor is above the leaves' shade or out of it.
             shade = { p in p.y < terrain.height(p.x, p.z) + 0.6 ? under(p.x, p.z) : 1 }
         }
-        bake(buckets: &buckets, world: map.world, lamps: map.lamps, fixtures: fixtures, shade: shade)
+        bake(buckets: &buckets, world: map.world, lamps: lamps, fixtures: fixtures, shade: shade)
 
         var allVerts: [Vertex] = []
         var allIndices: [UInt32] = []
@@ -543,7 +549,7 @@ final class MapBuilder {
             let up = s.up * s.height * 0.5
             let right = normalize(cross(s.up, s.normal)) * s.height * 0.5 * aspect
             let c = s.center + s.normal * 0.012
-            let col = s.color * float4(s.color.w, s.color.w, s.color.w, 1) * float4(0.34, 0.34, 0.34, 1)
+            let col = s.color * float4(s.color.w, s.color.w, s.color.w, 1) * float4(float3(repeating: map.nightLit ? 0.03 : 0.34), 1)
             func v(_ p: float3, _ u: Float, _ vv: Float) -> ParticleVertex {
                 ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: vv, mode: 2, r: col.x, g: col.y, b: col.z, a: col.w)
             }

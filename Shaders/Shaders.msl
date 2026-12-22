@@ -336,23 +336,7 @@ static void rainSurface(thread float3 &albedo, thread float &rough, thread float
     N = normalize(mix(N, flat, puddle));
 }
 
-// The street lights near the eye at night (`frame.lampPos`): light with no shadow, falling off with distance and gone at
-// each one's reach.
-static float3 cityLampLight(float3 world, float3 N, float3 V, float NoV, float rough, float3 F0, float3 diffuseColor, float spec,
-                            constant FrameUniforms &frame) {
-    float3 sum = 0.0;
-    int n = int(frame.lampInfo.x);
-    for (int k = 0; k < n; ++k) {
-        float3 d = frame.lampPos[k].xyz - world;
-        float d2 = dot(d, d);
-        float r = frame.lampPos[k].w;
-        if (d2 >= r * r) continue;
-        float fall = 1.0 - d2 / (r * r);
-        fall = fall * fall / (d2 + 1.0);
-        sum += brdf(d * rsqrt(max(d2, 1e-4)), frame.lampColor[k].rgb * fall, N, V, NoV, max(rough, 0.1), F0, diffuseColor, spec);
-    }
-    return sum;
-}
+#include "Gfx/Night.msl"
 
 // Gun lights (`frame.torchPos`): a cone from the lens, soft at its edge, falling off with the square of the distance and
 // gone at its reach. No shadow: the reach is short enough that light through a wall stays a faint spill.
@@ -687,7 +671,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     color += diffuseColor * in.light.rgb * ao;
 
     // The street lights at night.
-    if (frame.lampInfo.x > 0.0) color += cityLampLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao;
+    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) color += nightLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao;
     // Gun lights.
     if (frame.torchInfo.x > 0.0) color += torchLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
 
@@ -1208,7 +1192,13 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float spec = mix(specular, 1.0, metal);
     float shadow = shadowAt(world, geomN, frame.sunDir, camDist, frame, shadowMap);
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
-    if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl;
+    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) {
+        color += nightLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl;
+        // Wet through, a road shows the lamps down the street.
+        if (rough < 0.4 && N.y > 0.5 && frame.lampInfo.x > 0.0) {
+            color += nightGleam(world, reflect(-V, N), rough, frame) * (F0 + (1.0 - F0) * pow(1.0 - NoV, 5.0)) * occl;
+        }
+    }
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += diffuseColor * ambient * skyVis * occl;
@@ -1602,6 +1592,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
             rough = 0.8;
             metal = 0.0;
             specular = 0.5;
+            if (frame.nightInfo.y > 0.0) emit += nightArt(albedo, tint, in.world, frame);
         }
     } else if (style != 0u && side) {
         windows = towerWindows(in, Ng, fac, mat, frame, city, sky, shadowMap, albedo) * (1.0 - soot);
@@ -1618,9 +1609,9 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
         float top = max(max(albedo.r, albedo.g), albedo.b);
         bool white = top - min(min(albedo.r, albedo.g), albedo.b) < 0.12 * top;
         if (white) {
-            emit += float3(1.0, 0.78, 0.5) * 14.0 * smoothstep(0.4, 0.6, frame.weather.z);
+            if (frame.weather.z > 0.4) emit += nightLens(in.world, frame) * smoothstep(0.4, 0.6, frame.weather.z);
         } else {
-            emit += albedo / max(top, 0.02) * (1.5 + 5.0 * frame.weather.z);
+            emit += nightSignal(in.world, albedo, frame);
         }
     }
     float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
@@ -1779,9 +1770,6 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         ids[0] = t; ids[1] = t; ids[2] = t; ids[3] = t;
         beyond = true;
     }
-    // How much of it is street (asphalt, sidewalk, plaza, parking): lit by street lights at night.
-    float street = 0.0;
-    for (int k = 0; k < 4; ++k) street += (ids[k] == 4u || ids[k] == 5u || ids[k] == 6u || ids[k] == 13u) ? 0.25 : 0.0;
     GroundSample s;
     if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
         s = groundSample(ids[0], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
@@ -1811,15 +1799,6 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     }
     float3 ground = shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap);
     if (burnt > 0.0) ground += emberGlow(in.world, frame.time) * burnt * 0.7;
-    // At night, the streets further off than the street lights drawn one by one (`frame.lampPos`): lit as they are on
-    // average, warm, and fogged as the rest.
-    if (street > 0.0 && frame.weather.z >= 0.5) {
-        float camDist = length(frame.cameraPos - in.world);
-        float far = smoothstep(55.0, 130.0, camDist) * smoothstep(0.5, 0.8, frame.weather.z);
-        float keep = 1.0 - fogAmount(in.world, camDist, frame);
-        float pools = 0.55 + 0.45 * weatherNoise(in.world.xz / 26.0);
-        ground += s.albedo * float3(1.0, 0.72, 0.45) * (0.9 * street * far * keep * pools);
-    }
     return float4(ground, 1.0);
 }
 
@@ -1863,3 +1842,6 @@ fragment float4 resample_fs(SkyOut in [[stage_in]],
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     return src.sample(linearClamp, uv, level(lod));
 }
+
+#include "Gfx/Neon.msl"
+#include "Gfx/NightAir.msl"

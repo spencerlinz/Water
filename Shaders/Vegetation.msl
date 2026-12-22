@@ -159,6 +159,7 @@ static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, floa
     color += albedo * albedo * 2.2 * frame.sunColor * back * translucency * shadow * mix(0.4, 1.0, ao) / M_PI_F;
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += albedo * ambient * ao;
+    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) color += nightLeaves(world, N, albedo, translucency, frame) * ao;
     return applyFog(color, world, camDist, frame);
 }
 

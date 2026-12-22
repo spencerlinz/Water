@@ -312,6 +312,7 @@ struct AustinFeatures {
     struct Rows {
         let x0: Float, x1: Float, z0: Float, z1: Float
         let pitch: Float, flat: Float, keep: Float
+        let walled: Bool
         let count: Int
         /// How high each street is, every two metres from `x0`.
         let line: [[Float]]
@@ -331,7 +332,7 @@ struct AustinFeatures {
             let pitch = AustinGenerator.rowPitch(d.kind)
             let n = Int((d.x1 - d.x0) / 2) + 2
             return Rows(x0: d.x0, x1: d.x1, z0: d.z0, z1: d.z1, pitch: pitch, flat: pitch * 0.5 - (d.kind == .mansions ? 35 : d.kind == .warehouses ? 15 : 10),
-                        keep: d.kind == .mansions ? 0.3 : 0.22, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
+                        keep: d.kind == .mansions ? 0.3 : 0.22, walled: d.kind != .mansions, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
         }
     }
 
@@ -341,10 +342,20 @@ struct AustinFeatures {
         var h = s
         for r in near where x >= r.x0 && x <= r.x1 {
             let k = Swift.min(Swift.max(Int((z - r.z0) / r.pitch), 0), r.count - 1)
-            let dz = abs(z - (r.z0 + r.pitch * (Float(k) + 0.5)))
+            let from = z - (r.z0 + r.pitch * (Float(k) + 0.5)), dz = abs(from)
             let f = (x - r.x0) / 2, i = Int(f)
             let street = r.line[k][i] + (r.line[k][i + 1] - r.line[k][i]) * (f - Float(i))
-            let amount = smoothstep(0, 18, Swift.min(x - r.x0, r.x1 - x)) * smoothstep(0, 12, Swift.min(z - r.z0, r.z1 - z)) * (1 - smoothstep(r.flat, r.pitch * 0.5, dz))
+            // Where the row behind is a storey or less up or down, the back gardens meet at a wall here and there
+            // (`AustinGenerator.gardenWalls`), and are level right up to it.
+            var edge: Float = 0
+            let next = from > 0 ? k + 1 : k - 1
+            if next >= 0, next < r.count, r.walled {
+                let other = r.line[next][i] + (r.line[next][i + 1] - r.line[next][i]) * (f - Float(i)), step = abs(other - street) * (1 - r.keep)
+                edge = smoothstep(1.0, 1.4, step) * (1 - smoothstep(2.9, 3.4, step)) * smoothstep(-0.1, 0.12, Noise.value(x / 34, Float(Swift.max(k, next)) * 7.3 + r.z0 / 50, seed: 93))
+            }
+            let half = r.pitch * 0.5
+            let amount = smoothstep(0, 18, Swift.min(x - r.x0, r.x1 - x)) * smoothstep(0, 12, Swift.min(z - r.z0, r.z1 - z))
+                * (1 - smoothstep(r.flat + (half - 0.5 - r.flat) * edge, half + 4 * edge, dz))
             h += (street + r.keep * (s - street) - s) * amount
         }
         let benched: Float = compact ? smoothstep(-840, -960, x) : smoothstep(-1190, -1420, x)
@@ -391,6 +402,8 @@ final class AustinGrading {
         var near: [[(at: Float, other: Street, base: Float)]] = []
         /// Whether the land beside it moves with it.
         var leads = true
+        /// Where a creek goes under it: how far along it.
+        var culverts: [Float] = []
         /// Heights it must be at: a bridge's ends.
         var pins: [(at: Float, y: Float)] = []
         let deepest: Float
@@ -608,7 +621,10 @@ final class AustinGrading {
                 let fade = 1 - smoothstep(c.other.half + 4, c.other.half + 22, abs(s - c.at))
                 if fade > 0 { y += simd_clamp(c.other.y(c.other.nearest(p).along) - c.base, -3, 3) * fade }
             }
-            let w: Float = d <= 0 ? 1 : 1 - smoothstep(0, simd_clamp(abs(y - g.h[at]) / AustinGrading.bank, 3.5, AustinGrading.reach), d)
+            var bank = simd_clamp(abs(y - g.h[at]) / AustinGrading.bank, 3.5, AustinGrading.reach)
+            // (Upright behind a culvert's headwall.)
+            for c in r.culverts { bank = 3.5 + (bank - 3.5) * smoothstep(6, 13, abs(s - c)) }
+            let w: Float = d <= 0 ? 1 : 1 - smoothstep(0, bank, d)
             guard w > 0 else { return }
             let q = w * w * w * r.weight / 300
             weight[at] = float3(weight[at].x + q, weight[at].y + q * y, Swift.max(weight[at].z, w))
@@ -651,6 +667,7 @@ extension AustinGenerator {
         pinBridge(rail)
         grading.streets.append(rail)
         grading.settle()
+        findCulverts(grading.streets)
 
         city.fillHeightRows { z, x0, step, out, n in
             let row = AustinRelief.Row(z, compact: compact)
@@ -675,6 +692,18 @@ extension AustinGenerator {
 
     /// A street that goes over the river comes down to its bridge's deck at both banks.
     private func pinBridge(_ s: AustinGrading.Street) {
+        // MoPac over Barton Creek's canyon: as high at one rim as at the other (`canyonBridge`).
+        let compact = plan.kind == .compact
+        if s.half > 15, s.points[0].x == (compact ? -800 : -1150), s.points[0].x == s.points[1].x {
+            var mid: Float = 0, best = Float.greatestFiniteMagnitude
+            for z in stride(from: Float(compact ? 520 : 900), through: compact ? 780 : 1300, by: 2) {
+                let d = AustinLand.distance(float2(s.points[0].x, z), AustinLand.creek).d
+                if d < best { best = d; mid = z }
+            }
+            let at = [mid - 75, mid + 75].map { abs($0 - s.points[0].y) }, y = (s.y(at[0]) + s.y(at[1])) * 0.5 + 1
+            for i in s.land.indices where abs(Float(i) * s.step - (at[0] + at[1]) * 0.5) <= 77 { s.land[i] = y }
+            for a in at { s.pins.append((a, y)) }
+        }
         let river = AustinLand.river
         var spans: [(Int, Int)] = [], from = -1, wet = false
         for i in s.land.indices {

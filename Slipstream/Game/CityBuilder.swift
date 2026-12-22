@@ -51,6 +51,8 @@ final class CityBuilder {
     let occSize: Int
 
     static let wall: Float = 0.3
+    /// Whether its buildings are made for streets on hills (`BuildingBase.swift`): Austin's are.
+    var onSlopes = false
 
     init(city: CityModel, terrain: Terrain, seed: UInt64) {
         self.city = city
@@ -368,7 +370,7 @@ final class CityBuilder {
                 let threshold = { (c: Float) -> Float in
                     base - (xWall ? self.ground(mid + c, side == .north ? s.z0 - 0.8 : s.z1 + 0.8) : self.ground(side == .west ? s.x0 - 0.8 : s.x1 + 0.8, mid + c))
                 }
-                if threshold(0) > 1.3 { candidates.sort { threshold($0) + abs($0) * 0.02 < threshold($1) + abs($1) * 0.02 } }
+                if onSlopes && threshold(0) > 1.3 { candidates.sort { threshold($0) + abs($0) * 0.02 < threshold($1) + abs($1) * 0.02 } }
                 for c in candidates {
                     let at = mid + c
                     // In local coordinates, is the inside of this door in the stairwell?

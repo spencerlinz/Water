@@ -146,6 +146,7 @@ final class AustinGenerator {
     var jumpTowers: [JumpTower] = []
     var landmarkPrisms: [Prism] = []
     var rng = SplitMix(0xA0571)
+    var culverts: [Culvert] = []
     /// Which Austin: the whole city, or the compact one (`AustinCompactMap.swift`).
     let plan: AustinPlan
 
@@ -166,10 +167,12 @@ final class AustinGenerator {
         terrain = city.makeTerrain()
         let t1 = Date()
         b = CityBuilder(city: city, terrain: terrain, seed: 0x5EED_A057)
+        b.onSlopes = true
         baseCover()
         let t2 = Date()
         markWater()
         roads()
+        markDraws()
         let t3 = Date()
         bridges()
         interstate()
@@ -182,6 +185,7 @@ final class AustinGenerator {
         mueller()
         railway()
         neighborhoods()
+        dressDraws()
         mountBonnell()
         // Furnishing and decorating, section by section (`Decor/`), before the forests fill what's left.
         DecorPass.run(b)
@@ -195,6 +199,7 @@ final class AustinGenerator {
         b.fixture { movement() }
         layout()
         let t5 = Date()
+        city.leanCars()
         city.finalize()
         city.structure = CityStructure(city: city, recorder: b.structure)
         FacadePlanner.plan(b)
@@ -1457,27 +1462,7 @@ final class AustinGenerator {
         }
         b.addLoot(float3(peak.x, base + 0.05, peak.y), tier: 3)
         // Steps down the east side to the road.
-        var p = peak + float2(9, 0)
-        var y = base
-        let road = plan.bonnellRoad
-        let dir = normalize(road - p)
-        var stepsLeft = 400
-        // Austin Compact's road is nearer the top: steeper steps, and never on past the road.
-        let rise: Float = plan.kind == .compact ? 0.42 : 0.2
-        while stepsLeft > 0 {
-            let next = p + dir * 0.9
-            let target = g(next.x, next.y)
-            if y - target < 0.05 && length(road - next) < 20 { break }
-            if plan.kind == .compact && dot(road - next, dir) < 0 { break }
-            // Each step drops at most `rise` and never floats more than that over the ground.
-            let ny = Swift.max(target, y - rise)
-            let lo2 = Swift.min(g(p.x, p.y), target) - 0.5
-            b.box(Swift.min(p.x, next.x) - 0.9, Swift.max(p.x, next.x) + 0.9, Swift.min(p.y, next.y) - 0.9, Swift.max(p.y, next.y) + 0.9, lo2, ny, .ashlar,
-                  tint: CityTint.limestone, flags: CityBox.solid | CityBox.small | CityBox.noBottom)
-            p = next
-            y = ny
-            stepsLeft -= 1
-        }
+        hillSteps(from: peak + float2(8, 0), height: base, to: plan.bonnellRoad)
         pois.append(PointOfInterest(name: "Mount Bonnell", center: float3(peak.x, base, peak.y), radius: 170, tier: 2))
         let gb = plan.greenbelt
         pois.append(PointOfInterest(name: "Barton Creek Greenbelt", center: float3(gb.at.x, g(gb.at.x, gb.at.y), gb.at.y), radius: gb.radius, tier: 0))

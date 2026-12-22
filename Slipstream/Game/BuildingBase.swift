@@ -8,12 +8,12 @@ extension CityBuilder {
     /// How much the ground may fall under a building before the place is no good for it: a house's lot less than a
     /// block of flats', whose lowest storey can be all plinth on the downhill side.
     func steepestLot(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float) -> Float {
-        Swift.min(x1 - x0, z1 - z0) > 15 ? 6.2 : 3.5
+        onSlopes && Swift.min(x1 - x0, z1 - z0) > 15 ? 6.2 : 3.5
     }
 
     /// The foundation, from under the lowest ground up to the ground floor.
     func plinth(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, low glo: Float, top base: Float, wall mat: CityMat, tint: UInt8) {
-        guard base - glo > 1.5 else {
+        guard onSlopes, base - glo > 1.5 else {
             box(x0, x1, z0, z1, glo - 0.6, base, .concrete, tint: CityTint.darkConcrete, flags: CityBox.solid | CityBox.noBottom)
             return
         }
@@ -62,7 +62,7 @@ extension CityBuilder {
         }
         let drop = base - ground(at, 0.8)
         guard drop > 0.28 else { return }
-        if drop < 1.3 {
+        if drop < 1.3 || !onSlopes {
             let count = Int((drop / 0.24).rounded(.up))
             for k in 0..<count { put(at - 1.0, at + 1.0, Float(k) * 0.32, Float(k + 1) * 0.32, base - Float(k + 1) * drop / Float(count + 1)) }
             return

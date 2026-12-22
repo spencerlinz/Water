@@ -1536,6 +1536,10 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
                    thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
                    thread float &occl, thread float3 &emit);
 
+// Gfx/Towers.msl: the windows of the buildings seen from afar.
+static float4 towerWindows(CityOut in, float3 Ng, uint fac, uint mat, constant FrameUniforms &frame, constant CityUniforms &city,
+                           texture2d<float> sky, depth2d_array<float> shadowMap, thread float3 &albedo);
+
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
@@ -1601,6 +1605,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
 
     uint style = fac & 15u;
     float3 emit = float3(0.0);
+    float4 windows = 0.0;
     if (style == 15u && side) {
         // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
         uint mask = fac >> 4;
@@ -1614,7 +1619,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
             specular = 0.5;
         }
     } else if (style != 0u && side) {
-        facadeSurface(in.world, Ng, in.uv, in.facade, fac, mat, frame, city, sky, albedo, N, rough, metal, specular, occl, emit);
+        windows = towerWindows(in, Ng, fac, mat, frame, city, sky, shadowMap, albedo) * (1.0 - soot);
     }
     if (style == 0u) wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     if (soot > 0.0) {
@@ -1634,6 +1639,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
         }
     }
     float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
+    color = color * (1.0 - windows.a) + windows.rgb;
     if (any(emit != 0.0)) {
         // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).
         float camDist = length(frame.cameraPos - in.world);
@@ -1642,6 +1648,8 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     }
     return float4(color, 1.0);
 }
+
+#include "Gfx/Towers.msl"
 
 // ------------------------------------------------------------------- terrain
 

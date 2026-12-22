@@ -23,6 +23,8 @@ final class WorldStream {
         let bytes: Int
         /// A region's far mesh: each of its chunks' index range within it, so one chunk can be drawn from it alone.
         var chunkRanges: [Int: Range<Int>] = [:]
+        /// Where its towers' faces are (`TowerLook`), in order: drawn by `pTower`.
+        var towerRanges: [Range<Int>] = []
     }
 
     /// Distance to a chunk within which it is drawn in full, and within which it is drawn as shells.
@@ -77,6 +79,12 @@ final class WorldStream {
     /// For chunks with holes blown in their walls (`CityDamage`): what is in a hole is left out, of the scene and of the
     /// shadows.
     private var pCityHoles, pCityShadowHoles: MTLRenderPipelineState?
+    /// The towers' faces (`Shaders/Gfx/Towers.msl`), and with holes in them; and the towers as they are seen in each
+    /// other's glass (`TowerLook.reflected`), and how many parts were down when that was last worked out.
+    private var pTower, pTowerHoles: MTLRenderPipelineState?
+    private var towersSeen: MTLBuffer?
+    private var towersSeenDown = -1
+    private lazy var towerBlocks = TowerLook.blocks(city, looks: mesher.looks)
     /// The same four for a chunk with street lights in it that aren't standing as they were built (`StreetLightField`).
     private var pCityLights, pCityShadowLights, pCityHolesLights, pCityShadowHolesLights: MTLRenderPipelineState?
     /// How every street light that isn't is drawn, each chunk's together, as last taken from the city's (a few buffers
@@ -295,6 +303,8 @@ final class WorldStream {
         pInst = make("inst_vs", "scene_fs")
         pInstShadow = make("inst_shadow_vs", nil)
         pCityHoles = make("city_vs", "city_holes_fs")
+        pTower = make("city_vs", "tower_fs")
+        pTowerHoles = make("city_vs", "tower_holes_fs")
         do {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "city_shadow_holes_vs")
@@ -607,7 +617,8 @@ final class WorldStream {
         guard !data.indices.isEmpty,
               let vb = device.makeBuffer(bytes: data.vertices, length: data.vertices.count * MemoryLayout<CityVertex>.stride, options: .storageModeShared),
               let ib = device.makeBuffer(bytes: data.indices, length: data.indices.count * 4, options: .storageModeShared) else { return nil }
-        return GPUMesh(vb: vb, ib: ib, indexCount: data.indices.count, treeStart: data.treeStart, bytes: vb.length + ib.length, chunkRanges: ranges)
+        return GPUMesh(vb: vb, ib: ib, indexCount: data.indices.count, treeStart: data.treeStart, bytes: vb.length + ib.length, chunkRanges: ranges,
+                       towerRanges: data.towerRanges)
     }
 
     private func build(_ key: Int) -> GPUMesh? {
@@ -626,6 +637,7 @@ final class WorldStream {
                     let start = all.indices.count
                     all.vertices.append(contentsOf: m.vertices)
                     all.indices.append(contentsOf: m.indices.map { $0 + base })
+                    all.towerRanges += m.towerRanges.map { ($0.lowerBound + start)..<($0.upperBound + start) }
                     ranges[chunk] = start..<all.indices.count
                 }
             }
@@ -1016,6 +1028,16 @@ final class WorldStream {
         props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
     }
 
+    /// Works out the towers as they are seen in each other's glass, again whenever more of the city has come down.
+    private func syncTowersSeen() {
+        let down = city.damage?.current.down
+        guard towersSeen == nil || towersSeenDown != down?.count ?? 0 else { return }
+        towersSeenDown = down?.count ?? 0
+        let rows = TowerLook.reflected(towerBlocks.head, towerBlocks.blocks, down: down)
+        // (A new buffer: frames still being drawn may be reading the old one.)
+        towersSeen = device.makeBuffer(bytes: rows, length: rows.count * MemoryLayout<float4>.stride, options: .storageModeShared)
+    }
+
     /// Takes in how the street lights that aren't as built are drawn, if that has changed.
     private func syncLights() {
         guard pCityLights != nil, pCityShadowLights != nil, let f = city.structure?.lights, let now = f.changes(since: lightRevision) else { return }
@@ -1293,6 +1315,8 @@ final class WorldStream {
             stats.triangles += gridIndexCount / 3 * nodes.count
             enc.setCullMode(.back)
         }
+        syncTowersSeen()
+        enc.setFragmentBuffer(towersSeen, offset: 0, index: 15)
         enc.setRenderPipelineState(pCity)
         var using: MTLRenderPipelineState = pCity
         func use(_ p: MTLRenderPipelineState) {
@@ -1303,17 +1327,36 @@ final class WorldStream {
             // A chunk with street lights bent or down.
             let bent = bindLights(enc, d)
             // A chunk with holes in its walls: left out of what is drawn in full, blackened on the outsides drawn from afar.
+            let holed: Bool
             if let list = holeList(d, darken: d.lod != 0), let p = bent ? pCityHolesLights : pCityHoles, let hb = holeBuffer {
                 use(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 list.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
+                holed = true
             } else {
                 use((bent ? pCityLights : nil) ?? pCity)
+                holed = false
             }
             enc.setVertexBuffer(d.mesh.vb, offset: 0, index: 0)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: d.count, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: d.start * 4)
-            stats.drawCalls += 1
-            stats.triangles += d.count / 3
+            func draw(_ from: Int, _ to: Int) {
+                guard to > from else { return }
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: to - from, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: from * 4)
+                stats.drawCalls += 1
+                stats.triangles += (to - from) / 3
+            }
+            // Its towers' faces by their own shader, the rest of it round them.
+            var at = d.start
+            let end = d.start + d.count, own = using
+            if let tower = holed ? pTowerHoles : pTower {
+                for r in d.mesh.towerRanges where r.upperBound > at && r.lowerBound < end {
+                    draw(at, r.lowerBound)
+                    use(tower)
+                    draw(Swift.max(at, r.lowerBound), Swift.min(end, r.upperBound))
+                    use(own)
+                    at = r.upperBound
+                }
+            }
+            draw(at, end)
         }
         use(pCity)
         // The holes' broken edges (seen from either side) and rubble, the heaps, and pieces falling.

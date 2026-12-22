@@ -201,6 +201,8 @@ static float2 equirect(float3 d) {
     return float2(atan2(d.x, -d.z) / (2.0 * M_PI_F) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / M_PI_F);
 }
 
+#include "Gfx/Haze.msl"
+
 static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
                       constant FrameUniforms &frame, depth2d_array<float> map) {
     int cascade = camDist < frame.shadowParams.x ? 0 : 1;
@@ -209,7 +211,8 @@ static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
     float4 lp = frame.shadow[cascade] * float4(p, 1.0);
     float3 s = lp.xyz / lp.w;
     float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
-    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float cloud = cloudShade(world, frame);   // Gfx/Haze.msl: a cloud's shadow drifting over the land
+    if (any(uv < 0.0) || any(uv > 1.0)) return cloud;
     float texel = 1.0 / float(map.get_width());
     float sum = 0.0;
     float depthBias = frame.shadowDepthBias[cascade];
@@ -224,24 +227,7 @@ static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
         float2 e = abs(uv * 2.0 - 1.0);
         result = mix(result, 1.0, smoothstep(0.75, 0.98, max(e.x, e.y)));
     }
-    return result;
-}
-
-// Distance haze. On the big map it thins with height, so the city below the dropship isn't lost in it.
-static float fogAmount(float3 world, float camDist, constant FrameUniforms &frame) {
-    if (frame.heightFog.z > 0.5) {
-        float k = frame.heightFog.y;
-        float y0 = frame.cameraPos.y, y1 = world.y;
-        float dy = y1 - y0;
-        float e0 = exp(-k * y0);
-        float avg = abs(dy) > 0.5 ? (e0 - exp(-k * y1)) / (k * dy) : e0;
-        return 1.0 - exp(-camDist * frame.heightFog.x * max(avg, 0.0));
-    }
-    return 1.0 - exp(-camDist * frame.fogDensity);
-}
-
-static float3 applyFog(float3 color, float3 world, float camDist, constant FrameUniforms &frame) {
-    return mix(color, frame.fogColor, fogAmount(world, camDist, frame));
+    return result * cloud;
 }
 
 // The first-person gun and arms shade each other: their own small, sharp shadow map from the sun.
@@ -821,25 +807,9 @@ vertex SkyOut fullscreen_vs(uint vid [[vertex_id]]) {
     return o;
 }
 
-fragment float4 sky_fs(SkyOut in [[stage_in]],
-                       constant FrameUniforms &frame [[buffer(1)]],
-                       texture2d<float> sky [[texture(3)]]) {
-    float4 w = frame.invViewProj * float4(in.ndc, 0.5, 1.0);
-    float3 d = normalize(w.xyz / w.w - frame.cameraPos);
-    float2 uv = equirect(d);
-    // Explicit gradients: the atan2 seam otherwise picks the smallest mip for a column of pixels.
-    float3 c = sky.sample(linearClamp, uv, level(0.0)).rgb;
-    // The source is a tonemapped image; lift the highlights back up a little for bloom.
-    float lum = dot(c, float3(0.3, 0.6, 0.1));
-    c *= 1.0 + 2.5 * smoothstep(0.8, 1.0, lum);
-    if (d.y < 0.0) c = mix(c, frame.fogColor, smoothstep(0.0, -0.05, d.y));
-    // Lightning: the whole cloud lit from inside, brightest toward the strike (`frame.sunDir` while it flashes).
-    if (frame.weather.w > 0.0) {
-        float toward = saturate(dot(d, frame.sunDir));
-        c += (c * 5.0 + float3(0.10, 0.11, 0.14)) * frame.weather.w * (0.35 + 1.6 * toward * toward * toward);
-    }
-    return float4(c * 1.05, 1.0);
-}
+#include "Gfx/Sky.msl"
+#include "Gfx/SkyBake.msl"
+#include "Gfx/SunShafts.msl"
 
 // -------------------------------------------------------------- particles
 
@@ -1655,7 +1625,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     if (any(emit != 0.0)) {
         // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).
         float camDist = length(frame.cameraPos - in.world);
-        float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+        float keep = 1.0 - fogAmount(in.world, camDist, frame);
         color += emit * keep;
     }
     return float4(color, 1.0);
@@ -1772,6 +1742,8 @@ static GroundSample groundSample(uint type, float2 xz, bool steep, float rockMix
     return s;
 }
 
+#include "Gfx/FarGround.msl"
+
 fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            constant FrameUniforms &frame [[buffer(1)]],
                            constant CityUniforms &city [[buffer(3)]],
@@ -1791,6 +1763,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     int size = int(cover.get_width());
     uint ids[4];
     float vis = 1.0;
+    bool beyond = false;
     if (i0.x >= 0 && i0.y >= 0 && i0.x + 1 < size && i0.y + 1 < size) {
         float2 a = cover.read(uint2(i0)).rg, b = cover.read(uint2(i0 + int2(1, 0))).rg;
         float2 cc = cover.read(uint2(i0 + int2(0, 1))).rg, d = cover.read(uint2(i0 + int2(1, 1))).rg;
@@ -1799,9 +1772,9 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         vis = mix(mix(a.g, b.g, f.x), mix(cc.g, d.g, f.x), f.y);
     } else {
         // Past the edge of the map: cedar and dry grass.
-        float n = hash21(floor(in.world.xz / 90.0));
-        uint t = n > 0.45 ? 2u : 1u;
+        uint t = farWoods(in.world.xz) > 0.5 ? 2u : 1u;
         ids[0] = t; ids[1] = t; ids[2] = t; ids[3] = t;
+        beyond = true;
     }
     // How much of it is street (asphalt, sidewalk, plaza, parking): lit by street lights at night.
     float street = 0.0;
@@ -1822,6 +1795,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         }
         s.albedo /= total; s.arm /= total; s.ts /= total;
     }
+    if (beyond) farGround(s, in.world, city, frame);   // Gfx/FarGround.msl: fields, woods and suburbs to the horizon
     float2 tuv = in.world.xz / 4.0;
     float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
     float rough = clamp(s.arm.g, 0.3, 1.0);

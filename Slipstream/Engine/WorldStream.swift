@@ -489,6 +489,20 @@ final class WorldStream {
         uniforms = device.makeBuffer(bytes: &u, length: MemoryLayout<CityUniforms>.stride, options: .storageModeShared)
     }
 
+    /// The country past what is drawn, for the sky's pass (`SkyDome.bind`): its height, its hills', the middle of the map and
+    /// how far from it the drawn ground ends.
+    private(set) lazy var farLand: (ground: Float, hills: Float, middle: float2, reach: Float) = {
+        // The lowest quarter of the ground round the edge.
+        let n = city.heightSize
+        var edge: [Float] = []
+        for i in stride(from: 0, to: n, by: 16) {
+            edge += [city.heights[i], city.heights[(n - 1) * n + i], city.heights[i * n], city.heights[i * n + n - 1]]
+        }
+        edge.sort()
+        let extent = Float(n - 1) * city.heightCell * 0.5
+        return (edge[edge.count / 4], 95, city.heightOrigin + float2(extent, extent), extent * 1.25)
+    }()
+
     /// One patch of ground: a grid of squares, cut corner to corner as the collision cuts them, with skirts round it.
     private func buildTerrainGrid() {
         let n = WorldStream.nodeGrid

@@ -241,7 +241,7 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
     own = mix(own, foamLit, cover);
     through *= 1.0 - cover;
     float fog = fogAmount(P, camDist, frame);
-    float3 color = own * (1.0 - fog) + frame.fogColor * fog * (1.0 - through) + through * behind;
+    float3 color = own * (1.0 - fog) + hazeAt(-V, camDist, frame) * fog * (1.0 - through) + through * behind;
     // A soft edge where the water thins to nothing at the bank.
     float edge = smoothstep(0.0, 0.035, thick0);
     color = mix(sceneColor.sample(linearClamp, uv).rgb, color, edge);

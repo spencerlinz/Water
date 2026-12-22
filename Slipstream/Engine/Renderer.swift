@@ -204,6 +204,8 @@ final class Renderer {
     private let vmShadowSize = 2048
     private let vmShadowTexture: MTLTexture
     private var skyTexture: MTLTexture
+    /// The sky, its clouds and the haze's colours (`SkyDome.swift`).
+    private var skyDome: SkyDome?
 
     private var pScene, pSkin, pSkinDQ, pSky, pParticle, pShadow, pShadowSkin, pShadowSkinDQ: MTLRenderPipelineState!
     /// PHASM's cloak (`cloak_fs`), and the lit body faded over it as it goes or comes back (blended by the encoder's
@@ -274,7 +276,7 @@ final class Renderer {
         ui = UIBatch(atlas: atlas)
         guard let r = HumanRig(device: device, textures: textures) else { return nil }
         rig = r
-        skyTexture = textures.load(AssetPath.root.appendingPathComponent("textures/sky.jpg"), srgb: true)
+        skyTexture = textures.white   // until the first map's own is made (`SkyDome`)
 
         shadowTexture = Renderer.makeShadowTexture(device: device, size: GraphicsQuality.best.shadowSize)
         let vd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: vmShadowSize, height: vmShadowSize, mipmapped: false)
@@ -298,6 +300,9 @@ final class Renderer {
             ring.append(device.makeBuffer(length: ringSize, options: .storageModeShared)!)
         }
         guard buildPipelines() else { return nil }
+        guard let lib = library, let sky = SkyDome(device: device, queue: q, library: lib) else { return nil }
+        sky.set(environment)
+        skyDome = sky
         Icons.load(device: device)
     }
 
@@ -452,7 +457,7 @@ final class Renderer {
         environment = e
         postChain.cut()
         sunDirection = normalize(e.sunDirection)
-        skyTexture = textures.load(AssetPath.root.appendingPathComponent("textures/\(e.skyFile)"), srgb: true)
+        skyDome?.set(e)
         mapCenter = float3((area.min.x + area.max.x) * 0.5, 0, (area.min.z + area.max.z) * 0.5)
         mapRadius = length(float2(area.max.x - area.min.x, area.max.z - area.min.z)) * 0.5 + 8
     }
@@ -932,6 +937,11 @@ final class Renderer {
         ringIndex = (ringIndex + 1) % ring.count
         ringOffset = 0
 
+        if let sky = skyDome {
+            sky.prepare(cb, eye: f.eye, time: f.time, step: quality.step)
+            if let d = sky.dome { skyTexture = d }
+        }
+
         // Lightning lights the scene from where it strikes, as the sun does, for as long as it flashes.
         let sunAsSet = sunDirection
         defer { sunDirection = sunAsSet }
@@ -1040,6 +1050,7 @@ final class Renderer {
             // Thinning with height: about the map's haze at the river, half that 170 m up.
             uniforms.heightFog = float4(environment.fogDensity * 1.1, 0.004, 1, 0)
         }
+        skyDome?.fill(&uniforms, flash: flash)
         var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var nLights = 0
@@ -1295,6 +1306,7 @@ final class Renderer {
 
         // Sky fills whatever is still at the far plane.
         enc.setRenderPipelineState(pSky)
+        skyDome?.bind(enc, eye: f.eye, far: worldStream?.farLand)
         enc.setDepthStencilState(dsSky)
         enc.setCullMode(.none)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -1572,6 +1584,7 @@ final class Renderer {
             fullscreen(aoBlur, pSSAOBlur, texel: float2(1 / Float(aoRaw.width), 1 / Float(aoRaw.height))) { $0.setFragmentTexture(aoRaw, index: 0) }
         }
 
+        skyDome?.shafts(cb, over: hdr, depth: depth, eye: f.eye, viewProj: viewProj, step: quality.step)
         postChain.encode(cb, f, environment: environment, post: post, scene: hdr, depth: depth, ao: aoBlur, smokeCover: smokeDrawn ? smokeCover : noSmoke,
                          sightMask: sightMask, out: final)
 

@@ -1,0 +1,413 @@
+// Works the sky out (Engine/SkyDome.swift): the air's own colour from how sunlight scatters in it, the clouds by marching
+// through them, and from both the dome the rest of the game takes its sky light and reflections from. Done once when a
+// match's light is set; the clouds again, a small tile a frame, as they drift and change.
+
+constant float AIR_GROUND = 6360.0e3;
+constant float AIR_TOP = 6440.0e3;
+constant float3 AIR_RAYLEIGH = float3(5.802e-6, 13.558e-6, 33.1e-6);
+constant float3 AIR_OZONE = float3(0.650e-6, 1.881e-6, 0.085e-6);
+constant float AIR_MIE = 3.996e-6;
+
+static float hg(float c, float g) {
+    float k = 1.0 + g * g - 2.0 * g * c;
+    return (1.0 - g * g) / (4.0 * M_PI_F * k * sqrt(max(k, 1e-5)));
+}
+
+struct AirAt { float3 ray; float mie; float3 lost; };
+
+static AirAt airAt(float h, float4 air) {
+    AirAt a;
+    a.ray = AIR_RAYLEIGH * exp(-h / 8000.0) * air.x;
+    a.mie = AIR_MIE * exp(-h / 1200.0) * air.y;
+    a.lost = a.ray + a.mie * 1.11 + AIR_OZONE * max(0.0, 1.0 - abs(h - 25000.0) / 15000.0) * air.w;
+    return a;
+}
+
+// How far along a ray from `p` (measured from the middle of the earth) a sphere is, or -1.
+static float airSphere(float3 p, float3 d, float r) {
+    float b = dot(p, d), c = dot(p, p) - r * r;
+    float k = b * b - c;
+    if (k < 0.0) return -1.0;
+    k = sqrt(k);
+    float t0 = -b - k, t1 = -b + k;
+    return t0 > 0.0 ? t0 : t1;
+}
+
+// What of the sun's light comes down through the air to `p`.
+static float3 airThrough(float3 p, float3 sun, float4 air) {
+    float r = length(p);
+    float mu = dot(p / r, sun);
+    // Below the horizon: a soft line, as the sun is not a point.
+    float dip = -sqrt(max(1.0 - (AIR_GROUND / r) * (AIR_GROUND / r), 0.0));
+    float up = smoothstep(dip - 0.02, dip + 0.02, mu);
+    if (up <= 0.0) return float3(0.0);
+    float t = airSphere(p, sun, AIR_TOP);
+    float3 sum = float3(0.0);
+    const int N = 16;
+    float last = 0.0;
+    for (int i = 0; i < N; ++i) {
+        float e = (float(i) + 1.0) / float(N); e *= e * t;
+        float m = 0.5 * (last + e);
+        sum += airAt(max(length(p + sun * m) - AIR_GROUND, 0.0), air).lost * (e - last);
+        last = e;
+    }
+    return exp(-sum) * up;
+}
+
+// The air's light along a ray from the ground, with an estimate of the light that has bounced about in it more than once.
+// `low`: the sun as the air has it, lower than it stands (its light gone redder) where a look wants that.
+static float3 airLight(float3 d, float3 sun, float3 low, float4 air, float3 light, float3 many, thread float3 &T) {
+    float3 p = float3(0.0, AIR_GROUND + 60.0, 0.0);
+    float t = airSphere(p, d, AIR_TOP);
+    float c = dot(d, sun);
+    float pr = 3.0 / (16.0 * M_PI_F) * (1.0 + c * c);
+    float pm = hg(c, air.z);
+    float3 L = float3(0.0);
+    T = float3(1.0);
+    const int N = 40;
+    float last = 0.0;
+    for (int i = 0; i < N; ++i) {
+        float e = (float(i) + 1.0) / float(N); e *= e * t;
+        float dt = e - last;
+        float3 q = p + d * (last + dt * 0.5);
+        last = e;
+        AirAt a = airAt(max(length(q) - AIR_GROUND, 0.0), air);
+        float3 S = airThrough(q, low, air);
+        float3 scat = (a.ray * pr + a.mie * pm) * S * light + (a.ray + a.mie) * many * light;
+        float3 step = exp(-a.lost * dt);
+        L += T * scat * (1.0 - step) / max(a.lost, 1e-9);
+        T *= step;
+    }
+    return L;
+}
+
+static float3 airLow(constant SkyBakeParams &b) {
+    float k = b.sunLight.w > 0.0 ? b.sunLight.w : 1.0;
+    return normalize(float3(b.sunDir.x, b.sunDir.y * k, b.sunDir.z));
+}
+
+// The sky overhead brighter than it is beside the horizon, as a picture's exposure has it (`airGlow.w` times straight up).
+static float airLift(constant SkyBakeParams &b, float up) {
+    return mix(1.0, max(b.airGlow.w, 1.0), sqrt(saturate(up)));
+}
+
+// The light the air passes about inside itself, from every side: its second bounce and on, as if even all round.
+static float3 airMany(float3 sun, float4 air, float albedo) {
+    float3 p = float3(0.0, AIR_GROUND + 500.0, 0.0);
+    float3 sum = float3(0.0), back = float3(0.0);
+    const int A = 8, B = 6;
+    for (int j = 0; j < B; ++j) {
+        float y = (float(j) + 0.5) / float(B) * 2.0 - 1.0;
+        for (int i = 0; i < A; ++i) {
+            float az = (float(i) + 0.5) / float(A) * 2.0 * M_PI_F;
+            float3 d = float3(cos(az) * sqrt(1.0 - y * y), y, sin(az) * sqrt(1.0 - y * y));
+            float ground = airSphere(p, d, AIR_GROUND);
+            bool hit = ground > 0.0 && d.y < 0.0;
+            float t = hit ? ground : airSphere(p, d, AIR_TOP);
+            float3 T = float3(1.0);
+            const int N = 12;
+            for (int k = 0; k < N; ++k) {
+                float a0 = float(k) / float(N), a1 = float(k + 1) / float(N);
+                float e0 = a0 * a0 * t, e1 = a1 * a1 * t;
+                float3 q = p + d * (0.5 * (e0 + e1));
+                AirAt a = airAt(max(length(q) - AIR_GROUND, 0.0), air);
+                float3 step = exp(-a.lost * (e1 - e0));
+                float3 f = (a.ray + a.mie) * (1.0 - step) / max(a.lost, 1e-9);
+                sum += T * f * airThrough(q, sun, air) / (4.0 * M_PI_F);
+                back += T * f;
+                T *= step;
+            }
+            if (hit) {
+                float3 q = p + d * t;
+                sum += T * airThrough(q, sun, air) * saturate(dot(normalize(q), sun)) * albedo / M_PI_F;
+            }
+        }
+    }
+    float n = float(A * B);
+    return (sum / n) / max(1.0 - back / n, 0.15);
+}
+
+// Worked out once, into the probe's last place: everything after it reads it from there.
+kernel void sky_many_kernel(constant SkyBakeParams &b [[buffer(0)]], device float4 *probe [[buffer(1)]],
+                            uint i [[thread_position_in_grid]]) {
+    probe[20] = float4(airMany(airLow(b), b.air, b.sunDir.w), 1.0);
+}
+
+kernel void sky_air_kernel(texture2d<float, access::write> out [[texture(0)]],
+                           constant SkyBakeParams &b [[buffer(0)]],
+                           device float4 *probe [[buffer(1)]],
+                           uint2 id [[thread_position_in_grid]]) {
+    float2 size = float2(out.get_width(), out.get_height());
+    float3 d = hemiDecode((float2(id) + 0.5) / size);
+    d = normalize(float3(d.x, max(d.y, 0.004), d.z));
+    float3 many = probe[20].rgb;
+    float3 T;
+    float3 L = airLight(d, b.sunDir.xyz, airLow(b), b.air, b.sunLight.rgb, many, T) * airLift(b, d.y);
+    L += b.airGlow.rgb * (1.0 + 0.6 * exp(-d.y * 5.0));
+    L += b.cityGlow.rgb * exp(-d.y * b.cityGlow.w);
+    out.write(float4(min(L, 60.0), 1.0), id);
+}
+
+// The sky at a few points of it, for setting the haze by and for seeing how bright it came out: 16 round the horizon from
+// under the sun, the light straight overhead and halfway up, and the sun's own light as it reaches the clouds.
+kernel void sky_probe_kernel(constant SkyBakeParams &b [[buffer(0)]],
+                             device float4 *probe [[buffer(1)]],
+                             uint i [[thread_position_in_grid]]) {
+    float3 many = probe[20].rgb;
+    float3 T;
+    float2 s = normalize(b.sunDir.xz + float2(1e-4, 0.0));
+    float3 d;
+    if (i < 16u) {
+        float a = float(i) / 15.0 * M_PI_F;
+        d = normalize(float3(s.x * cos(a) - s.y * sin(a), 0.022, s.x * sin(a) + s.y * cos(a)));
+    } else if (i == 16u) {
+        d = float3(0.0, 1.0, 0.0);
+    } else if (i == 17u) {
+        d = normalize(float3(-s.x, 0.9, -s.y));
+    } else if (i == 18u) {
+        probe[i] = float4(airThrough(float3(0.0, AIR_GROUND + b.layer.x, 0.0), airLow(b), b.air) * b.sunLight.rgb, 1.0);
+        return;
+    } else {
+        probe[i] = float4(airThrough(float3(0.0, AIR_GROUND + 100.0, 0.0), airLow(b), b.air) * b.sunLight.rgb, 1.0);
+        return;
+    }
+    float3 L = airLight(d, b.sunDir.xyz, airLow(b), b.air, b.sunLight.rgb, many, T) * airLift(b, d.y);
+    L += b.airGlow.rgb * (1.0 + 0.6 * exp(-d.y * 5.0)) + b.cityGlow.rgb * exp(-d.y * b.cityGlow.w);
+    probe[i] = float4(L, 1.0);
+}
+
+// ----------------------------------------------------------------- the clouds
+
+static float worley(float3 p, int period) {
+    int3 i = int3(floor(p));
+    float3 f = p - float3(i);
+    float best = 4.0;
+    for (int z = -1; z <= 1; ++z) for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+        int3 o = int3(x, y, z);
+        int3 c = (i + o + period * 4) % period;
+        int2 k = int2(c.x + c.z * 157, c.y + c.z * 311);
+        float3 at = float3(o) + float3(skyHash(k, 401u), skyHash(k, 402u), skyHash(k, 403u)) - f;
+        best = min(best, dot(at, at));
+    }
+    return 1.0 - saturate(sqrt(best));
+}
+
+static float gradNoise(float3 p, int period) {
+    int3 i = int3(floor(p));
+    float3 f = p - float3(i);
+    float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float v[8];
+    for (int k = 0; k < 8; ++k) {
+        int3 o = int3(k & 1, (k >> 1) & 1, k >> 2);
+        int3 c = (i + o + period * 4) % period;
+        int2 h = int2(c.x + c.z * 157, c.y + c.z * 311);
+        float3 g = float3(skyHash(h, 411u), skyHash(h, 412u), skyHash(h, 413u)) * 2.0 - 1.0;
+        v[k] = dot(g, f - float3(o));
+    }
+    float4 x = mix(float4(v[0], v[2], v[4], v[6]), float4(v[1], v[3], v[5], v[7]), u.x);
+    float2 y = mix(x.xz, x.yw, u.y);
+    return mix(y.x, y.y, u.z);
+}
+
+// The cube of noise the clouds billow by, repeating every way: r the billows, g the finer detail.
+kernel void sky_noise_kernel(texture3d<float, access::write> out [[texture(0)]], uint3 id [[thread_position_in_grid]]) {
+    float3 p = (float3(id) + 0.5) / float(out.get_width());
+    float perlin = 0.0, amp = 0.55;
+    int f = 4;
+    for (int k = 0; k < 4; ++k) { perlin += amp * gradNoise(p * float(f), f); amp *= 0.5; f *= 2; }
+    perlin = saturate(perlin * 0.95 + 0.5);
+    float w1 = worley(p * 4.0, 4) * 0.625 + worley(p * 8.0, 8) * 0.25 + worley(p * 16.0, 16) * 0.125;
+    float w2 = worley(p * 8.0, 8) * 0.55 + worley(p * 16.0, 16) * 0.28 + worley(p * 32.0, 32) * 0.17;
+    // Smooth noise swollen by round cells: heaps with cauliflower heads.
+    float billow = saturate((perlin - (w1 - 1.0)) / (1.0 - (w1 - 1.0)));
+    out.write(float4(saturate((billow - 0.45) * 1.9), w2, 0.0, 0.0), id);
+}
+
+constexpr sampler cloudSampler(address::repeat, filter::linear, mip_filter::linear);
+
+// How thick the cloud is at `p` (metres; the wind's drift taken off), `h` of the way up its layer. `fine`: 2 in full, 1 with
+// its detail guessed at, 0 only whether there may be any (never none where there is some).
+static float cloudAt(float3 p, float h, float lod, int fine, constant SkyBakeParams &b, texture3d<float> noise) {
+    if (h <= 0.0 || h >= 1.0) return 0.0;
+    float heap = b.layer.w;
+    float field = cloudField(p.xz, b.cover);
+    float cov = smoothstep(b.cover.x, b.cover.x + b.cover.y, field);
+    if (cov <= 0.002) return 0.0;
+    // Heaps: flat bases, tops as high as the middle of the cloud is thick. A sheet: the same height all over.
+    float top = mix(1.0, 0.22 + 0.78 * cov, heap);
+    float shape = smoothstep(0.0, mix(0.25, 0.07, heap), h) * (1.0 - smoothstep(top * mix(0.55, 0.45, heap), top, h));
+    if (shape <= 0.0) return 0.0;
+    float3 q = float3(p.x, p.y + b.origin.y, p.z);
+    float n = noise.sample(cloudSampler, q / b.shape.x, level(max(lod, 0.0))).r;
+    float want = cov * shape;
+    float v = saturate((n - (1.0 - want)) / max(want, 0.02)) ;
+    // A sheet: thick and thin places run into each other, with few clean gaps.
+    v = mix(v, smoothstep(0.12, 0.82, n * 0.75 + 0.35 * (field - 0.3)) * want, (1.0 - heap) * 0.85);
+    if (v <= 0.0) return 0.0;
+    if (fine == 0) return v;
+    if (fine == 2) {
+        float dtl = noise.sample(cloudSampler, q / b.shape.y + float3(0.3, 0.1, 0.7), level(max(lod + log2(b.shape.x / b.shape.y), 0.0))).g;
+        float tiny = noise.sample(cloudSampler, q.zxy / (b.shape.y * 0.31) + float3(0.6, 0.4, 0.2), level(max(lod + log2(b.shape.x / (b.shape.y * 0.31)), 0.0))).g;
+        dtl = dtl * 0.68 + tiny * 0.32;
+        // Wisps at the bottom, cauliflower at the top.
+        dtl = mix(dtl, 1.0 - dtl, saturate(h * 5.0) * 0.85 + 0.1);
+        float bite = dtl * b.shape.z;
+        v = saturate((v - bite) / (1.0 - bite));
+    } else {
+        v = saturate(v - b.shape.z * 0.4);
+    }
+    // Heaps are solid to their edges; a sheet is not.
+    v = saturate(v * mix(1.2, 3.2, heap));
+    return v * b.layer.z;
+}
+
+kernel void sky_cloud_kernel(texture2d<float, access::write> out [[texture(0)]],
+                             texture3d<float> noise [[texture(1)]],
+                             texture2d<float> air [[texture(2)]],
+                             constant SkyBakeParams &b [[buffer(0)]],
+                             device float4 *probe [[buffer(1)]],
+                             uint2 gid [[thread_position_in_grid]]) {
+    uint2 id = gid + b.tile.xy;
+    if (id.x >= b.tile.z || id.y >= b.tile.z) return;
+    float3 d = hemiDecode((float2(id) + 0.5) / float(b.tile.z));
+    d = normalize(float3(d.x, max(d.y, 0.0015), d.z));
+    const float R = AIR_GROUND;
+    float base = b.layer.x, top = b.layer.y;
+    float t0 = (2.0 * R * base + base * base) / (R * d.y + sqrt(R * R * d.y * d.y + 2.0 * R * base + base * base));
+    float t1 = (2.0 * R * top + top * top) / (R * d.y + sqrt(R * R * d.y * d.y + 2.0 * R * top + top * top));
+    t1 = min(t1, t0 + 24000.0);
+    float3 sun = b.sunDir.xyz;
+    float c = dot(d, sun);
+    float3 sunE = probe[18].rgb;
+    float3 L = float3(0.0);
+    float T = 1.0, far = 0.0, weight = 0.0;
+
+    if (t0 < 120000.0 && b.layer.z > 0.0) {
+        // Strides through clear air; where there is cloud, a stride back and small steps through it.
+        float stride = (t1 - t0) / mix(float(b.tile.w) * 1.6, float(b.tile.w) * 0.6, saturate(d.y * 2.5));
+        float dt = stride * 0.2;
+        float jitter = fract(52.9829189 * fract(dot(float2(id), float2(0.06711056, 0.00583715))));
+        float inv = 1.0 / (top - base);
+        float su = (top - base) * 0.12;
+        // Three orders of scattering: each spreads wider, is dimmer and gets further in.
+        float phase[3];
+        for (int k = 0; k < 3; ++k) {
+            float g = pow(0.55, float(k));
+            phase[k] = mix(hg(c, 0.78 * g), hg(c, -0.22 * g), 0.32);
+        }
+        float t = t0 + jitter * dt;
+        bool inside = false;
+        int empty = 0;
+        for (int i = 0; i < 700 && t < t1; ++i) {
+            float alt = d.y * t + t * t * (1.0 - d.y * d.y) / (2.0 * R);
+            float h = (alt - base) * inv;
+            float3 p = float3(d.x * t + b.origin.x, alt, d.z * t + b.origin.z);
+            float lod = log2(max(t * 0.0009 / (b.shape.x / 128.0), 1e-3));
+            if (!inside) {
+                if (cloudAt(p, h, lod, 0, b, noise) > 0.0) { inside = true; empty = 0; t = max(t - stride + dt, t0 + jitter * dt); }
+                else t += stride;
+                continue;
+            }
+            float s = cloudAt(p, h, lod, 2, b, noise);
+            if (s <= 0.0) {
+                if (++empty > 7) inside = false;
+                t += dt;
+                continue;
+            }
+            empty = 0;
+            // The sun's way in.
+            float od = 0.0, step = (top - base) * 0.03, go = 0.0;
+            for (int k = 0; k < 6; ++k) {
+                go += step;
+                float3 q = p + sun * go;
+                float hq = (alt + sun.y * go - base) * inv;
+                od += cloudAt(q, hq, lod + float(k) * 0.4, k < 3 ? 2 : 1, b, noise) * step;
+                step *= 1.75;
+                if (hq > 1.0) break;
+            }
+            // The sky's, from above; and what comes up from the ground, kept off by what hangs lower.
+            float up = cloudAt(p + float3(0.0, su, 0.0), h + su * inv, lod + 1.0, 1, b, noise) * su
+                     + cloudAt(p + float3(0.0, su * 2.8, 0.0), h + su * 2.8 * inv, lod + 1.5, 1, b, noise) * su * 2.6;
+            float dn = cloudAt(p - float3(0.0, su * 0.35, 0.0), h - su * 0.35 * inv, lod, 2, b, noise) * su * 0.5;
+            float3 S = float3(0.0);
+            float a = 1.0, e = 1.0;
+            for (int k = 0; k < 3; ++k) {
+                S += a * phase[k] * exp(-od * e);
+                a *= b.cloudGround.w; e *= 0.30;
+            }
+            S *= sunE * 2.2;
+            float3 amb = b.cloudSky.rgb * exp(-up * b.cloudSky.w) * (0.35 + 0.65 * saturate(h))
+                       + b.cloudGround.rgb * exp(-dn * 0.5 - 1.4 * saturate(h));
+            S += amb;
+            float keep = exp(-s * dt);
+            L += T * S * (1.0 - keep);
+            far += T * (1.0 - keep) * t;
+            weight += T * (1.0 - keep);
+            T *= keep;
+            if (T < 0.004) { T = 0.0; break; }
+            t += dt;
+        }
+    }
+    // High ice cloud behind: drawn out by the wind up there.
+    if (b.shape.w > 0.0) {
+        float H = 8800.0;
+        float t = (2.0 * R * H + H * H) / (R * d.y + sqrt(R * R * d.y * d.y + 2.0 * R * H + H * H));
+        float2 p = (d.xz * t + b.origin.xz * 0.4) / 1000.0;
+        float2 q = float2(p.x * 0.91 + p.y * 0.41, -p.x * 0.41 + p.y * 0.91);
+        float2 bend = float2(skyNoise(q / 9.0, 501u), skyNoise(q / 9.0 + 5.0, 502u)) - 0.5;
+        q += bend * 9.0 * b.far.y;
+        q += (float2(skyNoise(q / 2.6, 508u), skyNoise(q / 2.6 + 3.0, 509u)) - 0.5) * 0.7;
+        float n = 0.46 * skyNoise(q / float2(17.0, 7.0), 503u) + 0.27 * skyNoise(q / float2(7.4, 2.6), 504u)
+                + 0.17 * skyNoise(q / float2(3.4, 1.0), 505u) + 0.10 * skyNoise(q / float2(1.5, 0.42), 506u);
+        float patches = smoothstep(0.38, 0.72, skyNoise(p / 23.0, 507u));
+        float a = smoothstep(0.40, 0.95, n * (0.55 + 0.6 * patches));
+        // Or a mackerel sky: a sheet of it broken into small rippled cells.
+        if (b.far.w > 0.0) {
+            float3 r = float3(q.x / 5.2, 0.37, q.y / 3.6);
+            float cell = noise.sample(cloudSampler, r, level(max(log2(t * 0.0009 / 34.0), 0.0))).g;
+            cell = cell * 0.7 + 0.3 * noise.sample(cloudSampler, r.zyx * 2.3, level(max(log2(t * 0.0009 / 15.0), 0.0))).g;
+            float sheet = smoothstep(0.40, 0.72, skyNoise(p / 15.0, 511u) * 0.65 + skyNoise(p / 5.0, 512u) * 0.35);
+            a = max(a * (1.0 - b.far.w), smoothstep(0.42, 0.80, cell) * sheet * b.far.w * 1.4);
+        }
+        a = saturate(a) * b.shape.w;
+        float ph = mix(hg(c, 0.72), 1.0 / (4.0 * M_PI_F), 0.45) * M_PI_F * 1.5;
+        float3 col = sunE * ph + b.cloudSky.rgb * 0.9;
+        float Ta = exp(-t * b.far.x * 0.4);
+        col = col * Ta;
+        a *= Ta;
+        L += T * a * col;
+        T *= 1.0 - a;
+        // (Its haze is the clear sky it is seen through: `a` already falls with it.)
+    }
+    // The air between: far clouds go to the light of the horizon.
+    if (weight > 0.0) {
+        float Ta = exp(-(far / weight) * b.far.x);
+        float3 haze = b.hazeAway.rgb + b.hazeSun.rgb * hazeLobe(c, b.hazeSun.w);
+        float3 clear = air.sample(linearClamp, hemiEncode(d), level(0.0)).rgb;
+        haze = mix(haze, clear, smoothstep(0.02, 0.3, d.y) * b.far.z);
+        L = L * mix(1.0, Ta, saturate(weight / max(1.0 - T, 1e-3))) + haze * (1.0 - Ta) * weight;
+    }
+    out.write(float4(min(L, 40.0), T), id);
+}
+
+// The dome the game's sky light and reflections come from (texture 3 of every material's shader): the whole sky round, up at
+// its top, without the sun's disc (the sun lights things itself).
+fragment float4 sky_dome_fs(SkyOut in [[stage_in]],
+                            constant SkyBakeParams &b [[buffer(0)]],
+                            texture2d<float> air [[texture(0)]],
+                            texture2d<float> clouds [[texture(1)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float az = (uv.x - 0.5) * 2.0 * M_PI_F, po = uv.y * M_PI_F;
+    float3 d = float3(sin(po) * sin(az), cos(po), -sin(po) * cos(az));
+    float3 u = normalize(float3(d.x, max(d.y, 0.0), d.z));
+    float3 c = min(air.sample(linearClamp, hemiEncode(u), level(0.0)).rgb, float3(3.0));
+    float4 cl = clouds.sample(linearClamp, hemiEncode(u), level(0.0));
+    c = c * cl.a + min(cl.rgb, float3(4.0));
+    float3 haze = b.hazeAway.rgb + b.hazeSun.rgb * hazeLobe(dot(u, b.sunDir.xyz), b.hazeSun.w);
+    c = mix(haze, c, 1.0 - exp(-max(d.y, 0.0) * 16.0));
+    c *= 1.0 + b.origin.w * float3(0.85, 1.0, 1.15);
+    // Shade on level ground takes its light from the few degrees overhead, whatever cloud stands there: held to the recipe's.
+    c = mix(c, b.overhead.rgb, b.overhead.w * smoothstep(0.45, 0.8, d.y));
+    if (d.y < 0.0) c = mix(haze, b.cloudGround.rgb * 0.5 + haze * 0.18, smoothstep(0.0, -0.22, d.y));
+    return float4(c, 1.0);
+}

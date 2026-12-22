@@ -471,7 +471,7 @@ final class PlantField {
         var fresh = 0
         var lists = [[(Int32, Int)]](repeating: [], count: kinds * 3)
         // Lighter meshes sooner on the lower steps.
-        let detail: Float = step >= 3 ? 0.7 : 0.4
+        let detail: Float = step >= 3 ? 0.5 : 0.2
         // Nearest first, so what is new and close is worked out first.
         for ringAt in 0...reach {
             for dj in -ringAt...ringAt {

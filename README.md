@@ -740,11 +740,12 @@ terrain including scenery beyond the play area), laid out roughly as the real ci
   the river.
 - **Mueller** in the northeast: the old airport's apron, a hangar and the control tower.
 
-The land is made first (`Game/Maps/AustinGround.swift`): Congress climbs 27 m from the lake to a brow at Sixth Street,
-dips at Eighth, and climbs 33 m more to the Capitol; the cross streets fall away on both sides to Shoal Creek and Waller
-Creek, open draws through the grid with a culvert under every street. The east side is a ridge over the interstate and a
-60 m hill past the railway; South Congress goes over three hills; Tarrytown and Barton Hills climb to an escarpment by
-MoPac. Every street is then cut and filled into that along its own line, at most 14.5% in the city (24% in the western
+The land is made first (`Game/Maps/AustinGround.swift`): a valley with the river along the bottom. Congress climbs 27 m
+from the lake to a brow at Sixth Street, dips at Eighth, climbs 33 m more to the Capitol, and past the campus goes on up
+to Hyde Park, 90 m over the lake; the cross streets fall away on both sides to Shoal Creek and Waller Creek, open draws
+through the grid with a culvert under every street. The east side is a ridge over the interstate and, past the railway,
+a long hillside up to 110 m; South Congress goes up over three hills to 106 m; Tarrytown and Barton Hills climb to an
+escarpment by MoPac; and ranges of hills stand all round past the edge of the map. Every street is then cut and filled into that along its own line, at most 14.5% in the city (24% in the western
 hills), level from kerb to kerb, and the blocks go up and down with the streets round them. Rows of lots step up the
 hillsides with banks, garden walls or, where it is two storeys and more, bluffs of bare rock between them, and public
 steps up those (`Game/Maps/AustinCreeks.swift`). Buildings stand on plinths, with garage doors where the plinth is a

@@ -65,3 +65,12 @@ extension CityModel {
         return out
     }
 }
+
+extension Placer {
+    /// The same placer on the ground where it stands now: a street climbs a good way under a long `moved`.
+    func grounded() -> Placer {
+        var p = self
+        p.origin.y = b.terrain.height(origin.x, origin.z)
+        return p
+    }
+}

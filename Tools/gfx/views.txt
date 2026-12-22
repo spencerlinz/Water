@@ -25,7 +25,7 @@ in_night             | night    | -225.1,42,-312.5 | -231,41.6,-317
 # Nature and water
 na_liveoak           | own      | -848,~1.7,-1867.5 | -863,~6,-1872
 na_street_of_trees   | morning  | -784,~8,-1860     | -820,~4,-1880
-na_bonnell           | own      | -1491,~1.7,-873   | 0,40,0
+na_bonnell           | own      | -1488,~3.2,-893   | -1502,~3,-876
 na_greenbelt         | own      | -1330,~4,1230     | -1500,~10,1380
 na_greenbelt_ledge   | golden   | -1494,~1.7,1400   | -1480,~4,1380
 na_cedar             | own      | -2041,~1.7,-892   | -2080,~3,-922

@@ -162,9 +162,15 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
     int kind = look.kind;
     float lum = peopleLum(albedo);
     // (Taken here, outside every branch: how the picture changes across a pixel is only known if all of them ask.)
-    float3 dpx = dfdx(in.world), dpy = dfdy(in.world);
-    float edge = kind == PEOPLE_GUN || kind == PEOPLE_HARD ? peopleEdge(N, dpx, dpy) : 0.0;
-    float pixel = max(length(dpx), length(dpy));
+    // (All but the better steps go without: `fine` is the same for the whole picture, so that is no branch to them.)
+    float3 dpx = 0.0, dpy = 0.0;
+    float edge = 0.0, pixel = 1.0;
+    if (look.fine) {
+        dpx = dfdx(in.world);
+        dpy = dfdy(in.world);
+        edge = kind == PEOPLE_GUN || kind == PEOPLE_HARD ? peopleEdge(N, dpx, dpy) : 0.0;
+        pixel = max(length(dpx), length(dpy));
+    }
     float height = 0.0;
     float3 p = in.local;
     bool dead = draw.zombie.x > 0.0;
@@ -182,14 +188,18 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
     } else if (kind == PEOPLE_SKIN) {
         // Real skin is less orange than the painted kind, and its red comes and goes: over the nose, the cheeks and the
         // ears, where the blood is near.
-        float3 calm = mix(float3(lum), albedo, 0.80) * float3(0.97, 1.0, 1.03);
+        float3 calm = mix(float3(lum), albedo, 0.75) * float3(0.97, 1.0, 1.04);
         // Dark skin is brown, not red: painted red it goes the colour of blood, and then black, in a low sun's shade.
         float deep = 1.0 - smoothstep(0.07, 0.20, lum);
         float3 brown = float3(calm.r, max(calm.g, calm.r * 0.60), max(calm.b, calm.r * 0.41)) * 1.28 + 0.006;
-        calm = mix(calm, brown, deep);
+        // Lips are painted with a third of the green that skin has, which any light at all turns to lipstick: they are
+        // held to a little redder than the face, and as dark as they were painted.
+        float3 lips = float3(calm.r, max(calm.g, calm.r * 0.47), max(calm.b, calm.r * 0.32));
+        lips *= peopleLum(calm) / max(peopleLum(lips), 1e-4);
+        calm = mix(lips, brown, deep);
         albedo = mix(calm, albedo, hairCover);
         rough = mix(clamp(rough, 0.40, 0.72), rough, hairCover);
-        look.scatter = float3(0.215, 0.135, 0.105) * (1.0 - hairCover);
+        look.scatter = float3(0.170, 0.122, 0.102) * (1.0 - hairCover);
         look.soft = normalize(mix(geomN, N, 0.35));
         look.coat = 0.30 * (1.0 - hairCover);
         look.coatRough = 0.34;
@@ -381,7 +391,7 @@ static float3 peopleLight(PeopleLook look, float3 N, float3 geomN, float3 V, flo
         float back = saturate(dot(N, L) * 0.6 + 0.4);
         sum += look.sheen * f * (ambient * open * 1.6 + frame.sunColor / M_PI_F * back * shadow * 1.1);
     }
-    if (look.coat > 0.0) {
+    if (look.coat > 0.0 && (look.fine || look.kind == PEOPLE_EYES)) {
         float3 film = look.kind == PEOPLE_SKIN || draw.zombie.x > 0.0 ? N : geomN;
         sum += look.coat * peopleFilm(L, frame.sunColor * shadow, film, V, look.coatRough);
         if (look.kind == PEOPLE_EYES) {
@@ -393,9 +403,11 @@ static float3 peopleLight(PeopleLook look, float3 N, float3 geomN, float3 V, flo
             float spot = smoothstep(0.9958, 0.9982, dot(geomN, H));
             float light = peopleLum(ambient) * open;
             sum += spot * (light * 3.2 + 0.006);
-            float3 R = reflect(-V, geomN);
-            float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) + 0.12, R.z))), level(3.0)).rgb * frame.ambient;
-            sum += env * (0.03 + 0.5 * graze * graze * graze) * open * 0.6;
+            if (look.fine) {
+                float3 R = reflect(-V, geomN);
+                float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) + 0.12, R.z))), level(3.0)).rgb * frame.ambient;
+                sum += env * (0.03 + 0.5 * graze * graze * graze) * open * 0.6;
+            }
         } else if (look.fine && look.kind == PEOPLE_GUN) {
             float3 R = reflect(-V, N);
             float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.9 + 0.1, R.z))), level(look.coatRough * 7.0)).rgb;

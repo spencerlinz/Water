@@ -35,12 +35,18 @@ enum MechShots {
             }
         }
         /// Frames until the city round the camera has streamed in.
+        // (And a mech crashing down beside the player, at moments after it lands: how soon its blast clears.)
+        var coming: Mech?, down: Float = 0, moments: [Float] = [0.1, 0.3, 0.5, 1]
         func settle(_ seconds: Float = 2, cmd: UserCmd? = nil) {
             var t: Float = 0
             while t < seconds {
                 game.update(dt: 1 / 60, playerCmd: cmd ?? UserCmd(yaw: me.yaw, pitch: me.pitch))
                 draw()
                 t += 1 / 60
+                if let m = coming, m.dropT <= 0, let next = moments.first {
+                    down += 1 / 60
+                    if down >= next - 0.005 { renderer.savePNG(to: "\(directory)/landing_\(moments.removeFirst()).png") }
+                }
             }
         }
         func snap(_ name: String) {
@@ -199,6 +205,7 @@ enum MechShots {
             me.scoped = false
             settle(0.45, cmd: aim)
             snap("rocket_flight")
+            if m.dropT > 0 { coming = m }
             settle(1.2, cmd: aim)
             snap("rocket_hit")
             var launcher = GunMods()

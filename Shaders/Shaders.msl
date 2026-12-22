@@ -1753,6 +1753,18 @@ static GroundSample groundSample(uint type, float2 xz, bool steep, float rockMix
     return s;
 }
 
+// The same from so far off that its grain is long gone: its colour, from the small end of its pictures.
+static GroundSample groundFar(uint type, float2 xz, constant CityUniforms &city, texture2d_array<float> albedoArr, texture2d_array<float> armArr) {
+    float4 gt = city.ground[min(type, 15u)];
+    uint mat = uint(gt.x);
+    float2 uv = xz * city.mat[mat].x;
+    GroundSample s;
+    s.albedo = albedoArr.sample(linearRepeat, uv, mat, level(7.0)).rgb * city.tint[uint(gt.y)].rgb;
+    s.arm = armArr.sample(linearRepeat, uv, mat, level(7.0)).rgb;
+    s.ts = float3(0.0, 0.0, 1.0);
+    return s;
+}
+
 #include "Gfx/FarGround.msl"
 
 fragment float4 terrain_fs(TerrainOut in [[stage_in]],
@@ -1774,7 +1786,8 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     float wild = 0.0;       // how much of this point is natural ground (Gfx/Ground.msl) rather than paved
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
     // The streets (Gfx/Roads.msl), over whatever the cover map has there.
-    RoadHit road = roadLook(in.world, frame) ? roadFind(in.world, Ng, -10000.0, frame, roads) : roadNone(in.world);
+    bool near = roadLook(in.world, frame);
+    RoadHit road = near ? roadFind(in.world, Ng, -10000.0, frame, roads) : roadNone(in.world);
     if (road.path < 0) road.cover *= 1.0 - groundSteep(Ng);
     c += road.shift / city.coverCell;
     float2 fl = floor(c);
@@ -1812,7 +1825,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
             wild = 0.0;
         }
     } else if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
-        s = groundSample(ids[0], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
+        s = near ? groundSample(ids[0], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr) : groundFar(ids[0], in.world.xz, city, albedoArr, armArr);
     } else {
         float w[4] = {(1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y};
         // Sharper than bilinear: edges a few tens of centimetres wide, not a metre.
@@ -1821,7 +1834,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         for (int k = 0; k < 4; ++k) {
             float wk = pow(w[k], 4.0);
             if (!groundPaved(ids[k])) { wild += wk; continue; }
-            GroundSample q = groundSample(ids[k], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
+            GroundSample q = near ? groundSample(ids[k], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr) : groundFar(ids[k], in.world.xz, city, albedoArr, armArr);
             s.albedo += q.albedo * wk; s.arm += q.arm * wk; s.ts += q.ts * wk;
             total += wk;
         }

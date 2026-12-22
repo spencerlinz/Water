@@ -273,6 +273,11 @@ final class Renderer {
     var mapRadius: Float = 90
     /// The big map, drawn in streamed chunks (`WorldStream`) instead of one static buffer.
     private(set) var worldStream: WorldStream?
+    /// A team map's trees (`Grove.swift`).
+    private var grove: Grove?
+    func plant(_ trees: [Grove.Tree]) {
+        grove = library.flatMap { Grove(device: device, queue: queue, library: $0, textures: textures, trees: trees) }
+    }
     private var library: MTLLibrary?
     /// The lights of a night, and light in the air.
     private(set) lazy var night = NightLights(device: device)
@@ -489,6 +494,7 @@ final class Renderer {
         mapVB = nil
         mapIB = nil
         mapChunks = []
+        grove = nil
     }
 
     func setMap(vertices: [Vertex], indices: [UInt32], chunks: [MapChunk]) {
@@ -1011,6 +1017,7 @@ final class Renderer {
             ws.vegetation?.treeDetail = quality.treeDetail
             ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
         }
+        grove?.prepare(eye: f.eye, viewProj: viewProj, planes: WorldStream.Frustum(viewProj).planes, detail: quality.treeDetail, fineShade: quality.step >= 3, time: f.time)
         let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty
         let vmShadow = viewModelShadowMatrix(f, forward: forward)
 
@@ -1124,6 +1131,11 @@ final class Renderer {
             }
             if let ws = worldStream {
                 ws.encodeShadow(enc, cascade: slice, lightVP: matrix)
+                enc.setRenderPipelineState(pShadow)
+                enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
+            }
+            if let grove {
+                grove.encodeShadow(enc, cascade: slice, lightVP: matrix)
                 enc.setRenderPipelineState(pShadow)
                 enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
             }
@@ -1242,6 +1254,10 @@ final class Renderer {
             enc.setRenderPipelineState(pScene)
             enc.setCullMode(.back)
             enc.setDepthStencilState(dsWrite)
+        }
+        if let grove {
+            grove.encodeScene(enc)
+            enc.setRenderPipelineState(pScene)
         }
 
         let halfH = f.fovY * 0.5

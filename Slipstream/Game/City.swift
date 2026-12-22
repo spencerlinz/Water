@@ -196,9 +196,13 @@ struct CityBox {
     var facadeTop: Float = 0
     /// Why it may be walked through, when it may (`WalkThrough`).
     var walk: WalkThrough?
+    /// Not drawn as a box but as part of a real tree standing there (`Vegetation.collectPlanted`): its trunk (`streetTree`,
+    /// `potTree`) or its crown (`treeCrown`). It collides as ever.
+    var tree: UInt8 = 0
     /// The part of a building it is (`Structure.swift`, `PartID`), or 0.
     var part: UInt32 = 0
 
+    static let streetTree: UInt8 = 1, potTree: UInt8 = 2, treeCrown: UInt8 = 3
     static let solid: UInt8 = 1
     static let noBottom: UInt8 = 2
     /// Only drawn close up: insides, furniture, window frames.

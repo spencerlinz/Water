@@ -476,12 +476,17 @@ final class MapBuilder {
             placed.append((p, model, m))
         }
         map.barrelItems.removeAll()
+        var trees: [Grove.Tree] = []
         for (k, (p, model, m)) in placed.enumerated() {
             // Sample above the prop so its own collider doesn't black it out.
             let top = m.transformPoint(float3(0, model.bounds.max.y, 0)) + float3(0, 0.05, 0)
             var vis = map.world.skyVisibility(at: top, samples: samples)
             // A rock or a bush under the trees is in their shade; a tree's own top is not.
             if let shade = map.groundShade, model.bounds.max.y * p.scale < 3.5 { vis *= shade(p.position.x, p.position.z) }
+            if Grove.names.contains(p.name) {
+                trees.append(Grove.Tree(name: p.name, position: p.position, yaw: p.yaw, scale: p.scale, sky: vis * 0.85 + 0.05))
+                continue
+            }
             var lamp = float3.zero
             for (k, l) in lamps.enumerated() {
                 let d = length(l.position - top)
@@ -537,6 +542,7 @@ final class MapBuilder {
             chunks.append(MapChunk(material: material, indexStart: start, indexCount: bucket.indices.count))
         }
         renderer.setMap(vertices: allVerts, indices: allIndices, chunks: chunks)
+        renderer.plant(trees)
         inspect?(Uploaded(vertices: allVerts, indices: allIndices, owners: allOwners))
         print("map: \(map.boxes.count) boxes, \(map.props.count) props, \(allVerts.count) vertices, \(map.world.solids.count) solids")
 

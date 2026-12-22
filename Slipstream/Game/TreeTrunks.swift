@@ -78,7 +78,8 @@ enum TreeTrunks {
             guard let e = species[s.name] as? [String: Any], let variants = e["variants"] as? [[String: Any]] else { continue }
             for v in variants {
                 guard let l0 = v["lod0"] as? String, v["lod1"] is String else { continue }
-                out[Int(s.rawValue)].append(l0)
+                // What it is to bump into is kept apart from how it looks (`Tools/freeze_trunks.py`).
+                out[Int(s.rawValue)].append(v["collision"] as? String ?? l0)
             }
         }
         let fallback: [TreeSpecies: [TreeSpecies]] = [.palm: [.crepeMyrtle, .liveOak], .cypress: [.pecan, .liveOak], .cedarElm: [.liveOak],

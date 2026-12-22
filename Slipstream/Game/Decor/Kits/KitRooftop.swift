@@ -632,9 +632,11 @@ enum KitRooftop: DecorKit {
         guard p.reserve(-0.6, 0.6, 0, 1.2, gap: 0.5) else { return false }
         p.box(-0.42, 0.42, 0.18, 1.02, 0, 0.6, .brick, tint: orange, shape: .cylinder)
         p.box(-0.46, 0.46, 0.14, 1.06, 0.55, 0.64, .brick, tint: orange, shape: .cylinder)
+        let first = p.b.city.boxes.count
         p.box(-0.06, 0.06, 0.54, 0.66, 0.64, 1.7, .floor, tint: CityTint.sand)
         p.box(-0.7, 0.7, -0.1, 1.3, 1.45, 2.4, .lawn, tint: CityTint.oak, solid: false, shape: .dome)
         p.box(-0.45, 0.45, 0.15, 1.05, 2.1, 2.55, .lawn, tint: CityTint.lawn, solid: false, shape: .dome)
+        p.tree(CityBox.potTree, since: first)
         return true
     }
 

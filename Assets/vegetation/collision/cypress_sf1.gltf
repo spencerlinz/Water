@@ -1,0 +1,112 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream vegetation tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "cypress_sf1"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "indices": 1,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 2
+     },
+     "indices": 3,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "m0",
+   "extras": {
+    "kind": "leaf"
+   }
+  },
+  {
+   "name": "m1",
+   "extras": {
+    "kind": "leaf"
+   }
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 163488,
+   "uri": "cypress_sf1.bin"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 35280,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 35280,
+   "byteLength": 11760,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 47040,
+   "byteLength": 87336,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 134376,
+   "byteLength": 29112,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2940,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5125,
+   "count": 2940,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 7278,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 7278,
+   "type": "SCALAR"
+  }
+ ]
+}

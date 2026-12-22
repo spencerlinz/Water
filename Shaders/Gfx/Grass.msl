@@ -34,11 +34,14 @@ static float4 grassRand(uint seed) {
 // The sun at a point, looked up at a corner of a blade: a few taps are plenty for something this thin.
 static float grassSun(float3 world, float camDist, constant FrameUniforms &frame, depth2d_array<float> map) {
     int cascade = camDist < frame.shadowParams.x ? 0 : 1;
-    float4 lp = frame.shadow[cascade] * float4(world + float3(0.0, 0.06, 0.0), 1.0);
+    // (The best steps have one between the two, as `sunShadow` does.)
+    bool mid = cascade == 1 && frame.gfx.x > 2.5 && frame.shadowMidParams.w > 0.5 && camDist < frame.shadowMidParams.x;
+    float4 lp = (mid ? frame.shadowMid : frame.shadow[cascade]) * float4(world + float3(0.0, 0.06, 0.0), 1.0);
     float3 s = lp.xyz / lp.w;
     float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
-    float z = s.z - frame.shadowDepthBias[cascade];
+    float z = s.z - (mid ? frame.shadowMidParams.z : frame.shadowDepthBias[cascade]);
+    if (mid) cascade = 2;
     if (frame.gfx.x < 3.0) return map.sample_compare(shadowSampler, uv, cascade, z);
     float t = 1.0 / float(map.get_width());
     return 0.25 * (map.sample_compare(shadowSampler, uv + float2(-0.9, -0.4) * t, cascade, z)
@@ -284,6 +287,8 @@ fragment float4 blade_fs(BladeOut in [[stage_in]], constant FrameUniforms &frame
     float3 Hv = normalize(V + L);
     float sheen = pow(saturate(dot(N, Hv)), 18.0) * (0.035 + 0.10 * frame.weather.x);
     color += frame.sunColor * (sheen * sun * through * saturate(NoL * 3.0)) * 0.35;
-    color += albedo * float3(in.light.rgb);
-    return float4(mix(color, frame.fogColor, float(in.view.w)), 1.0);
+    float3 indirect = albedo * float3(in.light.rgb);
+    color += indirect;
+    // (In its alpha, how much of the light is ambient, for `light_apply_fs`; its own shade is in it already, so less counts.)
+    return float4(mix(color, frame.fogColor, float(in.view.w)), indirectShare(indirect, color, 1.0 - float(in.view.w), frame) * 0.7);
 }

@@ -153,13 +153,14 @@ fragment void veg_shadow_fs(VegOut in [[stage_in]],
 
 // Light on foliage: the sun wrapped a little round the crown, the sun through the leaves when they are between it
 // and the eye, the sky, and the haze.
-static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, float translucency, float rough,
+// (`shadeFoliageLit`: with, in its alpha, how much of the light is ambient, for `light_apply_fs`.)
+static float4 shadeFoliageLit(float3 albedo, float3 N, float3 world, float ao, float translucency, float rough,
                            constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap, float3 shadowPos) {
     float3 toCam = frame.cameraPos - world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
     float3 L = frame.sunDir;
-    float shadow = shadowAt(shadowPos, N, L, camDist, frame, shadowMap);
+    float shadow = leafShadow(shadowPos, N, camDist, frame, shadowMap);
     float NoL = dot(N, L);
     float wrap = saturate((NoL + 0.35) / 1.35);
     float3 color = albedo / M_PI_F * frame.sunColor * wrap * shadow;
@@ -168,10 +169,13 @@ static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, floa
     // Through the leaves: strongest looking toward the sun.
     float back = pow(saturate(dot(-V, L)), 4.0) * 0.9 + saturate(-NoL) * 0.35;
     color += albedo * albedo * 2.2 * frame.sunColor * back * translucency * shadow * mix(0.4, 1.0, ao) / M_PI_F;
-    float3 ambient = skyAmbient(N, sky) * frame.ambient;
-    color += albedo * ambient * ao;
+    // The sky, and sunlight off the ground: into the crown from every side, so also a little of what falls on its far side.
+    float3 indirect = leafAmbient(albedo, N, world, ao, translucency, frame);
+    color += indirect;
     if (frame.nightInfo.x + frame.nightInfo.y > 0.0) color += nightLeaves(world, N, albedo, translucency, frame) * ao;
-    return applyFog(color, world, camDist, frame);
+    float share = indirectShare(indirect, color, 1.0 - fogAmount(world, camDist, frame), frame);
+    // (Its own shade is in `ao` already: the occlusion laid over the picture counts for less on it.)
+    return float4(applyFog(color, world, camDist, frame), share * 0.7);
 }
 
 fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
@@ -203,9 +207,9 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
         float4 grain = leafGrain(albedoTex, in.uv);
         N = normalize(N + grain.xyz * 0.9);
         base.rgb *= 1.0 + grain.w * 0.45;
-        float shadow = shadowAt(in.world + Ng * 0.04, N, frame.sunDir, length(frame.cameraPos - in.world), frame, shadowMap);
+        float shadow = leafShadow(in.world + Ng * 0.04, N, length(frame.cameraPos - in.world), frame, shadowMap);
         LeafLook look = {mat.translucency, 0.42, mat.pad1};
-        return float4(lightLeaves(leafTint(base.rgb, in.foot, in.world), N, in.world, in.ao, shadow, look, frame, sky), 1.0);
+        return lightLeaves(leafTint(base.rgb, in.foot, in.world), N, in.world, in.ao, shadow, look, frame, sky);
     }
     if (mat.twoSided > 0.5 && !front) Ng = -Ng;
     float3 N = Ng;
@@ -214,13 +218,13 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
         // off).
         GroundSurface g = groundRock(in.world, dfdx(in.world), dfdy(in.world), Ng, length(frame.cameraPos - in.world), frame.gfx.x, groundA, groundB, groundNoise);
         g.albedo *= 1.0 - 0.88 * burnt;
-        return float4(shadeWorld(g.albedo, g.rough, 0.0, 0.5, g.occl, in.ao, g.N, Ng, in.world, frame, sky, shadowMap), 1.0);
+        return shadeWorldLit(g.albedo, g.rough, 0.0, 0.5, g.occl, in.ao, g.N, Ng, in.world, frame, sky, shadowMap);
     } else {
         float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
         N = perturb(Ng, in.world, in.uv, ts, mat.normalStrength);
     }
     float rough = mat.kind == 2.0 ? 0.85 : 0.9;
-    return float4(shadeWorld(base.rgb, rough, 0.0, 0.5, 1.0, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    return shadeWorldLit(base.rgb, rough, 0.0, 0.5, 1.0, in.ao, N, Ng, in.world, frame, sky, shadowMap);
 }
 
 // ------------------------------------------------------------------------------- impostor baking
@@ -437,11 +441,11 @@ fragment float4 imp_fs(ImpOut in [[stage_in]],
     N = normalize(N + (h - 0.5) * 0.7);
     albedo *= 0.84 + 0.32 * h.y;
     float3 sp = in.shadowPos + frame.sunDir * length(in.world - in.shadowPos) * 0.6;
-    float shadow = shadowAt(sp, N, frame.sunDir, length(frame.cameraPos - in.world), frame, shadowMap);
+    float shadow = leafShadow(sp, N, length(frame.cameraPos - in.world), frame, shadowMap);
     // Its own leaves' shade on it, which the shadow map can't give a card: the side away from the sun, and deep in.
     shadow *= saturate(0.70 + 0.70 * dot(N, frame.sunDir)) * smoothstep(0.05, 0.6, ao);
     LeafLook look = {0.45, 0.5, 0.25};
-    return float4(lightLeaves(leafTint(albedo, in.foot, in.world), N, in.world, ao * in.yawSky.y, shadow, look, frame, sky), 1.0);
+    return lightLeaves(leafTint(albedo, in.foot, in.world), N, in.world, ao * in.yawSky.y, shadow, look, frame, sky);
 }
 
 // ----------------------------------------------------------------------------------------- grass

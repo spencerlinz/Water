@@ -35,6 +35,8 @@ final class SkyDome {
     private var air: MTLTexture?
     /// The sky's light and reflections, for texture 3 of every material's shader.
     private(set) var dome: MTLTexture?
+    /// Counts the skies made, each in the same picture.
+    private(set) var made = 0
 
     /// A picture of the clouds: when by the clouds' clock and from where it was made.
     private struct Picture {
@@ -239,6 +241,7 @@ final class SkyDome {
             b.endEncoding()
         }
         cb.commit()
+        made += 1
         if ProcessInfo.processInfo.environment["WATER_SKY_REPORT"] != nil { report(cb) }
     }
 

@@ -122,7 +122,7 @@ final class DoorStream {
                 }
             }
             d.depthAttachmentPixelFormat = .depth32Float
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+            do { return try device.makeLitPipeline(d) } catch {
                 print("door pipeline \(vs)/\(fs ?? "-") failed: \(error)")
                 return nil
             }
@@ -232,7 +232,7 @@ final class DoorStream {
         drawCalls = 0
         triangles = 0
         guard !draws.isEmpty else { return }
-        enc.setRenderPipelineState(pOpaque)
+        enc.setLitPipeline(pOpaque)
         enc.setCullMode(.back)
         bind(enc)
         for b in draws { draw(enc, b, glass: false) }
@@ -241,7 +241,7 @@ final class DoorStream {
     /// Panes, and the signs, numbers and lamplight on what is behind them, blended over what is drawn.
     func encodeGlass(_ enc: MTLRenderCommandEncoder) {
         guard !draws.isEmpty else { return }
-        enc.setRenderPipelineState(pGlass)
+        enc.setLitPipeline(pGlass)
         enc.setCullMode(.none)
         bind(enc)
         for b in draws { draw(enc, b, glass: true) }

@@ -568,7 +568,7 @@ final class FacadeStream {
                 }
             }
             d.depthAttachmentPixelFormat = .depth32Float
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+            do { return try device.makeLitPipeline(d) } catch {
                 print("facade pipeline \(vs)/\(fs ?? "-") failed: \(error)")
                 return nil
             }
@@ -826,7 +826,7 @@ final class FacadeStream {
         var holed = false
         for (m, hs) in shadowDraws {
             if let hs, let p = pShadowHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+                enc.setLitPipeline(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
                 holed = true
@@ -847,7 +847,7 @@ final class FacadeStream {
         stats.drawCalls = 0
         stats.triangles = 0
         guard !opaqueDraws.isEmpty else { return }
-        enc.setRenderPipelineState(pOpaque)
+        enc.setLitPipeline(pOpaque)
         enc.setCullMode(.back)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 6)
         enc.setFragmentTexture(kit.albedo, index: 8)
@@ -857,12 +857,12 @@ final class FacadeStream {
         var holed = false
         for d in opaqueDraws {
             if let hs = d.holes, let p = pOpaqueHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+                enc.setLitPipeline(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
                 holed = true
             } else if holed {
-                enc.setRenderPipelineState(pOpaque)
+                enc.setLitPipeline(pOpaque)
                 holed = false
             }
             var fade = d.fade
@@ -877,7 +877,7 @@ final class FacadeStream {
     /// Glass and weathering, blended over what's drawn. Depth is tested, not written.
     func encodeGlass(_ enc: MTLRenderCommandEncoder, cityUniforms: MTLBuffer) {
         guard !glassDraws.isEmpty else { return }
-        enc.setRenderPipelineState(pGlass)
+        enc.setLitPipeline(pGlass)
         enc.setCullMode(.none)
         enc.setFragmentTexture(signs, index: 11)
         enc.setFragmentBuffer(cityUniforms, offset: 0, index: 3)
@@ -885,12 +885,12 @@ final class FacadeStream {
         var holed = false
         for (m, hs) in glassDraws {
             if let hs, let p = pGlassHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+                enc.setLitPipeline(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
                 holed = true
             } else if holed {
-                enc.setRenderPipelineState(pGlass)
+                enc.setLitPipeline(pGlass)
                 holed = false
             }
             enc.setVertexBuffer(m.vb, offset: 0, index: 0)

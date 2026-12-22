@@ -203,8 +203,11 @@ static float2 equirect(float3 d) {
 
 #include "Gfx/Haze.msl"
 
+#include "Gfx/LightShadow.msl"
+
 static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
                       constant FrameUniforms &frame, depth2d_array<float> map) {
+    if (frame.gfx.x > 2.5) return sunShadow(world, n, camDist, frame, map) * cloudShade(world, frame);
     int cascade = camDist < frame.shadowParams.x ? 0 : 1;
     float bias = cascade == 0 ? frame.shadowParams.y : frame.shadowParams.z;
     float3 p = world + n * bias;
@@ -255,6 +258,8 @@ static float3 skyAmbient(float3 n, texture2d<float> sky) {
     float3 ground = float3(0.42, 0.34, 0.25) * saturate(dot(whole, float3(0.3, 0.6, 0.1)) * 6.0);
     return mix(ground, up, smoothstep(-0.6, 0.45, n.y));
 }
+
+#include "Gfx/LightAmbient.msl"
 
 // `F90` is the reflectance at grazing angles: 1 for most things, less for cloth, whose fibres scatter what a smooth
 // surface would mirror.
@@ -568,6 +573,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     bool mechLit = draw.mech.x > 0.5 && mechSurface(albedo, rough, metal, ao, sceneSpecular, N, mechGlow, in, camDist, draw, frame, emissiveTex, mechGrunge, mechDecals);
     // Indoors: lit by the room (`room.k` how far in).
     RoomLight room = roomLight(in.world, normalize(in.normal), N, V, rough, true, frame, sky);
+    float outdoorVis = in.light.a;
     in.light.a *= 1.0 - room.k;
     // Skin, cloth, a gun: what people are made of (Gfx/People.msl).
     PeopleLook people;
@@ -600,45 +606,25 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, clamp(rough * 0.55, 0.2, 1.0), F0, float3(0.0), spec) * shadow * 0.45;
     }
 
-    // Sky + bounce, darkened by the baked visibility term
+    // The sky and what the ground and walls give back (Gfx/LightAmbient.msl), darkened by the baked visibility term.
+    // Shaded by a blue sky alone skin looks bruised: light scattered under it comes back out warm, and it mirrors the face
+    // around it as much as the sky. The gun and arms fill the screen: the sky's full blue reads as purple on tan cloth.
     float skyVis = in.light.a;
-    float3 ambient = skyAmbient(N, sky) * frame.ambient;
-    float ambientLum = dot(ambient, float3(0.3, 0.6, 0.1));
-    if (skin) {
-        // Shaded by a blue sky alone skin looks bruised: light scattered under it comes back out warm.
-        ambient = mix(ambient, ambientLum * float3(1.07, 0.97, 0.88), 0.75);
-    } else if (isPeople) {
-        ambient = peopleShade(ambient, ambientLum);
-    } else if (draw.viewModel > 0.5) {
-        // The gun and arms fill the screen: the sky's full blue in their shade reads as purple on tan cloth.
-        ambient = mix(ambient, float3(ambientLum), 0.45);
+    // (Indoors the room lights it instead, as far as it is in: `room.k`.)
+    float4 warm = skin ? float4(1.07, 0.97, 0.88, 0.75) : isPeople ? float4(1.05, 1.0, 0.90, 0.82) : float4(1.0, 1.0, 1.0, draw.viewModel > 0.5 ? 0.35 : 0.0);
+    float mirror = skin ? 0.6 * skyVis : 1.0;
+    float3 ambient;
+    float3 indirect = indirectLight(diffuseColor, F0 * mirror, spec * mirror, rough, ao, outdoorVis, N, normalize(in.normal), V, NoV, in.world,
+                                    skin ? 1.0 : 0.6, warm, isPeople && !skin ? 1.18 : 1.0, false, draw.viewModel < 0.5, frame, sky, ambient) * (1.0 - room.k);
+    ambient /= max(outdoorVis, 0.2);
+    if (room.k > 0.0) {
+        float2 ab = mirrorShare(rough, NoV);
+        indirect += (diffuseColor * room.ambient + room.env * (F0 * ab.x + ab.y * spec) * (skin ? 0.4 : 1.0)) * room.k * ao;
+        color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.2), F0, float3(0.0), spec) * room.k * ao;
     }
-    color += diffuseColor * ambient * skyVis * ao;
-    color += diffuseColor * room.ambient * room.k * ao;
-
-    // Cheap environment reflection (split-sum analytic approximation)
-    float3 R = reflect(-V, N);
-    float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
-    // There is no reflected scenery, only sky: keep its brightness but not all of its blue, which would tint every metal.
-    env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.6);
-    // What faces down reflects the ground, darker and warmer than the sky: metal gets a horizon line across it.
-    float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
-    env = mix(env, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, below);
-    if (frame.weather.x > 0.0 && draw.viewModel < 0.5) env = wetHorizon(env, R, normalize(in.normal), frame);
-    float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
-    float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
-    float4 r = rough * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
-    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
-    // Skin mirrors the face around it as much as the sky: a grey sheen, not a blue one, and less of it in the
-    // creases (the baked visibility counts twice).
-    if (skin) env = float3(dot(env, float3(0.3, 0.6, 0.1))) * 0.6 * skyVis;
-    color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * skyVis * ao;
-    color += room.env * (F0 * ab.x + ab.y * spec) * room.k * ao * (skin ? 0.4 : 1.0);
-    if (room.k > 0.0) color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.2), F0, float3(0.0), spec) * room.k * ao;
-
     // Baked interior lamps
-    color += diffuseColor * in.light.rgb * ao;
+    indirect += diffuseColor * in.light.rgb * ao;
+    color += indirect;
 
     // The street lights at night.
     if (frame.nightInfo.x + frame.nightInfo.y > 0.0) color += nightLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao * mix(1.0, room.open, room.k);
@@ -677,10 +663,11 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     }
     color += mechGlow;
 
+    float share = indirectShare(indirect, color, 1.0 - fogAmount(in.world, camDist, frame), frame);
     // Distance haze
     color = applyFog(color, in.world, camDist, frame);
-    if (frame.weather.x > 0.0 && draw.useBaked == 0.0 && draw.viewModel < 0.5) return float4(color, wetMirror(normalize(in.normal), in.light.a, false, frame));
-    return float4(color, 1.0);
+    if (frame.weather.x > 0.0 && draw.useBaked == 0.0 && draw.viewModel < 0.5) share = wetMirror(normalize(in.normal), in.light.a, false, share, frame);
+    return float4(color, share);
 }
 
 #include "Gfx/MechGlass.msl"
@@ -936,6 +923,8 @@ fragment float ssao_blur_fs(SkyOut in [[stage_in]],
     return sum / 16.0;
 }
 
+#include "Gfx/LightPass.msl"
+
 // The way from the scene's light to the screen: exposure, the film curve, bloom, temporal anti-aliasing.
 #include "Gfx/Post.msl"
 
@@ -1152,9 +1141,10 @@ fragment float4 ui_icon_fs(UIOut in [[stage_in]], texture2d<float> image [[textu
 // ============================================================ streamed world (the big map)
 
 // Light for the big map's surfaces: the sun with its shadow, the sky and a little reflection, then the haze.
-static float3 shadeWorld(float3 albedo, float rough, float metal, float specular, float occl, float skyVis,
+// (`shadeWorldLit`: with, in its alpha, how much of the light is ambient, for `light_apply_fs`.)
+static float4 shadeWorldLit(float3 albedo, float rough, float metal, float specular, float occl, float skyVis,
                          float3 N, float3 geomN, float3 world, constant FrameUniforms &frame,
-                         texture2d<float> sky, depth2d_array<float> shadowMap) {
+                         texture2d<float> sky, depth2d_array<float> shadowMap, bool glass = false) {
     float3 toCam = frame.cameraPos - world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
@@ -1176,22 +1166,23 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
         }
     }
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
-    if (room.k > 0.0) return applyFog(color + roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V, frame.gfx.x > 1.5) * occl, world, camDist, frame);
-    float3 ambient = skyAmbient(N, sky) * frame.ambient;
-    color += diffuseColor * ambient * skyVis * occl;
-    float3 R = reflect(-V, N);
-    float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
-    env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.45);
-    float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
-    env = mix(env, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, below);
-    if (frame.weather.x > 0.0) env = wetHorizon(env, R, geomN, frame);
-    float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
-    float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
-    float4 r = rough * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
-    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
-    color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * max(skyVis, 0.35) * occl;
-    return applyFog(color, world, camDist, frame);
+    if (room.k > 0.0) {
+        float3 glow = roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V, frame.gfx.x > 1.5) * occl;
+        color += glow;
+        return float4(applyFog(color, world, camDist, frame), indirectShare(glow, color, 1.0 - fogAmount(world, camDist, frame), frame));
+    }
+    float3 ambient;
+    float3 indirect = indirectLight(diffuseColor, F0, spec, rough, occl, skyVis, N, geomN, V, NoV, world, glass ? 0.45 : 0.6, float4(0.0), 1.0, glass, true,
+                                    frame, sky, ambient);
+    color += indirect;
+    float share = indirectShare(indirect, color, 1.0 - fogAmount(world, camDist, frame), frame);
+    return float4(applyFog(color, world, camDist, frame), share);
+}
+
+static float3 shadeWorld(float3 albedo, float rough, float metal, float specular, float occl, float skyVis,
+                          float3 N, float3 geomN, float3 world, constant FrameUniforms &frame,
+                          texture2d<float> sky, depth2d_array<float> shadowMap) {
+    return shadeWorldLit(albedo, rough, metal, specular, occl, skyVis, N, geomN, world, frame, sky, shadowMap).rgb;
 }
 
 // A normal map applied with a tangent frame from screen derivatives (there are no tangents in the vertices).
@@ -1583,7 +1574,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
                 emit *= 1.0 - soot;
             }
             if (burnt > 0.0) emit += emberGlow(in.world, frame.time) * burnt;
-            return float4(roomShade(albedo, rough, metal, specular, occl, emit, N, in.world, Ng, frame, sky, shadowMap), 1.0);
+            return float4(roomShade(albedo, rough, metal, specular, occl, emit, N, in.world, Ng, frame, sky, shadowMap), 0.8);   // (the rest is its lamps')
         }
     }
     float3 albedo, N;
@@ -1645,16 +1636,17 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
             emit += nightSignal(in.world, albedo, frame);
         }
     }
-    float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
-    color = color * (1.0 - windows.a) + windows.rgb;
+    float4 lit = shadeWorldLit(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap,
+                               metal > 0.99 && rough < 0.06);
+    float3 color = lit.rgb * (1.0 - windows.a) + windows.rgb;
     if (any(emit != 0.0)) {
         // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).
         float camDist = length(frame.cameraPos - in.world);
         float keep = 1.0 - fogAmount(in.world, camDist, frame);
         color += emit * keep;
     }
-    if (frame.weather.x > 0.0 && style == 0u) return float4(color, wetMirror(Ng, in.ao, false, frame));
-    return float4(color, 1.0);
+    if (frame.weather.x > 0.0 && style == 0u) lit.a = wetMirror(Ng, in.ao, false, lit.a, frame);
+    return float4(color, lit.a);
 }
 
 #include "Gfx/Towers.msl"
@@ -1898,10 +1890,11 @@ static float4 terrainShade(TerrainOut in,
     }
     bool natural = beyond || wild > 0.5;    // earth and grass, which drink the rain, not paving
     rough = soaksRain(rough, natural, frame);
-    float3 ground = shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap);
+    float4 lit = shadeWorldLit(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap);
+    float3 ground = lit.rgb;
     if (burnt > 0.0) ground += emberGlow(in.world, frame.time) * burnt * 0.7;
-    if (frame.weather.x > 0.0) return float4(ground, wetMirror(Ng, vis, natural, frame));
-    return float4(ground, 1.0);
+    if (frame.weather.x > 0.0) lit.a = wetMirror(Ng, vis, natural, lit.a, frame);
+    return float4(ground, lit.a);
 }
 
 fragment float4 terrain_fs(TerrainOut in [[stage_in]],
@@ -1981,6 +1974,8 @@ fragment float4 resample_fs(SkyOut in [[stage_in]],
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     return src.sample(linearClamp, uv, level(lod));
 }
+
+#include "Gfx/LightBounce.msl"
 
 #include "Gfx/Neon.msl"
 #include "Gfx/NightAir.msl"

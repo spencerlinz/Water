@@ -588,9 +588,9 @@ static float4 groundRockShade(CityOut in, constant FrameUniforms &frame, constan
     float burnt = hexRuin(in.world, frame);
     soot = max(soot, 0.94 * burnt);
     if (soot > 0.0) scorch(g.albedo, g.rough, specular, soot);
-    float3 color = shadeWorld(g.albedo, g.rough, 0.0, specular, g.occl, in.ao, g.N, Ng, in.world, frame, sky, shadowMap);
-    if (burnt > 0.0) color += emberGlow(in.world, frame.time) * burnt;
-    return float4(color, 1.0);
+    float4 color = shadeWorldLit(g.albedo, g.rough, 0.0, specular, g.occl, in.ao, g.N, Ng, in.world, frame, sky, shadowMap);
+    if (burnt > 0.0) color.rgb += emberGlow(in.world, frame.time) * burnt;
+    return color;
 }
 
 // The hills of a small map (Timberfall), drawn with its own static mesh and the light baked into that.
@@ -614,9 +614,9 @@ fragment float4 scene_ground_fs(SceneOut in [[stage_in]], constant FrameUniforms
     GroundSurface g = naturalGround(in.world, dfdx(in.world), dfdy(in.world), Ng, what.kind.x, frame, none, noise, ga, gb, noise);
     float camDist = length(frame.cameraPos - in.world), specular = 0.6;
     if (frame.weather.x > 0.0) rainSurface(g.albedo, g.rough, specular, g.N, Ng, in.world, in.light.a, camDist, true, frame);
-    float3 color = shadeWorld(g.albedo, g.rough, 0.0, specular, g.occl, in.light.a, g.N, Ng, in.world, frame, sky, shadowMap);
-    color += g.albedo * in.light.rgb * g.occl;
-    return float4(color, 1.0);
+    float4 color = shadeWorldLit(g.albedo, g.rough, 0.0, specular, g.occl, in.light.a, g.N, Ng, in.world, frame, sky, shadowMap);
+    color.rgb += g.albedo * in.light.rgb * g.occl;
+    return color;
 }
 
 // ---------------------------------------------------------------------------------------- making the textures (at launch)

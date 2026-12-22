@@ -275,14 +275,14 @@ fragment float4 door_fs(DoorOut in [[stage_in]],
     float soot = 0.94 * hexRuin(in.world, frame);
     albedo *= 1.0 - soot;
     float occl = mix(0.25, 1.0, in.ao);
-    float3 c = shadeWorld(albedo, rough, metal, specular, occl, doorSky(in, Ng), N, Ng, in.world, frame, sky, shadowMap);
+    float4 c = shadeWorldLit(albedo, rough, metal, specular, occl, doorSky(in, Ng), N, Ng, in.world, frame, sky, shadowMap);
     if (night > 0.0 && in.lampA.w > 0.0 && soot < 0.3) {
         float3 l = doorLamps(in, N, albedo * occl, night);
         if (mat == 12u) l = doorLampColor * float3(1.0, 1.1, 1.25) * 5.5 * night * (0.7 + 0.3 * saturate(dot(Ng, normalize(frame.cameraPos - in.world))));
         float haze = saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
-        c += l * (1.0 - haze);
+        c.rgb += l * (1.0 - haze);
     }
-    return float4(c, 1.0);
+    return c;
 }
 
 // Panes; signs, numbers and gilt lettering stuck on them or on the door; and the lamps' light on the wall round them.

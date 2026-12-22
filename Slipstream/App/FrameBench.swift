@@ -42,6 +42,7 @@ enum FrameBench {
         print("GPU: \(device.name)")
         // `--quality <step>`: drawn at that step of the graphics slider (`GraphicsQuality`), else the top.
         renderer.quality = .preset(GraphicsQuality.forced ?? GraphicsQuality.top)
+        if renderer.quality.step < 3 { renderer.plain?.finish() }
         print("graphics step \(renderer.quality.step) of \(GraphicsQuality.top)")
         return (renderer, map)
     }
@@ -176,6 +177,7 @@ enum FrameBench {
         let all = segments(map)
         let chosen = [all[2], all[0]]
         let block = 120, skip = 12
+        renderer.plain?.finish()
         let n = GraphicsQuality.steps
         var gpu = [[[Double]]](repeating: [[Double]](repeating: [], count: chosen.count), count: n)
         var tris = [[[Int]]](repeating: [[Int]](repeating: [], count: chosen.count), count: n)

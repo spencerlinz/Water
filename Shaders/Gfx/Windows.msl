@@ -222,12 +222,12 @@ static float4 windowJoinery(FacadeOut in, constant FrameUniforms &frame, constan
         metal *= 1.0 - soot;
         emit *= 1.0 - soot;
     }
-    float3 color = shadeWorld(albedo, clamp(rough, 0.08, 1.0), metal, specular, occl * mix(0.55, 1.0, ao), ao, N, Ng, in.world, frame, sky, shadowMap);
+    float4 color = shadeWorldLit(albedo, clamp(rough, 0.08, 1.0), metal, specular, occl * mix(0.55, 1.0, ao), ao, N, Ng, in.world, frame, sky, shadowMap);
     if (any(emit > 0.0)) {
         float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
-        color += emit * keep;
+        color.rgb += emit * keep;
     }
-    return float4(color, 1.0);
+    return color;
 }
 
 // ------------------------------------------------------------------ glass

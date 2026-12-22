@@ -62,12 +62,12 @@ static float soaksRain(float rough, bool soaks, constant FrameUniforms &frame) {
     return frame.weather.x > 0.0 && soaks ? rough + 2.0 : rough;
 }
 
-// What stands in the picture's alpha for ground `wet_fs` should lay reflections on: 1 for none, 0 for paving open to the
-// sky, 0.55 for soil or grass.
-static float wetMirror(float3 geomN, float skyVis, bool soaks, constant FrameUniforms &frame) {
-    if (frame.weather.x <= 0.0) return 1.0;
+// What stands in the picture's alpha, for ground `wet_fs` should lay reflections on: below 0, -1 for paving open to the sky,
+// -0.45 for soil or grass. Everything else keeps its `share` there, how much of its light is ambient (LightAmbient.msl).
+static float wetMirror(float3 geomN, float skyVis, bool soaks, float share, constant FrameUniforms &frame) {
+    if (frame.weather.x <= 0.0) return share;
     float open = smoothstep(0.3, 0.7, skyVis) * smoothstep(0.9, 0.97, geomN.y);
-    return 1.0 - open * (soaks ? 0.45 : 1.0);
+    return open > 0.03 ? -open * (soaks ? 0.45 : 1.0) : share;
 }
 
 // Out in the rain: darker (what is porous) and shinier, the bumps of its texture filled in; walls soaked in streaks with

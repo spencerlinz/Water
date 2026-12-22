@@ -1,0 +1,222 @@
+// Sunlight off the ground and walls (Engine/LightField.swift). The shadow map from the sun shows exactly what the sun
+// shines on. First a small picture of that round the eye: where each lit patch is, which way it faces and its colour.
+// Then, for a box of points round the eye, the light all those patches throw on each: how much, from where, and its
+// colour. The points stay put in the world (the box wraps round itself as the eye moves), and an eighth are worked
+// out again each frame, so it holds still. `bounceAt` (LightAmbient.msl) reads them.
+
+// Where the sun first lands on the line through `at` along the light, and whether it is on the map.
+static float3 sunlitPoint(float3 at, constant BounceUniforms &u, depth2d_array<float> map, thread bool &on) {
+    float4 c = u.wide * float4(at, 1.0);
+    float2 uv = c.xy * float2(0.5, -0.5) + 0.5;
+    on = all(uv > 0.002) && all(uv < 0.998);
+    float d = map.sample(pointClamp, uv, 1, level(0.0));
+    on = on && d < 0.9999;
+    float perM = u.wide[0][2] * u.sunDir.x + u.wide[1][2] * u.sunDir.y + u.wide[2][2] * u.sunDir.z;
+    return at + u.sunDir.xyz * ((d - c.z) / perM);
+}
+
+kernel void bounce_capture_kernel(uint2 id [[thread_position_in_grid]],
+                                  constant BounceUniforms &u [[buffer(0)]],
+                                  constant CityUniforms &city [[buffer(1)]],
+                                  depth2d_array<float> map [[texture(0)]],
+                                  texture2d<float, access::write> outPlace [[texture(1)]],
+                                  texture2d<float, access::write> outFacing [[texture(2)]],
+                                  texture2d<float, access::write> outColour [[texture(3)]],
+                                  texture2d<float> cover [[texture(4)]],
+                                  texture2d<float> heights [[texture(5)]],
+                                  texture2d_array<float> albedo [[texture(6)]]) {
+    float2 m = (float2(id) + 0.5 - float2(outPlace.get_width(), outPlace.get_height()) * 0.5) * u.side.w;
+    float3 at = u.centre.xyz + u.side.xyz * m.x + u.up.xyz * m.y;
+    bool on, onX, onY;
+    float3 p = sunlitPoint(at, u, map, on);
+    float e = u.up.w;
+    float3 px = sunlitPoint(at + u.side.xyz * e, u, map, onX), py = sunlitPoint(at + u.up.xyz * e, u, map, onY);
+    float3 mx = sunlitPoint(at - u.side.xyz * e, u, map, onX), my = sunlitPoint(at - u.up.xyz * e, u, map, onY);
+    float3 dx = length_squared(px - p) < length_squared(p - mx) ? px - p : p - mx;
+    float3 dy = length_squared(py - p) < length_squared(p - my) ? py - p : p - my;
+    float3 n = cross(dx, dy);
+    float l = length(n);
+    n = l > 1e-6 ? n / l : u.sunDir.xyz;
+    if (dot(n, u.sunDir.xyz) < 0.0) n = -n;
+    // Its colour: pale walls and paving, or on open ground whatever lies there.
+    float3 c = float3(0.42, 0.38, 0.32);
+    if (u.city.x > 0.5) {
+        float2 t = (p.xz - city.heightOrigin) / city.heightCell;
+        int2 hs = int2(heights.get_width(), heights.get_height());
+        int2 ti = int2(round(t));
+        if (all(ti >= 0) && all(ti < hs) && abs(heights.read(uint2(ti)).r - p.y) < 1.2) {
+            float2 k = (p.xz - city.coverOrigin) / city.coverCell;
+            int2 ci = int2(floor(k));
+            int n2 = int(cover.get_width());
+            if (all(ci >= 0) && all(ci < n2)) {
+                float4 g = city.ground[min(uint(cover.read(uint2(ci)).r * 255.0 + 0.5), 15u)];
+                c = albedo.sample(linearRepeat, float2(0.5), uint(g.x), level(12.0)).rgb * city.tint[uint(g.y)].rgb * 1.25;
+            }
+        }
+    }
+    outPlace.write(float4(p, on ? 1.0 : 0.0), id);
+    outFacing.write(float4(n, 0.0), id);
+    outColour.write(float4(c, 1.0), id);
+}
+
+static float bounceHash(int3 c) {
+    float3 p = fract(float3(c & 1023) * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+// How high what stands at a place is, from the picture taken from overhead: x solid things (and the ground), y trees.
+static float2 topAt(float2 xz, constant BounceUniforms &u, constant CityUniforms &city, depth2d_array<float> above, texture2d<float> heights) {
+    float4 c = u.overhead * float4(xz.x, 0.0, xz.y, 1.0);
+    float2 uv = c.xy * float2(0.5, -0.5) + 0.5;
+    float2 top = -1e3;
+    if (all(uv > 0.0) && all(uv < 1.0)) {
+        // Its depth runs down from the top: height over y = 0 at depth c.z.
+        float perM = u.overhead[1][2];
+        float a = above.sample(pointClamp, uv, 0, level(0.0)), b = above.sample(pointClamp, uv, 1, level(0.0));
+        top = float2(a < 0.9999 ? (a - c.z) / perM : -1e3, b < 0.9999 ? (b - c.z) / perM : -1e3);
+    }
+    if (u.city.x > 0.5) {
+        int2 t = int2(round((xz - city.heightOrigin) / city.heightCell));
+        int2 n = int2(heights.get_width(), heights.get_height());
+        if (all(t >= 0) && all(t < n)) top.x = max(top.x, heights.read(uint2(t)).r);
+    }
+    return top;
+}
+
+// How much of the sky is seen from a point and where it lies: round about it, how far up what stands there reaches. A
+// point with something over it sees out from under its edge, less the further in it is. Trees let half of it through.
+static float4 skyOver(float3 P, float turn, constant BounceUniforms &u, constant CityUniforms &city, depth2d_array<float> above, texture2d<float> heights) {
+    const int ways = 8, steps = 9;
+    float2 here = topAt(P.xz, u, city, above, heights);
+    float4 sum = 0.0;
+    for (int k = 0; k < ways; ++k) {
+        float phi = (float(k) + fract(turn)) * (6.2831853 / float(ways));
+        float2 d = float2(cos(phi), sin(phi));
+        bool under = here.x > P.y + 0.4;
+        float roof = under ? here.x : 0.0;
+        float limit = 1e3, dim = 1.0, solid = 0.0, leafy = 0.0;
+        float r = 1.4;
+        for (int j = 0; j < steps; ++j) {
+            float2 top = topAt(P.xz + d * r, u, city, above, heights);
+            if (under) {
+                if (top.x < P.y + 0.4) {
+                    under = false;
+                    // (Deep inside something tall the ceiling is a storey up, not the roof.)
+                    float over = max(roof - P.y, 0.3);
+                    limit = mix(over, 3.0, smoothstep(8.0, 14.0, over)) / r;
+                    dim = exp(-r / 7.0);
+                } else {
+                    roof = max(roof, top.x);
+                    if (r > 11.0) { dim = 0.0; break; }
+                }
+            } else {
+                solid = max(solid, (top.x - P.y) / r);
+            }
+            leafy = max(leafy, (top.y - P.y) / r);
+            r *= 1.55;
+        }
+        if (under) dim = 0.0;
+        if (dim <= 0.0) continue;
+        // Between two heights up the sky: how much of it, and which way it lies.
+        float up = atan(limit);
+        for (int layer = 0; layer < 2; ++layer) {
+            float e0 = atan(layer == 0 ? solid : max(solid, leafy));
+            if (here.y > P.y + 0.4 && layer == 1) continue;   // under a tree: only what comes through the leaves
+            if (e0 >= up) continue;
+            float s0 = sin(e0), s1 = sin(up), c0 = cos(e0), c1 = cos(up);
+            float flat = (up + s1 * c1 - e0 - s0 * c0) * 0.5;
+            sum += float4(d.x * flat, (s1 * s1 - s0 * s0) * 0.5, d.y * flat, s1 - s0) * (dim * 0.5);
+        }
+    }
+    return sum / float(ways);
+}
+
+kernel void bounce_gather_kernel(uint3 id [[thread_position_in_grid]],
+                                 constant BounceUniforms &u [[buffer(0)]],
+                                 texture2d<float> place [[texture(1)]],
+                                 texture2d<float> facing [[texture(2)]],
+                                 texture2d<float> colour [[texture(3)]],
+                                 texture3d<float, access::read_write> way [[texture(4)]],
+                                 texture3d<float, access::read_write> tint [[texture(5)]],
+                                 texture3d<float, access::read_write> open [[texture(6)]],
+                                 depth2d_array<float> above [[texture(7)]],
+                                 texture2d<float> heights [[texture(8)]],
+                                 constant CityUniforms &city [[buffer(1)]]) {
+    int3 size = int3(way.get_width(), way.get_height(), way.get_depth());
+    int3 slot = int3(id.x, id.y, id.z * 8u + uint(u.cell.w));
+    if (slot.z >= size.z) return;
+    // The one cell of the world inside the box that keeps its light in this slot.
+    int3 low = u.cell.xyz;
+    int3 c = low + (((slot - low) % size) + size) % size;
+    float cell = u.centre.w;
+    float3 P = (float3(c) + 0.5) * cell;
+    // Round the point as the sun sees it.
+    float3 q = P - u.centre.xyz;
+    float2 mid = float2(dot(q, u.side.xyz), dot(q, u.up.xyz)) / u.side.w + float2(place.get_width(), place.get_height()) * 0.5;
+    const int looks = 56;
+    const float r0 = 0.8, r1 = 80.0;
+    float stretch = log(r1 / r0);
+    float a = (bounceHash(c) + u.sunDir.w) * 6.2831853;
+    float shift = fract(bounceHash(c.zxy) + u.sunDir.w * 1.618);
+    const float2x2 golden = float2x2(float2(-0.7373688, 0.6754903), float2(-0.6754903, -0.7373688));
+    float2 dir = float2(cos(a), sin(a));
+    float4 sum = 0.0;
+    float3 col = 0.0;
+    int2 last = int2(place.get_width(), place.get_height()) - 1;
+    for (int i = 0; i < looks; ++i) {
+        float r = r0 * exp(stretch * (float(i) + shift) / float(looks));
+        float area = 2.0 * M_PI_F * r * r * stretch / float(looks);
+        int2 t = int2(floor(mid + dir * (r / u.side.w)));
+        dir = golden * dir;
+        if (any(t < 0) || any(t > last)) continue;
+        float4 s = place.read(uint2(t));
+        if (s.w < 0.5) continue;
+        float3 v = s.xyz - P;
+        float d2 = dot(v, v);
+        float3 w = v * rsqrt(max(d2, 1e-4));
+        float face = saturate(dot(facing.read(uint2(t)).xyz, -w));
+        if (face <= 0.0) continue;
+        float3 al = colour.read(uint2(t)).rgb;
+        float lum = dot(al, float3(0.3, 0.6, 0.1));
+        // What the patch takes from the sun, spread evenly as it leaves; as a radiance, like the sky's.
+        float e = min(lum * area * face / (M_PI_F * M_PI_F * max(d2, cell * cell * 0.36)), 0.5);
+        sum += float4(w, 1.0) * e;
+        col += al / max(lum, 1e-3) * e;
+    }
+    float3 hue = sum.w > 1e-6 ? col / sum.w : float3(1.0);
+    float mark = bounceHash(c.yzx) * 0.9 + 0.05;
+    uint3 at = uint3(slot);
+    float4 was = way.read(at), wasTint = tint.read(at);
+    // The same point as last time: eased toward the new answer, so the taps' noise averages away.
+    float keep = abs(wasTint.w - mark) < 0.002 ? u.city.z : 0.0;
+    way.write(mix(sum, was, keep), at);
+    tint.write(float4(mix(hue, wasTint.rgb, keep), mark), at);
+    open.write(mix(skyOver(P, a, u, city, above, heights), open.read(at), keep), at);
+}
+
+// The sky's picture, above the horizon, in nine spherical harmonics.
+kernel void sky_harmonics_kernel(texture2d<float> sky [[texture(0)]], device float4 *out [[buffer(0)]], constant uint2 &size [[buffer(1)]],
+                                 uint id [[thread_position_in_grid]]) {
+    float3 sh[9];
+    for (int k = 0; k < 9; ++k) sh[k] = 0.0;
+    float lod = log2(float(sky.get_width()) / float(size.x));
+    for (uint y = 0; y < size.y / 2; ++y) {
+        for (uint x = 0; x < size.x; ++x) {
+            float2 uv = (float2(x, y) + 0.5) / float2(size);
+            float th = uv.y * M_PI_F, ph = (uv.x - 0.5) * 2.0 * M_PI_F;
+            float3 d = float3(sin(th) * sin(ph), cos(th), -sin(th) * cos(ph));
+            float3 c = sky.sample(linearClamp, uv, level(lod)).rgb * (sin(th) * (M_PI_F / float(size.y)) * (2.0 * M_PI_F / float(size.x)));
+            sh[0] += c * 0.282095;
+            sh[1] += c * 0.488603 * d.y;
+            sh[2] += c * 0.488603 * d.z;
+            sh[3] += c * 0.488603 * d.x;
+            sh[4] += c * 1.092548 * d.x * d.y;
+            sh[5] += c * 1.092548 * d.y * d.z;
+            sh[6] += c * 0.315392 * (3.0 * d.z * d.z - 1.0);
+            sh[7] += c * 1.092548 * d.x * d.z;
+            sh[8] += c * 0.546274 * (d.x * d.x - d.y * d.y);
+        }
+    }
+    for (int k = 0; k < 9; ++k) out[k] = float4(sh[k], 0.0);
+}

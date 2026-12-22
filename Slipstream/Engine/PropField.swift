@@ -106,11 +106,16 @@ final class PropField {
     private var rich: Bool { step >= 3 && !PropField.plain }
     /// `SLIPSTREAM_PLAIN_PROPS=1`: as they were before the clear coat and the dressed pieces, for measuring and comparing.
     static let plain = ProcessInfo.processInfo.environment["SLIPSTREAM_PLAIN_PROPS"] != nil
-    /// Whether anything goes into the wide shadow cascade.
-    var castsWide: Bool { !wideBatches.isEmpty }
+    /// The props that cast into each shadow cascade: 0 the close one, 1 the wide, 2 the middle.
+    private func cast(into cascade: Int) -> [Batch] { cascade == 0 ? shadowBatches : cascade == 1 ? wideBatches : cascade == 2 ? middleBatches : [] }
+    func casts(into cascade: Int) -> Bool { !cast(into: cascade).isEmpty }
+    private var middle: [[[Instance]]] = []
+    private var middleBatches: [Batch] = []
     private var wide: [[[Instance]]] = []
     private var wideBatches: [Batch] = []
-    static let wideShadow: ClosedRange<Float> = 18...170
+    /// How far off props cast into the middle cascade (drawn at the top two steps), and into the wide one past it.
+    static let middleShadow: ClosedRange<Float> = 24...115
+    static let wideShadow: ClosedRange<Float> = 92...190
     /// The props now drawn as wrecks, as they were before.
     private var wrecked: [Int32: Placed] = [:]
 
@@ -155,6 +160,7 @@ final class PropField {
         solid = kinds.map { k in k.lods.map { _ in [] } }
         fading = solid
         shadow = solid
+        middle = solid
         wide = solid
         let tris = kinds.reduce(0) { $0 + $1.lods.reduce(0) { $0 + $1.submeshes.reduce(0) { $0 + $1.indexCount / 3 } } }
         print(String(format: "props: %d placed, %d models (%d triangles in all levels), loaded in %.2f s",
@@ -168,7 +174,7 @@ final class PropField {
             if let fs { d.fragmentFunction = lib.makeFunction(name: fs) }
             if color { d.colorAttachments[0].pixelFormat = .rgba16Float }
             d.depthAttachmentPixelFormat = .depth32Float
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+            do { return try device.makeLitPipeline(d) } catch {
                 print("prop pipeline \(vs)/\(fs ?? "-") failed: \(error)")
                 return nil
             }
@@ -347,6 +353,7 @@ final class PropField {
                 solid[k][l].removeAll(keepingCapacity: true)
                 fading[k][l].removeAll(keepingCapacity: true)
                 shadow[k][l].removeAll(keepingCapacity: true)
+                middle[k][l].removeAll(keepingCapacity: true)
                 wide[k][l].removeAll(keepingCapacity: true)
             }
         }
@@ -367,6 +374,7 @@ final class PropField {
         // The finer levels are kept further off at the top steps.
         let finer: Float = rich ? 1.6 : 1
         let wideFar: Float = rich ? PropField.wideShadow.upperBound : 0
+        let castFar = Swift.max(PropField.shadowReach, step >= 3 ? PropField.middleShadow.upperBound : 0, wideFar)
         let c0x = Swift.max(0, Int((eye.x - reach + half) / PropField.cellSize)), c1x = Swift.min(cellsPerSide - 1, Int((eye.x + reach + half) / PropField.cellSize))
         let c0z = Swift.max(0, Int((eye.z - reach + half) / PropField.cellSize)), c1z = Swift.min(cellsPerSide - 1, Int((eye.z + reach + half) / PropField.cellSize))
         var count = 0, shadows = 0
@@ -380,7 +388,7 @@ final class PropField {
                     let dc = length(simd_max(simd_max(b.min - eye, eye - b.max), .zero))
                     if dc > cellReach[c] { continue }
                     let inView = visible(b)
-                    if !inView && dc > Swift.max(PropField.shadowReach, wideFar) { continue }
+                    if !inView && dc > castFar { continue }
                     for j in s..<e {
                         let p = placed[Int(order[j])]
                         if p.gone { continue }
@@ -390,10 +398,12 @@ final class PropField {
                         let r = kind.radius * p.scale
                         let shadowNear = d < (p.interior ? PropField.shadowReachIndoors : PropField.shadowReach)
                         let seen = inView && visible(p.center, r) && (p.dressOf < 0 || chunkFull[Int(p.dressOf)])
-                        // The big ones cast the wide cascade's shadow too, or a car past thirty metres hangs in the light.
-                        // (Boxes with a model in their place are in it themselves.)
+                        // Bigger ones cast into the middle cascade, and the biggest into the wide one past where that ends,
+                        // or a car past thirty metres hangs in the light. (The wide one draws the chunks' lighter meshes,
+                        // which still have the boxes that models stand in for.)
+                        let shadowMiddle = step >= 3 && !p.interior && r > 0.5 && d > PropField.middleShadow.lowerBound && d < PropField.middleShadow.upperBound
                         let shadowWide = d < wideFar && d > PropField.wideShadow.lowerBound && r > 0.85 && !p.interior && p.dressOf < 0
-                        if !seen && !shadowNear && !shadowWide { continue }
+                        if !seen && !shadowNear && !shadowMiddle && !shadowWide { continue }
                         // Level, and how far into a cross-fade band.
                         let lodCount = kind.lods.count
                         var lod = 0, blend: Float = 0
@@ -432,8 +442,12 @@ final class PropField {
                             shadow[k][sl].append(inst(1))
                             shadows += 1
                         }
+                        if shadowMiddle {
+                            middle[k][Swift.min(lodCount - 1, Swift.max(lod, 1))].append(inst(1))
+                            shadows += 1
+                        }
                         if shadowWide {
-                            wide[k][Swift.min(lodCount - 1, d > 60 ? 2 : 1)].append(inst(1))
+                            wide[k][Swift.min(lodCount - 1, 2)].append(inst(1))
                             shadows += 1
                         }
                     }
@@ -442,11 +456,13 @@ final class PropField {
         }
         sceneBatches.removeAll(keepingCapacity: true)
         shadowBatches.removeAll(keepingCapacity: true)
+        middleBatches.removeAll(keepingCapacity: true)
         wideBatches.removeAll(keepingCapacity: true)
         for k in kinds.indices {
             for l in solid[k].indices {
                 if let (b, o) = upload(solid[k][l]) { sceneBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: solid[k][l].count, fade: false)) }
                 if let (b, o) = upload(fading[k][l]) { sceneBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: fading[k][l].count, fade: true)) }
+                if let (b, o) = upload(middle[k][l]) { middleBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: middle[k][l].count, fade: false)) }
                 if let (b, o) = upload(shadow[k][l]) { shadowBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: shadow[k][l].count, fade: false)) }
                 if let (b, o) = upload(wide[k][l]) { wideBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: wide[k][l].count, fade: false)) }
             }
@@ -504,14 +520,13 @@ final class PropField {
              cabinLo: kind?.cabinLo ?? float4(), cabinHi: kind?.cabinHi ?? float4())
     }
 
-    /// Into the close shadow cascade (the light's matrix is bound at buffer 1).
-    /// `wide`: into the wide one, the big props further off.
-    func encodeShadow(_ enc: MTLRenderCommandEncoder, wide: Bool = false) {
-        if !wide {
+    /// Into a shadow cascade (the light's matrix is bound at buffer 1).
+    func encodeShadow(_ enc: MTLRenderCommandEncoder, cascade: Int) {
+        if cascade == 0 {
             stats.drawCalls = 0
             stats.triangles = 0
         }
-        for batch in wide ? wideBatches : shadowBatches {
+        for batch in cast(into: cascade) {
             let kind = kinds[batch.kind]
             let model = kind.lods[batch.lod]
             enc.setVertexBuffer(model.vertexBuffer, offset: 0, index: 0)
@@ -547,7 +562,7 @@ final class PropField {
                 let cut = kind.alphaCut[batch.lod][si]
                 let p: MTLRenderPipelineState = batch.fade || cut > 0 ? pFade : pScene
                 if p !== current {
-                    enc.setRenderPipelineState(p)
+                    enc.setLitPipeline(p)
                     current = p
                 }
                 var u = draw(for: sub, paint: kind.paint[batch.lod][si], cut: cut, kind: kind, surface: kind.surfaces[batch.lod][si])

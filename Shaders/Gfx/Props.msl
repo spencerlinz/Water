@@ -366,11 +366,11 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
             float3 c = propCabin(p, dir, normalize(in.world - frame.cameraPos), draw, in.seed, true, up * 0.35, frame.sunColor * 0.03, sky, frame.ambient);
             return float4(applyFog(c, in.world, camDist, frame), 1.0);
         }
-        return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+        return shadeWorldLit(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
     }
 
     if (kind == 0) {
-        if (!rich) return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+        if (!rich) return shadeWorldLit(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
         // Each copy its own: a little lighter or darker, warmer or cooler than the next.
         float s1 = in.seed - 0.5, s2 = fract(in.seed * 17.3) - 0.5;
         base.rgb *= 1.0 + s1 * 0.26 * draw.weather;
@@ -391,7 +391,7 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
         }
         // Dark where it meets the ground, and under it.
         occl *= mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.16, p.y), draw.weather);
-        return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+        return shadeWorldLit(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
     }
 
     // ---- a vehicle
@@ -411,7 +411,7 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
     float under = mix(0.18, 1.0, smoothstep(0.02, 0.55, p.y)) ;
     occl *= mix(under, 1.0, saturate(Ng.y * 1.5 + 0.55));
 
-    if (!rich) return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    if (!rich) return shadeWorldLit(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
 
     // Drops standing on it in the rain, a few millimetres across.
     float3 Nc = Ng;
@@ -456,8 +456,8 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
 
     if (kind == 3) {
         // Lamps: a lens over a bright reflector.
-        float3 lit = shadeWorld(base.rgb * 1.15, 0.30, 0.35, 1.0, 1.0, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
-        return float4(propCoat(lit, in.world, Nc, Ng, 0.05, 1.0 - dust * 0.6, 0.05, in.skyVis, in.seed, frame, sky, shadowMap), 1.0);
+        float4 lit = shadeWorldLit(base.rgb * 1.15, 0.30, 0.35, 1.0, 1.0, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
+        return float4(propCoat(lit.rgb, in.world, Nc, Ng, 0.05, 1.0 - dust * 0.6, 0.05, in.skyVis, in.seed, frame, sky, shadowMap), lit.a);
     }
 
     bool rubber = kind == 4 && grey < 0.045;
@@ -491,7 +491,7 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
     base.rgb = mix(base.rgb, dustColor, dust * (rubber ? 0.45 : 0.62));
     rough = mix(rough, 0.92, dust * 0.8);
     metal *= 1.0 - dust;
-    float3 lit = shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
+    float4 lit = shadeWorldLit(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
     float coat = paintwork * (1.0 - dust * 0.85);
     if (coat > 0.02) {
         // The lacquer's faint orange peel keeps the mirror from being perfect.
@@ -499,9 +499,9 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
             float3 e = float3(propNoise(p * 60.0), propNoise(p * 60.0 + 19.0), propNoise(p * 60.0 + 41.0)) - 0.5;
             Nc = normalize(Ng + e * 0.022 * (1.0 - camDist / 14.0));
         }
-        lit = propCoat(lit, in.world, Nc, Ng, 0.045, coat * occl, mix(0.05, 0.16, dirty * n2), in.skyVis, in.seed, frame, sky, shadowMap);
+        lit.rgb = propCoat(lit.rgb, in.world, Nc, Ng, 0.045, coat * occl, mix(0.05, 0.16, dirty * n2), in.skyVis, in.seed, frame, sky, shadowMap);
     }
-    return float4(lit, 1.0);
+    return lit;
 }
 
 fragment float4 prop_fs(PropOut in [[stage_in]], bool front [[front_facing]],

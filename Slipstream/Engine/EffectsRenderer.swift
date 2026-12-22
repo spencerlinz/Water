@@ -278,7 +278,7 @@ final class EffectsRenderer {
         guard pSoft != nil, pApply != nil, frames.contains(where: { !$0.soft.isEmpty }) else { return [] }
         var list: [(Float, EffectSprite)] = []
         for f in frames {
-            for s in f.soft where s.color.w > 0.004 || s.look.z > 0.01 {
+            for s in f.soft where abs(s.color.w) > 0.004 || s.look.z > 0.01 {
                 let at = float3(s.pos.x, s.pos.y, s.pos.z)
                 guard seen(at, s.pos.w * 2.3) else { continue }
                 list.append((length_squared(at - eye), s))

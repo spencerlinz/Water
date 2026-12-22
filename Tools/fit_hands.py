@@ -162,7 +162,7 @@ class Hand:
     """One hand of the skeleton, with a character's skin on it.
 
     Its numbers: wrist (3), turn (3, a small rotation), each finger's sway, base, middle and end knuckle (4 x 4), the
-    thumb's base (3) and its two knuckles: 27."""
+    thumb's base (3) and its two knuckles, and how much further each finger's curl leans towards the thumb (4): 31."""
 
     def __init__(self, info, dump, left, skins):
         names, parents = info["names"], info["parents"]
@@ -222,8 +222,8 @@ class Hand:
         self.thumbaxis = np.cross(bone, self.pad)
         self.rows, self.keep = {}, []
         self.regions()
-        lo = [-9] * 3 + [-1.2] * 3 + [-18 * D, -25 * D, 5 * D, 3 * D] + [-6 * D, 5 * D, 15 * D, 5 * D] * 3 + [-0.95] * 3 + [-12 * D, -15 * D]
-        hi = [9] * 3 + [1.2] * 3 + [18 * D, 90 * D, 105 * D, 62 * D] + [6 * D, 92 * D, 108 * D, 65 * D] * 3 + [0.95] * 3 + [55 * D, 65 * D]
+        lo = [-9] * 3 + [-1.2] * 3 + [-18 * D, -25 * D, 5 * D, 3 * D] + [-6 * D, 5 * D, 15 * D, 5 * D] * 3 + [-0.95] * 3 + [-12 * D, -15 * D] + [-6 * D, -13 * D, -24 * D, -36 * D]
+        hi = [9] * 3 + [1.2] * 3 + [18 * D, 90 * D, 105 * D, 62 * D] + [6 * D, 92 * D, 108 * D, 65 * D] * 3 + [0.95] * 3 + [55 * D, 65 * D] + [0.0] * 4
         self.lo, self.hi = np.array(lo, float), np.array(hi, float)
 
     def regions(self):
@@ -263,9 +263,11 @@ class Hand:
             sign = 1 if self.left else -1
             swing = rot(np.cross(self.along, -self.curl) * 1.0, 0 * a) @ rot(self.palm * sign, INWARD[name] * D + sway)
             axis = rot(self.palm * sign, LEAN[name] * D) @ self.curl
-            R[:, i] = rot(axis, a) @ swing
-            R[:, i + 1] = rot(axis, a + b) @ swing
-            R[:, i + 2] = rot(axis, a + b + c) @ swing
+            lean = rot(self.palm * sign, x[:, 27 + f])
+            turn = (lambda t: rot(axis, t)) if not x[:, 27 + f].any() else lambda t: lean @ rot(axis, t) @ lean.transpose(0, 2, 1)
+            R[:, i] = turn(a) @ swing
+            R[:, i + 1] = turn(a + b) @ swing
+            R[:, i + 2] = turn(a + b + c) @ swing
         t0 = rotvec(x[:, 22:25])
         R[:, 13] = t0
         R[:, 14] = t0 @ rot(self.thumbaxis, x[:, 25])
@@ -365,11 +367,13 @@ class Fit:
             free += [5 * D, 24 * D, 24 * D, 12 * D]
         t = thumb or {}
         mean += list(t.get("base", (0, 0, 0))) + [t.get("bend", (6, 4))[0] * D, t.get("bend", (6, 4))[1] * D]
-        free += [t.get("free", 0.28)] * 3 + [t.get("ease", 6) * D] * 2
+        mean += [0] * 4
+        free += [t.get("free", 0.28)] * 3 + [t.get("ease", 6) * D] * 2 + [8 * D] * 4
         self.mean, self.free = np.array(mean, float), np.array(free, float)
         self.together = together
         self.active = np.arange(27)
         self.mind = 1
+        self.stack = False
         if fixed is not None:
             self.active = np.array(fixed)
 
@@ -417,6 +421,17 @@ class Fit:
             for k in (2, 3):
                 gap = np.linalg.norm(G[:, k + 3 * a, :3, 3] - G[:, k + 3 * b, :3, 3], axis=1)
                 out.append((np.maximum(0, gap - 0.0205) * self.together)[:, None])
+        if self.stack:
+            # Closing: each finger lies along the one above it, neither through it nor away from it.
+            line = []
+            for f, name in enumerate(FINGERS):
+                k = 1 + 3 * f
+                line.append(np.stack([G[:, k, :3, 3], G[:, k + 1, :3, 3], G[:, k + 2, :3, 3], tips[name]], 1))
+            along = np.linspace(0, 1, 5)[:-1, None]
+            fine = [np.concatenate([a[:, i:i + 1] * (1 - along) + a[:, i + 1:i + 2] * along for i in range(3)] + [a[:, 3:]], 1) for a in line]
+            for a, b in ((0, 1), (1, 2), (2, 3))[0 if self.h.left else 1:]:
+                near = np.linalg.norm(fine[b][:, 3:, None] - fine[a][:, None], axis=-1).min(2)
+                out += [np.maximum(0, 0.0168 - near) * 700, np.maximum(0, near - 0.0185) * 160]
         # The thumb and the fingers keep out of each other.
         th = [G[:, 14, :3, 3], G[:, 15, :3, 3], tips["Thumb"]]
         th += [(th[0] + th[1]) / 2, (th[1] + th[2]) / 2]
@@ -576,6 +591,30 @@ def fit_right(hand, solid, g):
     return x, y, base, cost, fit
 
 
+def close(hand, solid, x, base):
+    """The three fingers under the trigger closed round the grip, with the hand, the thumb and the first finger left as
+    they are. A curling finger leans in towards the base of the thumb, the little one most: so they come round the front
+    of the grip level and stacked, and a little finger the grip is too short for tucks up under it. A handgun's support
+    hand, all four of its fingers over that fist, the same way."""
+    best = None
+    first = 0 if hand.left else 1
+    for a, b, c in ((60, 55, 35), (80, 60, 40), (88, 85, 50), (70, 90, 50)):
+        fit = Fit(hand, solid, base, x[:3], curls={f: (a, b, c) for f in FINGERS},
+                  touch={k: 0 for k in hand.region} | {f"{f}{k}": w for f in FINGERS[first:] for k, w in ((1, 1.5), (2, 4), (3, 4))},
+                  fixed=[*range(6 + 4 * first, 22), *range(27 + first, 31)])
+        fit.stack = True
+        fit.mean[27:] = [0, -7 * D, -15 * D, -25 * D]
+        fit.free[6:22] = [12 * D, 60 * D, 60 * D, 40 * D] * 4
+        fit.free[27:] = 12 * D
+        y = x.copy()
+        y[6 + 4 * first:22] = np.array([0, a, b, c] * (4 - first)) * D * 0.6
+        y[27:] = fit.mean[27:]
+        y, cost = fit.solve(y, 80)
+        if best is None or cost < best[1]:
+            best = (y, cost)
+    return best[0]
+
+
 def fit_support(hand, solid, g):
     base = hand.frame(g["fingers"], g["thumb"])
     f = unit(g["fingers"])
@@ -620,7 +659,7 @@ def report(name, hand, x, base, solid):
         worst = min(deep, key=deep.get)
         out.append(f"   {SKINS[s]:10} palm {r['palm']:.1f} heel {r['heel']:.1f} " + " ".join(f"{f[:2]} " + "/".join(f"{r[f + str(k)]:.0f}" for k in (1, 2, 3)) for f in FINGERS) + f" thumb {r['Thumb3']:.0f}  deepest {worst} {deep[worst]:.1f}")
     a = np.degrees(x[6:22]).round().astype(int).reshape(4, 4)
-    print(f"{name}: turned {np.degrees(x[3:6]).round(1)}, fingers {a.tolist()}, thumb {x[22:25].round(2)} {np.degrees(x[25:]).round()}, its joints {hand.thumb(x)[0].round().astype(int).tolist()}")
+    print(f"{name}: turned {np.degrees(x[3:6]).round(1)}, fingers {a.tolist()}, thumb {x[22:25].round(2)} {np.degrees(x[25:27]).round()}, its joints {hand.thumb(x)[0].round().astype(int).tolist()}")
     print("\n".join(out))
 
 
@@ -648,6 +687,61 @@ def hold(hand, x, base, off=None, swapped=None):
     return out
 
 
+def turned(q):
+    """The rotation matrix of x y z w."""
+    v, w = np.array(q[:3]), q[3]
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + 2 * w * K + 2 * K @ K
+
+
+def numbers(hand, made):
+    """A hold as it was written, back as the hand's numbers and its turn, all but the four fingers' (which start open)."""
+    B = hand.B[:, :3, :3]
+    H = turned(made["turn"])
+    t = H @ turned(made["fingers"][hand.names[13]])
+    W = [t @ B[13].T]
+    for i in (14, 15):
+        t = t @ turned(made["fingers"][hand.names[i]])
+        W.append(t @ B[i].T)
+    base = H @ B[0].T
+    def vec(R):
+        a = np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))
+        return np.zeros(3) if a < 1e-6 else a / (2 * np.sin(a)) * np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+    x = np.zeros(31)
+    x[:3], x[22:25] = made["wrist"], vec(base.T @ W[0])
+    for k in (0, 1):
+        x[25 + k] = vec(W[k].T @ W[k + 1]) @ unit(hand.thumbaxis)
+    return x, base
+
+
+def frames(hand, made):
+    """A hold's joints in the gun's space."""
+    G = np.tile(np.eye(4), (16, 1, 1))
+    G[0, :3, :3], G[0, :3, 3] = turned(made["turn"]), made["wrist"]
+    for i in range(1, 16):
+        up = 0 if (i - 1) % 3 == 0 else i - 1
+        G[i] = G[up] @ np.linalg.inv(hand.B[up]) @ hand.B[i]
+        G[i][:3, :3] = G[up][:3, :3] @ turned(made["fingers"][hand.names[i]])
+    return G
+
+
+def reclose(right, left, solid, g, handgun):
+    """The three fingers under the trigger of a hold already made, closed again, and a handgun's support fingers over
+    them; nothing else in it moves."""
+    x, base = numbers(right, g["right"])
+    x = close(right, solid, x, base)
+    for part, made in (("right", hold(right, x, base)), ("other", hold(right, x, base, swapped=left))):
+        if part in g:
+            g[part]["fingers"] |= {n: q for n, q in made["fingers"].items() if any(f in n for f in FINGERS[1:])}
+    if handgun:
+        G = frames(right, g["right"])
+        t = next(t for t, n in right.tris if n == 0)
+        fist = right.skin(G[None])[0][t].reshape(-1, 3)
+        y, base = numbers(left, g["left"])
+        y = close(left, solid.join(Solid(fist.astype(np.float32), *BOX)), y, base)
+        g["left"]["fingers"] |= {n: q for n, q in hold(left, y, base)["fingers"].items() if "Thumb" not in n}
+
+
 VIEWS = {"right": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "left": [[-1, 0, 0], [0, 1, 0], [0, 0, -1]],
          "front": [[-0.35, 0, -0.94], [0, 1, 0], [0.94, 0, -0.35]], "eye": [[-0.45, 0, 0.89], [0.34, 0.92, 0.17], [-0.82, 0.38, -0.42]]}
 
@@ -673,6 +767,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("dump"); a.add_argument("--guns"); a.add_argument("--look")
     a.add_argument("--out", default=OUT)
+    a.add_argument("--close", action="store_true", help="only close the fingers under the trigger of the holds in --out")
     a = a.parse_args()
     info = json.load(open(os.path.join(a.dump, "info.json")))
     right, left = Hand(info, a.dump, False, SKINS), Hand(info, a.dump, True, SKINS)
@@ -682,16 +777,25 @@ def main():
         g = GUNS[name]
         tris = np.fromfile(os.path.join(a.dump, f"gun_{name}.f32"), np.float32).reshape(-1, 3)
         solid = Solid(tris, *box({k: v for k, v in g.items() if k == "at"}), cache=os.path.join(a.dump, f"gun_{name}.npy"), hollow=True)
+        if a.close:
+            reclose(right, left, solid, made["guns"][name], "x" not in SUPPORT[name])
+            print(f"{name}: closed")
+            continue
         x, off, base, cost, fit = fit_right(right, solid, g)
+        mine, _ = world(right, x, base)
+        # Now the fingers below the trigger close round the grip.
+        x = close(right, solid, x, base)
+        off[10:22], off[28:] = x[10:22], x[28:]
         print(f"{name} firing hand, cost {cost:.2f}")
         report(name, right, x, base, solid)
-        mine, _ = world(right, x, base)
         sup = SUPPORT[name]
         if "x" in sup:
             both = Solid(tris, *box(sup), cache=os.path.join(a.dump, f"gun_{name}_left.npy"), hollow=True)
         else:
             both = solid.join(Solid(mine.astype(np.float32), *BOX))
         y, lbase, cost, _ = fit_support(left, both, cradle(sup, tris))
+        if "x" not in sup:
+            y = close(left, solid.join(Solid(world(right, x, base)[0].astype(np.float32), *BOX)), y, lbase)
         print(f"{name} support hand, cost {cost:.2f}")
         report(name, left, y, lbase, both)
         made["guns"][name] = {"right": hold(right, x, base, off), "left": hold(left, y, lbase)}

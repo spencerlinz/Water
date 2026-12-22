@@ -250,7 +250,8 @@ final class Mech {
     static let rocketSpeed: Float = 80
     static let blastRadius: Float = 7
     static let rocketDamage: Float = 110
-    static let rocketVsMech: Float = 900
+    /// A rocket of a mech's against another mech: half what it once was (900), as every rocket's is.
+    static let rocketVsMech: Float = 450
     /// A frag grenade going off against it.
     /// Where on it a hit at one point landed (`Game.hitZone`), and what that does to the damage.
     enum Zone {

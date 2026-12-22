@@ -30,7 +30,7 @@ import simd
 // Not while piloting a mech (its own sword is on the same key), skydiving, on a zipline, mantling, climbing, swimming,
 // knocked down, mid-throw, or in the anti-mech suit: both of the suit's hands are full with its two guns, and its
 // weapon code (`Suit.swift`) runs in place of the hands' altogether, so there is no free hand to bring a knife into.
-// The suit's own answer up close is its uzi.
+// The suit's own answer up close is its katana.
 
 enum Knife {
     /// What the kill feed and the cards call it. The HUD draws a knife there instead of the word.

@@ -157,6 +157,12 @@ yellow top, and a green $ on the maps) stands on open ground at every named plac
 Upgrades stay with the gun: drop it or swap it off the floor and they lie on the ground with it, for whoever picks it
 up.
 
+**Your guns in the suit** (`Game/Suit.swift`). Putting it on, you keep everything you carry. The main gun and the rocket
+launcher work as they do out of it, sights and all, and the shops sell guns and rounds to someone in it as to anyone.
+With the sidearm in hand you have the pair: your own sidearm in the left hand on the trigger (its own rounds, its
+scatter halved), and the suit's rocket pistol in the right on the sights key, four small rockets and a short reload, on
+the battery. So the sidearm has no sights in the suit. Flat, the rocket pistol is dead, but your own guns still fire.
+Bots in it use the pair on mechs and their main gun on people. Online, protocol 95.
 **A mobile buy station** ($2,000, `Game/RoyaleShop.swift`) folds up to carry, one at a time. Away from every station,
 the HUD says B PLANT MOBILE STATION (or to find level open ground), and Buy plants it on the ground in front of you,
 facing you: a station like the rest from then on, a little smaller, for anyone, to the end of the match, and on the
@@ -304,7 +310,9 @@ kind over it. Smaller and fainter with distance, out to 520 m, and never through
 slot, carried as well as the knife, the sidearm and the main gun, and taken in hand with H (on a controller, the main
 gun's button pressed with the main gun already in hand, and again to go back). Picking one up or buying one replaces
 only the launcher carried, which goes down with its loaded rocket counted back in with the rest. The anti-mech suit
-leaves it on the ground with the main gun. Online, the launcher and what it has loaded go to everyone (protocol 60).
+keeps it, in its own slot, as it keeps the main gun. Online, the launcher and what it has loaded go to everyone (protocol 60).
+Every rocket does half against a mech what it once did, in every mode: the launcher's 1,000, a mech's own 450, the
+anti-mech suit's 350 and a local's or hired gun's 300 (`Projectile.Kind.blast`).
 
 **SYLVARA** (`Game/MechSylvara.swift`, model by `Tools/build_mech_sylvara.py`): the third mech, a slender winged sniper
 about ten metres tall, a third shorter than the other two, in pearl-white armour over grey lit in small blue lights. Its
@@ -337,8 +345,8 @@ at their target's feet.
 
 **The katana** (`Game/Katana.swift`, model by `Tools/build_katana.py`, after an officer's sword of the 1930s and 40s:
 a deep curve from cap to point, brass fittings, olive cord over cream diamonds, a thin blue laser lit along its edge).
-In the anti-mech suit, Q puts both guns away and draws it two-handed; Q again puts it back. The grapple moves to V in
-the suit, which has no knife. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
+In the anti-mech suit it takes the knife's place: the knife's key (Q twice) puts your gun away and draws it two-handed,
+and Q puts it back. The grapple is on V in the suit. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
 straight down, a sweep from high on the right across to high on the left, then a spin that cuts all the way round (a
 press within half a second of a cut ending carries on, any later starts again); in the air a sweep that throws you forward with it, then a
 cleave that drives you down with it and cracks the ground where you land in a little dust, and no more until you
@@ -346,7 +354,7 @@ land. A cut takes 75 in a team match and 110 in a royale (the
 spin 60 and 90), each target once a cut; a mech takes 900 a cut (the spin 700), so a suit that gets in under a
 mech's cannon takes it apart. It reaches 2.9 m, the ground's first two cuts dash you in at someone just out of
 reach, and walls stop it. Bots in the suit draw it when someone is within 4.5 m or a mech within 7 m. Right click held with it out is the guard: the blade comes up across the front, never
-quite still, and 70% of the bullets that would hit you (guns, the suit's uzi, a mech's cannon), from any side, glance
+quite still, and 70% of the bullets that would hit you (guns, a mech's cannon), from any side, glance
 off it in a burst of sparks and a ring of steel; a cut drops the guard until it ends, and with the katana out right
 click fires no rocket. Hooked onto a mech's hull, you have your footing: the ground's combo, cut after cut, and each
 cut keeps you up there a while longer, for as long as you keep cutting. The suit now
@@ -357,12 +365,12 @@ unhurt it comes back by itself, a bar a second, on the battery (four bars from e
 come back. Health still takes health packs. `--katana-shots <dir>` renders someone in the suit
 through each cut, from the side and in front.
 
-**The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and both guns run it down; the
-katana doesn't, though a jump with it out still does. A full one sprints for a minute and a half, or makes forty jumps,
-or fires about 660 rounds or 50 rockets. Flat, the suit is dead weight: half anyone's speed, no sprint, no jump, no
-guns, no grapple, until a station charges it full again (the SUIT BATTERY row while you wear one, $10,000 from flat,
+**The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and the rocket pistol run it down;
+your own guns and the katana don't, though a jump with it out still does. A full one sprints for fifteen minutes, or
+makes four hundred jumps, or fires five hundred rockets. Flat, the suit is dead weight: half anyone's speed, no sprint,
+no jump, no rocket pistol, no grapple, until a station charges it full again (the SUIT BATTERY row while you wear one, $10,000 from flat,
 less as less is used; bots in one go and charge it when it's low). G (D-pad down) steps out of it, and it stays standing where you were, down on
-one knee, with whatever battery, shield and rounds it had; Use beside a suit standing empty climbs in, yours or anyone's.
+one knee, with whatever battery, shield and rockets it had (your own guns go with you); Use beside a suit standing empty climbs in, yours or anyone's.
 One whose wearer falls stays standing where they fell. The suit's panel shows the battery, red when low.
 
 **Every gun's magazine is changed by hand** in first person, as the FAL's was first: the gun turned to show its well,
@@ -557,7 +565,7 @@ the AK's 650, the M4's 700, the FAL's 760, the marksman rifle's 820), loses a li
 once it has gone 25 m: nothing across a room or a street, about a metre at 300 m, which it takes most of half a second
 to cross, so a far target is led and held over. Against people a bullet is up to 6 cm wider by 100 m, so a long shot
 isn't a pixel hunt. The host decides what each one hits; your own are drawn the moment you fire, everyone else's on
-their way. Bots lead a moving target and hold over a far one. Launchers, the anti-mech suit's guns and the mechs'
+their way. Bots lead a moving target and hold over a far one. Launchers, the anti-mech suit's rocket pistol and the mechs'
 cannons are their own. `--feature-test` checks it: a shot at 8 m lands as it is fired, one at 200 m as long after as
 its speed says, the drop at 25 m and 300 m, a head 300 m off hit only when held over, and a client's drawn bullet
 hurting nobody.
@@ -888,8 +896,11 @@ guns a side, sent out from the stations their side pays, walking the east-west s
   after 15 minutes, has lost the storm. At five left the announcer says so.
 - **Money.** Everyone starts with $5,000 and keeps it from life to life: a pilot down pays $2,000, an enemy hired gun
   $300, a mech wrecked $3,000, going down pays you $1,000 toward what got you (a rocket launcher for the mech that
-  keeps killing you), and the storm pays everyone standing $100 every 5 s.
-- **Buy stations.** Seven in each side's half, and only a side's own sell to it. Their store (`DownpourShop.swift`,
+  keeps killing you), and the storm pays everyone standing $100 every 5 s. A kill, pilot or hired gun, also hands you
+  a box of rounds for each gun you carry (up to six boxes), or two rounds for the .50, up to the seven it comes with
+  to load; no rockets. (In a territory match a kill gives the .50 its two as well.)
+- **Buy stations.** Three in each side's half to start (one at its end, two forward either side of the middle), and
+  only a side's own sell to it. Their store (`DownpourShop.swift`,
   `App/BuyCenter.swift`) has four pages: the gunsmith, weapons (every gun, the rocket launcher, rockets, ammo),
   gear (plate, healing, grenades, the anti-mech suit, and a mobile buy station at $2,000, twice the last for each
   one after) and the mech garage. It opens on the gunsmith for the gun in hand, or piloting on the mech's own marks.
@@ -899,8 +910,13 @@ guns a side, sent out from the stations their side pays, walking the east-west s
   it is always clear to come back in at, however close the fight. A safe place. And **hired guns**, $3,000: the station
   sends out four of the side's, one every 2.5 s, back there 9 s after they fall, to walk the nearest street at the
   enemy. None come otherwise; three stations a side at most.
-- **Coming back.** Everyone starts with the sidearm they chose in the lobby, the P9 or the HOWDAH (bots by lot), and
-  comes back 5 s after dying at their side's station nearest the fight that no enemy is within 50 m of.
+- **Where you come in** (`DownpourPick.swift`). Everyone starts with the sidearm they chose in the lobby, the P9 or
+  the HOWDAH (bots by lot). As the match starts, and every time you're down, a map of downtown comes up with your
+  side's stations numbered on it and listed beside it, with what each has (a shield, hired guns, an enemy close): click
+  one or press its number (on a controller, the d-pad and A). At the start that brings you in; down, you come back
+  there 5 s after dying, and the pick holds from life to life. **Nearest the fight** (0) leaves it to the host: your
+  side's station nearest the enemy that none of them is within 50 m of. Left alone at the start, you come in there
+  after 15 s. Bots start at their end and come back nearest the fight.
 - **The garage.** Pick a mech kind and buy its marks while it is not out, then pay its price to call it down. It
   hangs over the tallest tower in a 100,000-point bubble no one sees until they shoot it (5 s), then falls at
   200 mph and lands with a crash and a cloud of smoke, crushing what of the other side is under it
@@ -914,7 +930,8 @@ guns a side, sent out from the stations their side pays, walking the east-west s
   who reaches the water gets away, and the winners hunt them. Then the result.
 
 Host-authoritative online: the lives, clock, timers, garages, stations bought and who got away go in `DownpourNet`
-with every snapshot; a client's buys, picks and sidearm go to the host as buys.
+with every snapshot, and each one's station picked and whether they are in yet; a client's buys, picks and sidearm
+go to the host as buys (protocol 95).
 
 ### The announcer
 
@@ -1166,7 +1183,7 @@ None of these opens a window.
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, prediction (mean correction about 0.01 m), a building the host brings down coming down the same for the joiner and the late one (the same parts, the same rubble) with no more upload than before, two towers brought down whole (one before the late one joins, one after) the same for both, with no more upload than in the 4 s before each, a stretch of the overpass brought down (its upper deck onto the lower) the same for both, and nothing the host sends too big for one Wi-Fi frame |
 | `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 at the lodge with only a pistol each and the pool of 48 dead; no guns lying about; what the dead leave by grade (the table, then four hundred first rotters, brutes as they come and brutes late in the night put down, and what each left), and into the inventory (heals and frags walked over, rounds with Use, a gun in its slot fed by its box, a .50 loaded); their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, what the dead left and the squad taking up their guns, the fallen coming back, few of the dead stuck; with the props colliding as in the game (the cabins' pitched roofs and eaves), the dead climbing to someone up on a roof or a rock, and to someone on the top of each of six cabins' roofs: round outside to a wall with no door, up it like spiders, round the eave and over it, and up the roof; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); what the radio says (the night falling, each wave and who is new in it, each put down, in order); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
 | `Slipstream --net-zombies` | Zombie mode online: a host, a joiner played by a bot brain, and a third who joins in the first breather, in one process over UDP on loopback (port 0) with 30 ms of delay and 5% loss each way, a squad of 15. Checks the same night (the squad, the pool of the dead, every one of their looks), the wave and its count, who of the dead is up and where, the claws, the one joining part way taking over one of the squad, the end reaching everyone, and nothing the host sends too big for one Wi-Fi frame |
-| `Slipstream --downpour-test` | Downpour without a window: the entry and settings, two sides of four and their hired guns, the lobby's sidearm, lives and pay, each side's seven stations (the other side's sell nothing), guns, the gunsmith, plate and grenades kept through death, mobile stations doubling in price, the garage and its marks, coming back at the station nearest the fight but clear of it, a call down: the hold over the skyline, the bubble, the 200 mph fall, the crash crushing the other side and sparing its own, the callout; boarding, a leap onto an enemy mech's back, time up, the river; then a bots match of five a side played out to the end |
+| `Slipstream --downpour-test` | Downpour without a window: the entry and settings, two sides of four and their hired guns, the lobby's sidearm, lives and pay, each side's three stations (the other side's sell nothing), waiting at the start to pick the one to come in at, the pick kept through deaths, guns, the gunsmith, plate and grenades kept through death, a kill's rounds (the .50's twelve and its two back), mobile stations doubling in price, the garage and its marks, left to itself, coming back at the station nearest the fight but clear of it, a call down: the hold over the skyline, the bubble, the 200 mph fall, the crash crushing the other side and sparing its own, the callout; boarding, a leap onto an enemy mech's back, time up, the river; then a bots match of five a side played out to the end |
 | `Slipstream --net-downpour` | Downpour online: a host and a joiner (30 ms each way, 3% lost) three a side, the same grunts on both, the joiner's HOWDAH, lives reaching the client, a carbine bought at a station, a garage pick and mark, its call down out of the sky, the bubble broken, boarded on both, a respawn with the carbine kept, the river and the lake escape on both, the result banner, back to the lobby |
 | `Slipstream --zombie-sound <dir> [--seconds n] [--map id] [--samples] [--levels]` | A zombie night's sound rendered offline where the player is, as the game plays it, to `<dir>/zombies.wav`, with how loud each second is and the count of each kind of sound. `--samples` writes each of zombie mode's sounds by itself to `<dir>/samples/`; `--levels` prints how loud each is at set distances beside gunfire and footsteps |
 | `Slipstream --zombie-shots <dir> [--seed n] [--looks]` | Zombie mode at night with the HUD (the breather, a wave coming, up close, between waves, a later wave, the end), then the dead in rows at night and in daylight, faces close up, a lost arm, and frame strips (`strip_*`) of each kind walking, a limp, a lost arm and a swipe, a climb, and a spider climb up a cabin's wall, round its eave and onto its roof (`strip_roof_climb_*`, and close on its arms and legs, `strip_roof_climb_close_*`); each look printed. `--looks` skips the match |

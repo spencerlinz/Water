@@ -648,9 +648,9 @@ enum TakeoverTest {
                     var mine = UserCmd(yaw: me.yaw, pitch: me.pitch)
                     mine.fire = true
                     mine.use = k % 12 == 0
-                    let mag = me.suitGuns.uziMag
+                    let mag = me.mag[me.slot]
                     game.update(dt: dt, playerCmd: mine)
-                    fired = fired || m.firing || me.suitGuns.uziMag < mag
+                    fired = fired || m.firing || me.mag[me.slot] < mag
                 }
                 check("while they fight for it neither can fire, and its pilot can't climb out", began && !fired && foe.mechID == m.id && m.contestBy == me.id, "\(f(m.contest, 2))")
                 foe.remoteControlled = false

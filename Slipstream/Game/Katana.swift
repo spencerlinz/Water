@@ -2,7 +2,8 @@ import Foundation
 import simd
 
 // The anti-mech suit's katana (`Tools/build_katana.py`): a 70 cm curved blade with a thin laser lit along its edge. The
-// swap key (Q) in the suit puts both guns away and draws it, two-handed; again, it goes back and the guns come out. The
+// knife's key (the swap key, Q, tapped twice) in the suit puts the guns away and draws it, two-handed; that or a gun's
+// key again, it goes back and the gun comes out. The
 // grapple moves to the melee key (V) in the suit, which has no knife.
 //
 // The trigger cuts, a press a cut, and the cuts run on into combos:
@@ -150,7 +151,7 @@ struct KatanaState: Equatable {
 }
 
 extension Game {
-    /// In the suit, every command, before its guns: Q draws or puts away the katana; with it out, the trigger cuts.
+    /// In the suit, every command, before its guns (`suitHands`): `cmd.katana` draws or puts away the katana; with it out, the trigger cuts.
     /// Returns whether the katana is in their hands (then the guns don't fire).
     func katanaLogic(_ s: Soldier, cmd: UserCmd, dt: Float) -> Bool {
         var k = s.katana
@@ -381,7 +382,7 @@ extension Game {
 }
 
 extension Game {
-    /// A bullet (a gun's, the suit's uzi's, a mech cannon's) that would hit someone on guard with the katana: most of
+    /// A bullet (a gun's, a mech cannon's) that would hit someone on guard with the katana: most of
     /// them (`Katana.deflectShare`) glance off the blade instead, wherever they come from. Gives back where it struck
     /// the blade, sparks flying and the steel ringing there, or nil when it gets through. Only the host decides.
     func katanaGlance(_ v: Soldier, hit: float3, dir: float3) -> float3? {

@@ -1463,9 +1463,7 @@ extension Soldier {
             st.hook = motion.hookAt
             st.hookMech = motion.hookMech >= 0 ? UInt8(motion.hookMech & 255) : 255
             st.grappleCool = UInt8(clamping: Int((motion.grappleCool * 10).rounded(.up)))
-            st.uziMag = UInt8(clamping: suitGuns.uziMag)
             st.suitRockets = UInt8(clamping: suitGuns.rockets)
-            st.uziReload = UInt8(clamping: Int((suitGuns.uziReload * 50).rounded(.up)))
             st.rocketReload = UInt8(clamping: Int((suitGuns.rocketReload * 50).rounded(.up)))
             st.suitShield = UInt8(clamping: Int(suitGuns.shield.rounded(.up)))
             st.suitBattery = UInt8(clamping: Int((suitGuns.battery * 255).rounded(.up)))
@@ -1562,9 +1560,7 @@ extension Soldier {
         zombieMind.swinging = st.suit & SoldierState.zombieSwinging != 0
         if kit.suit {
             if !isYou || !keepWeaponState {
-                suitGuns.uziMag = Int(st.uziMag)
                 suitGuns.rockets = Int(st.suitRockets)
-                suitGuns.uziReload = Float(st.uziReload) / 50
                 suitGuns.rocketReload = Float(st.rocketReload) / 50
             }
             // The shield and the battery are the host's to count, for the player too.

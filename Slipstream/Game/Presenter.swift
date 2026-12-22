@@ -37,10 +37,10 @@ struct SoldierAnim {
     var drawnPitch: Float = 0
     var fireKick: Float = 0
     var muzzleFlash: Float = 0
-    /// The anti-mech suit's rocket pistol, in the right hand: its kick and its flash (the uzi's are the two above).
+    /// The anti-mech suit's rocket pistol, in the right hand: its kick and its flash (its sidearm's are the two above).
     var rocketKick: Float = 0
     var rocketFlash: Float = 0
-    /// The suit's guns as last posed, weapon space to the body's own space: the uzi in the left hand, the rocket
+    /// The suit's guns as last posed, weapon space to the body's own space: the sidearm in the left hand, the rocket
     /// pistol in the right (`Presenter.holdSuitGuns`).
     var suitGunL = float4x4.identity
     var suitGunR = float4x4.identity
@@ -183,8 +183,12 @@ final class Presenter {
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.
     lazy var knifeKit = makeKnifeKit()
-    /// The suit's two fists closed on their grips, worked out once.
-    lazy var suitHands = (left: closedHand("Left", shape: suitLook.uzi.hold.shape), right: closedHand("Right", shape: suitLook.rocketPistol.hold.shape))
+    /// The suit's right fist closed on the rocket pistol's grip, worked out once.
+    lazy var suitFist = closedHand("Right", shape: suitLook.rocketPistol.hold.shape)
+    /// Whose suit's view it was last frame, whether through the drawn body's eyes (`Soldier.suitHeld`), and where the
+    /// eye was from their feet: changing between that and the usual first person, the eye eases across.
+    var suitEye: (id: Int, held: Bool, at: float3)?
+    var suitEyeShift = float3.zero
     lazy var katanaKit = makeKatanaKit()
     /// The third-person view's pivot height, eased over steps.
     var suitPivotY: Float?
@@ -974,8 +978,8 @@ final class Presenter {
         // to look where the gun points.
         let kickAngle = s.anim.fireKick * 0.05
         let aimPitch = s.pitch + kickAngle
-        // In the suit, square on behind both guns.
-        let suited = s.kit.suit
+        // In the suit with the pair or the katana, square on behind both hands.
+        let suited = s.suitHeld
         let blade = s.zombie != nil ? 0 : (suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : Presenter.stanceBlade(s.heldWeapon)) + cut.twist
         // Aimed with a long gun, the chest leans in over it a little more.
         // (A crouch is bent over already.)
@@ -1015,13 +1019,13 @@ final class Presenter {
             // One of the dead: no gun, its own way of holding itself (`PresenterZombies.swift`).
             let speed = s.anim.speed, phase = s.anim.phase
             zombieBody(s, look, speed: speed, phase: phase, dt: dt, pose: &pose, globals: &s.anim.globals)
-        } else if skyW < 0.5 && suited && (s.katana.drawn || s.katana.drawT > 0) && s.anim.downW < 0.5 {
+        } else if skyW < 0.5 && suited && s.katanaOut && s.anim.downW < 0.5 {
             // The katana in both hands, the guns put away (`PresenterKatana.swift`).
             let guardW = s.anim.katanaGuard
             s.anim.katana = holdKatana(s, guardW: guardW, pose: &pose, globals: &s.anim.globals)
         } else if skyW < 0.5 && suited {
             let kicks = (left: s.anim.fireKick, right: s.anim.rocketKick)
-            let guns = holdSuitGuns(pitch: s.pitch, kick: kicks, pose: &pose, globals: &s.anim.globals)
+            let guns = holdSuitGuns(s, kick: kicks, pose: &pose, globals: &s.anim.globals)
             s.anim.suitGunL = guns.left
             s.anim.suitGunR = guns.right
         } else if skyW < 0.5 && knifeOnly {
@@ -1563,7 +1567,7 @@ final class Presenter {
 
     /// What is drawn in a soldier's hand for the weapon they hold, and how it sits there: in a throw, what is being
     /// thrown.
-    private func inHand(_ s: Soldier, _ w: WeaponDef) -> (model: Model, align: float4x4) {
+    func inHand(_ s: Soldier, _ w: WeaponDef) -> (model: Model, align: float4x4) {
         if w.kind == .frag {
             switch s.throwT > 0 ? s.throwing : GrenadeKind(rawValue: s.grenadeInHand) ?? .frag {
             case .flash: return (flashModel, Presenter.flashAlign)
@@ -1708,7 +1712,7 @@ final class Presenter {
     var magazineSplits: [ObjectIdentifier: (body: Model, magazine: Model)?] = [:]
 
     /// A left hand closed in a shape, worked out once.
-    private func closedHand(_ shape: WeaponDef.HandShape) -> [(joint: Int, q: simd_quatf)] {
+    func closedHand(_ shape: WeaponDef.HandShape) -> [(joint: Int, q: simd_quatf)] {
         let key = "\(shape.fingers)\(shape.index)"
         if let made = leftClosings[key] { return made }
         let made = closedHand("Left", shape: shape)
@@ -2386,14 +2390,20 @@ final class Presenter {
                 let zoomed = 2 * atan(tan(targetFov * .pi / 360) / Mech.phasmZoom) * 180 / .pi
                 targetFov += (zoomed - targetFov) * a
             }
-        } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil {
-            // In the anti-mech suit: through their own eyes, their own arms and guns in front of them, their head not
-            // drawn. Watched over their shoulder (a spectator's third person), from behind and up, further back the faster.
+        } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil,
+                  v.suitHeld || !(v === player || spectateView == .firstPerson) {
+            // In the anti-mech suit with the pair or the katana: through their own eyes, their own arms in front of them,
+            // their head not drawn. (Any other gun is held as it is out of the suit, below.) Watched over their shoulder (a spectator's third person), from behind and up, further back the faster.
             let theirs = v === player || spectateView == .firstPerson
             eye = suitCamera(v, dt: dt, ownEyes: theirs)
             if theirs { headless = v.id }
-            yaw = v.yaw
-            pitch = v.pitch
+            // The sidearm's recoil climbs into the view, as from the hip out of the suit.
+            if v !== recoilViewer || length(v.recoil - shownRecoil) > 0.3 { shownRecoil = v.recoil }
+            recoilViewer = v
+            shownRecoil += (v.recoil - shownRecoil) * (1 - exp(-dt / Game.kickTime))
+            yaw = v.yaw + (theirs ? shownRecoil.x : 0)
+            pitch = v.pitch + (theirs ? shownRecoil.y : 0)
+            if theirs { easeSuitEye(v, eye: &eye, dt: dt) }
             firstPerson = false
             adsPose = 0
             speedFov = damp(speedFov, saturate((length(v.vel) - 9) / 20) * 9 * speedFovScale, 5, dt)
@@ -2416,6 +2426,7 @@ final class Presenter {
             } else {
                 smoothEyeY = eye.y
             }
+            if v.kit.suit { easeSuitEye(v, eye: &eye, dt: dt) }
             // A wall kick tips the head away from the wall, and back.
             let k = v.motion.kickT
             if k < 0.6 {
@@ -2610,7 +2621,9 @@ final class Presenter {
             }
             if s.kit.suit {
                 addSuit(f, s, root: root, baked: baked, isViewer: isViewer, dt: dt)
-            } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 && s.zombie == nil {
+            }
+            // (The suit's pair and katana are drawn with it.)
+            if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 && s.zombie == nil && !s.suitHeld {
                 let w = s.heldWeapon
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
                 // With only the knife there is no gun to draw; with the charge in hand, the charge in its place.
@@ -3054,7 +3067,9 @@ final class Presenter {
             // The character's own detailed arms: nothing else to hide, so every joint keeps its real place, and the
             // palette stays rigid for dual-quaternion skinning.
             for j in 0..<rig.jointCount { vmPalette[j] = vmGlobals[j] * rig.invBind[j] }
-            f.vmSkins.append(SkinItem(matrix: rigRoot, palette: vmPalette, outfit: arms, baked: baked, castsShadow: false, dualQuaternion: true))
+            var skin = SkinItem(matrix: rigRoot, palette: vmPalette, outfit: arms, baked: baked, castsShadow: false, dualQuaternion: true)
+            if s.kit.suit { addSuitArms(f, s, skin: &skin, root: rigRoot, globals: vmGlobals, rightOnly: w.kind == .frag && cut.weight <= 0, baked: baked) }
+            f.vmSkins.append(skin)
         } else {
             // The body's own mesh, with everything but the arms collapsed out of sight.
             let hidden = float4x4(translation: vmGlobals[rig.spine2].translation + float3(-0.2, -0.3, 0)) * float4x4(scale: float3(repeating: 0.0001))

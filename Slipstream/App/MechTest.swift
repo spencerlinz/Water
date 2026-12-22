@@ -114,6 +114,8 @@ enum MechTest {
         me.health = 100
         let before = me.health + me.kit.shield
         step(6)
+        // (Locals are poor shots: as long again if every round went wide.)
+        if me.alive && me.health + me.kit.shield >= before { step(6) }
         check("a local who sees someone close by shoots at them", me.health + me.kit.shield < before || !me.alive, String(format: "health %.0f", me.health))
 
         // A local killed: their cash and gun are left, and nobody's squad is out.

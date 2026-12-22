@@ -144,9 +144,16 @@ enum AustinRelief {
         var h0: Float = 0, h1: Float = 0, h2: Float = 0, h3: Float = 0, w0: Float = 0
         var c0: Float = 0, c1: Float = 0, c2: Float = 0, c3: Float = 0, k: Float = 0, open: Float = 0
 
-        init(_ z: Float, compact c: Bool) {
+        /// The river and the creek: a row's own copies where rows are filled side by side (`own`), or every core would be
+        /// counting references to the same two arrays, which takes seconds over the whole land.
+        let river: [float2], creek: [float2]
+
+        init(_ z: Float, compact c: Bool, own: Bool = false) {
             self.z = z
             compact = c
+            let wet = c ? AustinCompactLand.river : AustinLand.fullRiver, dry = c ? AustinCompactLand.creek : AustinLand.fullCreek
+            river = own ? wet.map { $0 } : wet
+            creek = own ? dry.map { $0 } : dry
             north = z < 335
             rail = c ? AustinRelief.railCompact(z) : AustinRelief.railFull(z)
             if north {
@@ -263,8 +270,8 @@ enum AustinRelief {
                 let r = 1 - abs(Noise.fbm(x / 820 + 7.3, z / 700 - 3.1, octaves: 3, seed: 11)) * 1.9, k = Noise.fbm(x / 360, z / 360, octaves: 2, seed: 13)
                 let west = smoothstep(200, -1500, x)
                 // (The river and Barton Creek come and go through wide valleys between them.)
-                let q = float2(x, z), river = L.distance(q, compact ? AustinCompactLand.river : L.fullRiver).d
-                let creek = L.distance(q, compact ? AustinCompactLand.creek : L.fullCreek).d
+                let q = float2(x, z), river = L.distance(q, self.river).d
+                let creek = L.distance(q, self.creek).d
                 h += smoothstep(near, far, e) * smoothstep(90, 850, river) * smoothstep(40, 600, creek)
                     * Swift.max(30, 62 + 30 * west + (112 + 50 * west) * r + 38 * k)
             }
@@ -396,6 +403,25 @@ struct AustinFeatures {
         }
     }
 
+    /// Copies of all of it that one line of latitude goes through, for that row alone (see `AustinRelief.Row.river`).
+    func along(_ z: Float) -> AustinFeatures { AustinFeatures(self, along: z) }
+
+    private init(_ o: AustinFeatures, along z: Float) {
+        compact = o.compact
+        flats = z > 500 && z < 615 ? o.flats.map { $0 } : []
+        flatsX = o.flatsX.map { $0 }
+        knolls = o.knolls.map { $0 }
+        draws = o.draws.filter { z > $0.lo.y && z < $0.hi.y }.map {
+            var d = $0
+            d.points = d.points.map { $0 }
+            return d
+        }
+        rows = o.rows.filter { z >= $0.z0 && z <= $0.z1 }.map {
+            Rows(x0: $0.x0, x1: $0.x1, z0: $0.z0, z1: $0.z1, pitch: $0.pitch, flat: $0.flat, keep: $0.keep, bluff: $0.bluff, walled: $0.walled,
+                 count: $0.count, line: $0.line.map { $0.map { $0 } })
+        }
+    }
+
     /// The land at (x, z) with everything in it but the streets, from its smooth height there. `near` is the rows of
     /// lots this line of latitude goes through.
     func height(_ x: Float, _ z: Float, smooth s: Float, near: [Rows]) -> Float {
@@ -500,6 +526,19 @@ final class AustinGrading {
             natural = h
             land = h
             height = h
+        }
+
+        /// A copy sharing nothing with it, for one core to work from (see `AustinRelief.Row.river`).
+        init(own o: Street) {
+            points = o.points.map { $0 }
+            run = o.run.map { $0 }
+            (length, half, step, weight, grade, deepest) = (o.length, o.half, o.step, o.weight, o.grade, o.deepest)
+            natural = o.natural.map { $0 }
+            height = o.height.map { $0 }
+            land = []
+            crossings = o.crossings.map { $0 }
+            leads = o.leads
+            culverts = o.culverts.map { $0 }
         }
 
         @inline(__always) func y(_ s: Float) -> Float {
@@ -642,11 +681,13 @@ final class AustinGrading {
 
     /// Goes through every point within `reach` of the kerbs of every street, in bands of rows side by side:
     /// `body(street, point, its index, how far outside the kerb, how far along the street)`. `then` sees each band after.
-    private func each(_ g: Grid, reach: Float, _ body: (Street, float2, Int, Float, Float) -> Void, then: (Range<Int>) -> Void) {
+    private func each(_ g: Grid, reach: Float, crossings: Bool = false, _ body: (Street, float2, Int, Float, Float) -> Void, then: (Range<Int>) -> Void) {
         let bands = 48
         DispatchQueue.concurrentPerform(iterations: bands) { band in
             let rows = (band * g.n / bands)..<((band + 1) * g.n / bands)
-            for r in streets {
+            let own = streets.map { Street(own: $0) }
+            if crossings { for r in own { r.findCrossings(own) } }
+            for r in own {
                 for k in 0..<(r.points.count - 1) {
                     let a = r.points[k], u = r.points[k + 1] - a, l = r.run[k + 1] - r.run[k], ll = l * l, far = r.half + reach
                     let lo = (simd_min(a, a + u) - far - g.origin) / g.cell, hi = (simd_max(a, a + u) + far - g.origin) / g.cell
@@ -686,8 +727,7 @@ final class AustinGrading {
         let weight = UnsafeMutablePointer<float3>.allocate(capacity: g.n * g.n)
         weight.initialize(repeating: .zero, count: g.n * g.n)
         defer { weight.deallocate() }
-        for r in streets { r.findCrossings(streets) }
-        each(g, reach: AustinGrading.reach, { r, p, at, d, s in
+        each(g, reach: AustinGrading.reach, crossings: true, { r, p, at, d, s in
             var y = r.y(s)
             // Where another street crosses, the ground goes with that one's slope as well as its own, easing back to
             // level across past the corner.
@@ -723,6 +763,7 @@ extension AustinGenerator {
                                          deepest: hills ? 7 : 12, land: low ? { AustinFeatures.lawn(land($0), $0.x, $0.y, compact: false) } : land)
             s.leads = !low
             pinBridge(s)
+            pinUnderpass(s)
             grading.streets.append(s)
         }
         var lots: [(District, [AustinGrading.Street])] = []
@@ -731,6 +772,7 @@ extension AustinGenerator {
             let own = AustinGenerator.streets(of: d).map {
                 AustinGrading.Street($0, width: AustinGenerator.streetWidth(d.kind), walk: 0, weight: 60, grade: hills ? 0.24 : AustinGrading.steepest, deepest: hills ? 7 : 12, land: land)
             }
+            for r in own { pinUnderpass(r) }
             lots.append((d, Array(own.prefix(AustinGenerator.rowStreets(d).count))))
             grading.streets += own
         }
@@ -744,7 +786,7 @@ extension AustinGenerator {
         findCulverts(grading.streets)
 
         city.fillHeightRows { z, x0, step, out, n in
-            let row = AustinRelief.Row(z, compact: compact)
+            let row = AustinRelief.Row(z, compact: compact, own: true)
             for i in 0..<n { out[i] = row.height(x0 + Float(i) * step) }
         }
         let features = AustinFeatures(compact: compact, districts: lots)
@@ -753,14 +795,27 @@ extension AustinGenerator {
             grading.lead(AustinGrading.Grid(h: $0.baseAddress!, n: city.heightSize, origin: city.heightOrigin, cell: city.heightCell))
         }
         city.fillHeightRows { z, x0, step, out, n in
-            let near = features.rows.filter { z >= $0.z0 && z <= $0.z1 }
-            for i in 0..<n { out[i] = features.height(x0 + Float(i) * step, z, smooth: out[i], near: near) }
+            let own = features.along(z)
+            for i in 0..<n { out[i] = own.height(x0 + Float(i) * step, z, smooth: out[i], near: own.rows) }
         }
         city.heights.withUnsafeMutableBufferPointer {
             grading.carve(AustinGrading.Grid(h: $0.baseAddress!, n: city.heightSize, origin: city.heightOrigin, cell: city.heightCell))
         }
         city.fillHeightRows { z, x0, step, out, n in
             for i in 0..<n { out[i] = Swift.max(0, carve(out[i], x0 + Float(i) * step, z)) }
+        }
+    }
+
+    /// The streets that end beside I-35 are down on the valley's floor there, however high the hills they come off: they
+    /// would lift the ground between them up through its lower deck.
+    private func pinUnderpass(_ s: AustinGrading.Street) {
+        // (And I-35's own road from the end of its decks to the river: the hills over the water are not to lift it.)
+        if s.points[0] == float2(560, 100), let shore = s.pins.map(\.at).min() {
+            for at in stride(from: Float(0), to: shore - 20, by: 24) { s.pins.append((at, s.y(at))) }
+        }
+        for (p, at) in [(s.points[0], Float(0)), (s.points[s.points.count - 1], s.length)] where p.x > 500 && p.x < 625 && p.y > -900 && p.y < 110 {
+            guard abs(s.points[0].y - s.points[s.points.count - 1].y) < 5 else { continue }
+            s.pins.append((at, Swift.min(AustinRelief.height(560, p.y, compact: plan.kind == .compact), 18.2)))
         }
     }
 

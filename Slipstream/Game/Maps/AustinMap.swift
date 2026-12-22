@@ -497,6 +497,9 @@ final class AustinGenerator {
             for x in [x0 - 2.4, 560, x1 + 2.4] { lowest = Swift.min(lowest, g(x, zz)) }
             zz -= 6
         }
+        // (Room for a lorry under the lower deck, all the way to where it comes down to its embankment.)
+        let room = stride(from: Float(-860), through: south, by: 4).map { z in lower - 1.4 - stride(from: x0, through: x1, by: 4).map { g($0, z) }.max()! }.min()!
+        print(String(format: "I-35: %.1f m of room under the lower deck at the least", room))
         let si = b.structure.beginBuilding(x0: x0 - 2.4, x1: x1 + 2.4, z0: -1150, z1: south, base: lowest, fh: 4, storeys: 0, alongX: false,
                                            wallMat: .concrete, bridge: true)
         // Its foundation: the retaining wall where the lower deck comes down onto its embankment.

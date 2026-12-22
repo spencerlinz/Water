@@ -24,10 +24,12 @@ in soldier.json, and Assets/human/textures/hd_*.
 
 Game space: metres, +X forward, +Y up, +Z the soldier's right. Blender space: +Z up, the body faces -Y, his left is +X.
 """
+import fcntl
 import json
 import math
 import os
 import sys
+import tempfile
 import time
 
 import bmesh
@@ -39,8 +41,12 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_soldiers as bs  # noqa: E402
 import build_fp_arms as fp  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import human_bin  # noqa: E402
 
 from bl_ext.blender_org.mpfb.services.humanservice import HumanService  # noqa: E402
+
+USER_DATA = os.path.join(bpy.utils.user_resource("EXTENSIONS"), ".user", "blender_org", "mpfb", "data")
 
 PREFIX = bs.PREFIX
 OUT, TEX_OUT = bs.OUT, bs.TEX_OUT
@@ -63,14 +69,13 @@ TAN = np.array([0.96, 0.92, 0.88], np.float32)
 # What differs between the characters built here: the colours of cloth, pack cloth, webbing and helmet (linear), what
 # their patches say (two on the chest, the strip under them, one on each sleeve), whether they wear a headset, how
 # full their beard is (the least is a day's stubble), and their hair and tan.
-STYLES = {
-    "reyes": {"patches": ("STRIKE", "REYES|O POS", "COUNTER TERROR UNIT", "CTU|07", "POINT"), "headset": True, "beard": 0.24},
-    "varga": {"colours": {"NAVY": [0.107, 0.062, 0.030], "KNIT": [0.060, 0.050, 0.028], "CORDURA": [0.080, 0.062, 0.036],
-                          "WEBBING": [0.100, 0.080, 0.048], "HELMET": [0.075, 0.066, 0.040], "BOOT_NYLON": [0.070, 0.055, 0.035],
-                          "LEATHER": [0.060, 0.036, 0.020], "HAIR": [0.012, 0.011, 0.010], "TAN": [0.90, 0.84, 0.78]},
-              "patches": ("VARGA", "B POS|13", "FREE COMPANY", "FC|13", "RAIDER"), "headset": False, "beard": 0.86},
-}
+from people_styles import BLUE, ORANGE, STYLES, camouflage  # noqa: E402  (each one's colours and kit; the first-person arms use them too)
 STYLE = STYLES[ID]
+
+
+def accent():
+    """The colour of his side."""
+    return np.array(ORANGE if V["team"] == 0 else BLUE)
 
 
 class Context:
@@ -117,7 +122,7 @@ def build_human():
     phenotype.update(V["phenotype"])
     human = {
         "name": "Soldier", "phenotype": phenotype, "targets": list(V["targets"]), "rig": "mixamo",
-        "eyes": "high-poly/high-poly.mhclo", "eyebrows": f"{V['brows']}/{V['brows']}.mhclo",
+        "eyes": "high-poly/high-poly.mhclo", "eyebrows": f"{V['brows'] or 'eyebrow010'}/{V['brows'] or 'eyebrow010'}.mhclo",
         "eyelashes": "eyelashes01/eyelashes01.mhclo", "hair": "", "teeth": "", "tongue": "",
         "skin_mhmat": f"{V['skin']}/{V['skin']}.mhmat", "skin_material_type": "MAKESKIN", "eyes_material_type": "MAKESKIN",
         "clothes": ["shoes03/shoes03.mhclo"],
@@ -210,7 +215,44 @@ def normal_map(h, texel, strength=1.0):
     return (n * 0.5 + 0.5).astype(np.float32)
 
 
-def save_picture(img, fname, fmt="PNG"):
+def halve(img):
+    """An image at half its size, each texel the average of four."""
+    H, W = img.shape[0] // 2 * 2, img.shape[1] // 2 * 2
+    img = img[:H, :W]
+    return (img[0::2, 0::2] + img[1::2, 0::2] + img[0::2, 1::2] + img[1::2, 1::2]) / 4
+
+
+# How many times each picture is halved before it is saved: it is painted finer than it is kept, so every line and
+# thread in it is smooth. The heads' colour keeps every hair.
+HALVES = {"albedo": 1, "normal": 1, "arm": 1}
+HEAD_HALVES = {"albedo": 0, "normal": 1, "arm": 2}
+
+
+def save_set(albedo, normal, arm, stem, halves):
+    """Saves a surface's three pictures as JPEGs. `albedo` is linear, `normal` in [0, 1]. What the smaller normal map
+    can no longer show (fine bumps averaged flat) goes into the roughness, so a surface shines the same from afar."""
+    q = 0 if FAST else 1
+    for _ in range(halves["albedo"] * q):
+        albedo = halve(albedo)
+    n = normal * 2 - 1
+    for _ in range(halves["normal"] * q):
+        n = halve(n)
+    size = np.linalg.norm(n, axis=2, keepdims=True)
+    lost = np.clip(1 / np.clip(size[..., 0], 0.5, 1) - 1, 0, 1)      # Toksvig: 1 / kappa of what was averaged away
+    n = n / np.maximum(size, 1e-6)
+    for _ in range(halves["arm"] * q):
+        arm = halve(arm)
+    while lost.shape[0] > arm.shape[0]:
+        lost = halve(lost)
+    if lost.shape == arm.shape[:2]:
+        a2 = arm[..., 1] ** 4 + 0.8 * lost
+        arm = np.stack([arm[..., 0], np.clip(a2, 0, 1) ** 0.25, arm[..., 2]], axis=2)
+    return (save_picture(srgb(np.clip(albedo, 0, 1)).astype(np.float32), f"{stem}_albedo.jpg", "JPEG", 88),
+            save_picture((n * 0.5 + 0.5).astype(np.float32), f"{stem}_normal.jpg", "JPEG", 91),
+            save_picture(arm.astype(np.float32), f"{stem}_arm.jpg", "JPEG", 86))
+
+
+def save_picture(img, fname, fmt="PNG", quality=93):
     """`img` is (H, W, 3) in [0, 1], first row at the top, already encoded as it should be stored."""
     if DRY and not PREVIEW:
         return fname
@@ -220,7 +262,7 @@ def save_picture(img, fname, fmt="PNG"):
     out.pixels.foreach_set(rgba.ravel())
     out.filepath_raw = os.path.join(PREVIEW if DRY else TEX_OUT, fname)
     out.file_format = fmt
-    bpy.context.scene.render.image_settings.quality = 93
+    bpy.context.scene.render.image_settings.quality = quality
     out.save()
     bpy.data.images.remove(out)
     return fname
@@ -482,7 +524,10 @@ def paint_head(head_ob, eyes_ob, base, cards):
     hairline = 0.064 - 0.046 * smooth(0.045, 0.09, back) - 0.11 * smooth(0.115, 0.17, back)
     scalp = smooth(hairline - 0.003, hairline + 0.007, up) * (1 - ear)
     # With a full beard the sideburns run down into it, and the hair is as thick and dark as the beard is.
-    bearded = STYLE["beard"] > 0.5
+    shaved = STYLE["beard"] is None
+    stubble = 0.0 if shaved else STYLE["beard"]
+    bearded = stubble > 0.5
+    grey_hair = HAIR.astype(np.float32)
     low = (-0.115, -0.09) if bearded else (-0.03, -0.01)
     sideburn = smooth(0.070 if bearded else 0.078, 0.084 if bearded else 0.088, back) * (1 - smooth(0.098, 0.108, back)) * smooth(low[0], low[1], up) * (up < hairline + 0.01)
     scalp = np.clip(scalp + sideburn, 0, 1)
@@ -508,18 +553,23 @@ def paint_head(head_ob, eyes_ob, base, cards):
     height += at(scalp * grain) * mm(0.008)
     hairy = at(scalp)
     rough = rough * (1 - hairy) + 0.97 * hairy
-    if STYLE["beard"] > 0.5:
+    if shaved:
+        beard = beard * 0.0
+    if bearded:
         # A full beard: grown in thick over the jaw and the lip, the skin gone under it, before the single hairs.
         lip = np.exp(-((x / 0.03) ** 2 + ((below - 0.024) / 0.0075) ** 2)) * (back < 0.03)
         beard = np.clip(np.clip(beard * 1.8, 0, 1) + lip * 1.3, 0, 1) * (1 - lips)
-        full = at(beard * (0.93 + 0.07 * grain_of(H, W, rows, cols, du, dv, per_mm, rng)))
+        hairs = grain_of(H, W, rows, cols, du, dv, per_mm, rng)
+        # Its edge is where the hairs thin out, not a line: each one stands or not as the beard fades.
+        beard = np.clip((beard - 0.5 + 0.42 * hairs) * 2.6 + 0.5, 0, 1) * (beard > 0.02) * (1 - lips)
+        full = at(beard * (0.90 + 0.10 * hairs))
         albedo = albedo * (1 - full[..., None]) + HAIR.astype(np.float32) * full[..., None]
         hairy = at(beard)
         rough = rough * (1 - hairy) + 0.97 * hairy
     # The jaw: single short hairs over the grey of the ones still under the skin.
     specks = (rng.random((H, W)) > 0.88).astype(np.float32)
     strands = np.clip(streaks(specks, rows, cols, du, dv, max(1, int(round(0.6 * per_mm)))) * 4.5, 0, 1)
-    cover = at(beard * np.clip(STYLE["beard"] + (1 - STYLE["beard"]) * strands, 0, 1)) * (0.86 + 0.14 * noise(H, W, 5 * per_mm, rng))
+    cover = at(beard * np.clip(stubble + (1 - stubble) * strands, 0, 1)) * (0.86 + 0.14 * noise(H, W, 5 * per_mm, rng))
     albedo = albedo * (1 - cover[..., None]) + HAIR.astype(np.float32) * cover[..., None]
     height += at(beard * strands) * mm(0.008 if bearded else 0.03)
     rough += at(beard) * 0.12
@@ -547,9 +597,7 @@ def paint_head(head_ob, eyes_ob, base, cards):
 
     normal = normal_map(height, texel)
     arm = np.stack([np.ones_like(rough), np.clip(rough, 0.2, 1), np.zeros_like(rough)], axis=2)
-    names = (save_picture(fp.dilate(srgb(np.clip(albedo, 0, 1)).astype(np.float32), covered, 8), f"hd_{ID}_head_albedo.jpg", "JPEG"),
-             save_picture(fp.dilate(normal, covered, 8), f"hd_{ID}_head_normal.png"),
-             save_picture(fp.dilate(arm, covered, 8), f"hd_{ID}_head_arm.png"))
+    names = save_set(fp.dilate(albedo, covered, 8), fp.dilate(normal, covered, 8), fp.dilate(arm, covered, 8), f"hd_{ID}_head", HEAD_HALVES)
     log(f"head: painted {names}")
     return names
 
@@ -724,9 +772,7 @@ class Atlas:
             normal[sl] = n / np.linalg.norm(n, axis=2, keepdims=True)
         arm = np.stack([np.clip(self.ao, 0, 1), np.clip(self.rough, 0.04, 1), np.clip(self.metal, 0, 1)], axis=2)
         mask = self.covered
-        names = (save_picture(fp.dilate(srgb(np.clip(self.albedo, 0, 1)).astype(np.float32), mask, 6), f"hd_{ID}_{self.name}_albedo.jpg", "JPEG"),
-                 save_picture(fp.dilate(normal * 0.5 + 0.5, mask, 6), f"hd_{ID}_{self.name}_normal.png"),
-                 save_picture(fp.dilate(arm, mask, 6), f"hd_{ID}_{self.name}_arm.png"))
+        names = save_set(fp.dilate(self.albedo, mask, 6), fp.dilate(normal * 0.5 + 0.5, mask, 6), fp.dilate(arm, mask, 6), f"hd_{ID}_{self.name}", HALVES)
         log(f"{self.name}: saved {names}")
         return names
 
@@ -803,11 +849,14 @@ class Limb:
 
 # Linear colours. The uniform is a dark navy ripstop, its body a knit of nearly the same shade; thread a little paler.
 NAVY = np.array([0.0200, 0.0310, 0.0700])
+TROUSERS = None           # the trousers' colour, if not the sleeves' (NAVY)
 KNIT = np.array([0.0240, 0.0320, 0.0580])
 DUST = np.array([0.30, 0.25, 0.19])
 SLEEVE_END = -0.048       # where the sleeve stops, past the wrist along the forearm
+ROLLED_END = -0.150       # and where a rolled one does
 TROUSER_END = 0.205       # and the trouser leg, above the floor: inside the top of the boot
 ARMHOLE = -0.028          # where the sleeve is set in, along the upper arm from the shoulder joint
+SHOULDER_IN = 0.013        # how far the cap of the shoulder is taken in
 SIDE_SEAM = -0.004        # the plane the front and back of the shirt are joined in
 
 
@@ -824,6 +873,15 @@ def cut(name, group, keep):
     bm.free()
     bs.keep_largest_island(ob)
     return ob
+
+
+def pattern(P, base):
+    """The uniform's colour at each point of the body: plain, or printed with the STYLE's camouflage."""
+    return camouflage(P, base, STYLE.get("camo", ()), fp.fbm)
+
+
+def trousers_colour():
+    return NAVY if TROUSERS is None else TROUSERS
 
 
 def limbs():
@@ -884,11 +942,73 @@ class Sewing:
         self.seam(d, along, fold=0.0, rows=(0.003,), on=smooth(0.006, 0.004, np.abs(d)))
 
 
+def set_shoulders(shirt, arms):
+    """Weights the shirt round each shoulder so that the arm turns inside it. As fitted, half of the arm's turn reached
+    in along the collarbone to the neck: with the arms hung the yoke rose into a hump, and with them raised it sank."""
+    me = shirt.data
+    co = coords(me)
+    groups = {g.name: g for g in shirt.vertex_groups}
+    for side, limb in arms.items():
+        arm = groups[f"{PREFIX}{side}Arm"]
+        shoulder, chest = groups[f"{PREFIX}{side}Shoulder"], groups[PREFIX + "Spine2"]
+        near = np.flatnonzero(((co[:, 0] > 0) == (side == "Left")) & (np.abs(co[:, 0]) > 0.03))
+        s, _, _ = limb.coords(co[near])
+        joint = limb.joints[0]
+        axis = (limb.joints[1] - joint) / np.linalg.norm(limb.joints[1] - joint)
+        off = co[near] - joint - np.outer(s, axis)
+        up = np.array([0.0, 0.0, 1.0]) - axis[2] * axis
+        top = np.clip(off @ (up / np.linalg.norm(up)) / np.maximum(np.linalg.norm(off, axis=1), 1e-6), 0, 1)
+        most = smooth(-0.095 + 0.04 * top, 0.048, s)
+        for i, cap in zip(near, most):
+            if cap >= 1:
+                continue
+            mix = {g.group: g.weight for g in me.vertices[int(i)].groups}
+            a, total = mix.get(arm.index, 0.0), sum(mix.values())
+            if total <= 0 or a <= cap * total:
+                continue
+            spare = a - cap * total
+            i = [int(i)]
+            arm.add(i, cap * total, "REPLACE")
+            shoulder.add(i, mix.get(shoulder.index, 0.0) + 0.65 * spare, "REPLACE")
+            chest.add(i, mix.get(chest.index, 0.0) + 0.35 * spare, "REPLACE")
+
+
+def over_boots(trousers, boot_top):
+    """Stands the end of each trouser leg off the boot under it all round, so that no boot top comes through the cloth.
+    (The boots are still to be thickened, by up to 11 mm: `boots`.)"""
+    boot = next(o for o in C.rig.children if "shoes" in o.name)
+    verts = coords(boot.data)
+    tree = BVHTree.FromPolygons([tuple(v) for v in verts.tolist()], [tuple(q.vertices) for q in boot.data.polygons])
+    me = trousers.data
+    co = coords(me).astype(np.float64)
+    for left in (True, False):
+        shaft = verts[((verts[:, 0] > 0) == left) & (verts[:, 2] > boot_top - 0.012)].mean(axis=0)
+        for i in np.flatnonzero(((co[:, 0] > 0) == left) & (co[:, 2] < boot_top + 0.03)):
+            p = co[i]
+            away = np.array([p[0] - shaft[0], p[1] - shaft[1], 0.0])
+            r = np.linalg.norm(away)
+            away /= max(r, 1e-6)
+            centre = np.array([shaft[0], shaft[1], min(p[2], boot_top - 0.002)])
+            hit = tree.ray_cast(Vector((centre + away * 0.2).tolist()), Vector((-away).tolist()), 0.2)
+            if hit[0] is None:
+                continue
+            boot_r = np.linalg.norm(np.array(hit[0])[:2] - shaft[:2])
+            short = boot_r + 0.0155 - r
+            if short > 0:
+                co[i] += away * short * float(smooth(boot_top + 0.03, boot_top + 0.004, p[2]))
+    me.vertices.foreach_set("co", co.astype(np.float32).ravel())
+    me.update()
+
+
 def uniform(atlas):
     """The combat shirt and trousers: the body's fitted surface, smoothed twice, hung loose with folds, cut into the
     panels a real one is sewn from, each laid out flat on its own, with seams painted where they join."""
+    global TROUSER_END
     arms, legs = limbs()
     spine, neck, hips = bone("Spine"), bone("Neck"), bone("Hips")
+    # The boots are as tall as the feet they were fitted to: the trouser leg always comes down over their tops.
+    boot_top = float(coords(next(o for o in C.rig.children if "shoes" in o.name).data)[:, 2].max())
+    TROUSER_END = min(0.205, boot_top - 0.026)
     waist = spine.z - 0.02
     crotch = min(bone("LeftUpLeg").z, bone("RightUpLeg").z) - 0.105
     X0 = lambda p: p[:, 0] > 0
@@ -902,7 +1022,9 @@ def uniform(atlas):
                 out[mine] = limb.coords(p[mine])[0]
         return out
 
-    sleeve_stop = arms["Left"].length + SLEEVE_END
+    rolled = STYLE.get("sleeve") == "rolled"
+    sleeve_stop = arms["Left"].length + (ROLLED_END if rolled else SLEEVE_END)
+    C.sleeve_stop, C.rolled = sleeve_stop, rolled
     shirt = cut("HD.shirt", "helper-tights", lambda p: (p[:, 2] > waist - 0.07) & (arm_s(p) < sleeve_stop + 0.012))
     trousers = cut("HD.trousers", "helper-tights", lambda p: (p[:, 2] < waist + 0.012) & (p[:, 2] > TROUSER_END - 0.03) & (np.abs(p[:, 0]) < 0.3))
 
@@ -940,6 +1062,7 @@ def uniform(atlas):
     bs.push_out(trousers, 0.006)
     for ob in (shirt, trousers):
         fp.subdivide(ob, 2)
+    set_shoulders(shirt, arms)
 
     # Cloth hangs: loose on the limbs, folds where they bend, gathered where it is fastened.
     def shirt_hang(p, n):
@@ -949,14 +1072,21 @@ def uniform(atlas):
             mine = (X0(p) == (side == "Left")) & (np.abs(p[:, 0]) > 0.16)
             if not mine.any():
                 continue
-            s, theta, _ = limb.coords(p[mine])
-            on = smooth(-0.03, 0.06, s)
-            loose = 0.011 * smooth(0.0, 0.12, s) * (1 - 0.7 * smooth(sleeve_stop - 0.085, sleeve_stop - 0.012, s))
+            s, theta, radius = limb.coords(p[mine])
+            # Only the sleeve: the side of the chest under the arm is as near the arm as this, and is not loose.
+            edge = smooth(0.16, 0.2, np.abs(p[mine][:, 0]))
+            on = smooth(-0.03, 0.06, s) * smooth(0.112, 0.09, radius) * edge
+            # Close on the upper arm, fuller toward the elbow, where a sleeve has to give.
+            loose = (0.006 + 0.005 * smooth(limb.upper - 0.09, limb.upper + 0.02, s)) * smooth(0.0, 0.12, s) * (1 - (0.35 if rolled else 0.7) * smooth(sleeve_stop - 0.085, sleeve_stop - 0.012, s))
+            # The body is built broad for a man who stands with his arms out: with them hung, the cap of the shoulder
+            # stood proud of the arm like a pad. It is taken in over the top and the outside.
+            outside = smooth(-0.35, 0.55, n[mine][:, 2] * 0.75 + np.abs(n[mine][:, 0]) * 0.65)
+            loose = loose - SHOULDER_IN * outside * edge * smooth(-0.075, 0.015, s) * smooth(0.19, 0.07, s)
             crook = np.exp(-((s - limb.upper) / 0.055) ** 2)
             gather = np.exp(-((s - (sleeve_stop - 0.05)) / 0.05) ** 2)
             big = limb.folds(s, theta, 0.052, 1.3 * k)
             small = limb.folds(s, theta * 2, 0.021, 2.1 + k)
-            out[mine] = on * (loose + (0.0018 + 0.0055 * crook + 0.0038 * gather) * big + 0.0011 * small * (0.35 + crook + gather))
+            out[mine] = on * (np.where(loose < 0, 0, loose) + (0.0018 + 0.0055 * crook + 0.0038 * gather) * big + 0.0011 * small * (0.35 + crook + gather)) + np.minimum(loose, 0)
         trunk = np.abs(p[:, 0]) < 0.2
         ang = np.arctan2(p[trunk, 1], p[trunk, 0])
         bunch = np.maximum(0, np.sin(2 * np.pi * p[trunk, 2] / 0.024 + 2.2 * np.sin(3 * ang))) ** 1.5
@@ -981,11 +1111,14 @@ def uniform(atlas):
             hip = np.exp(-((s - 0.03) / 0.06) ** 2) * np.clip(np.cos(theta - (math.pi / 2 if side == "Left" else -math.pi / 2)), 0, 1)
             big = limb.folds(s, theta, 0.058, 0.4 + 1.6 * k)
             small = limb.folds(s, theta * 2, 0.024, 1.1 + k)
-            loose = 0.0085 + 0.004 * knee + 0.011 * blouse - 0.006 * drawn
-            out[mine] = hang * (loose + (0.0016 + 0.0048 * knee + 0.0055 * blouse + 0.004 * hip) * big + 0.0012 * small * (0.4 + knee + blouse))
+            # Cut full, as field trousers are: they stand well off the thigh and the calf, and hang in folds.
+            full = smooth(0.02, 0.16, s) * (1 - drawn)
+            loose = 0.0085 + 0.0075 * full + 0.005 * knee + 0.012 * blouse - 0.006 * drawn
+            out[mine] = hang * (loose + (0.0030 + 0.0055 * knee + 0.0065 * blouse + 0.005 * hip) * big + 0.0018 * small * (0.6 + knee + blouse))
         return out.astype(np.float32)
     fp.displace(shirt, shirt_hang)
     fp.displace(trousers, trouser_hang)
+    over_boots(trousers, boot_top)
 
     # Panels, each laid flat. The shirt: two sleeves, set in at the shoulder, and a front and a back joined down the
     # sides and over the shoulders. The trousers: a left and a right half, each one piece from waist to hem, joined
@@ -1034,6 +1167,8 @@ def uniform(atlas):
         dye = 0.9 + 0.2 * fp.fbm(P / 0.07, 3)
         rubbed = np.clip(wear * (0.45 + 0.9 * fp.fbm(P / 0.012, 3)), 0, 1)
         albedo = base * dye[:, None]
+        # Sweat dries in tide marks and grease darkens what is handled: broad, faint stains.
+        albedo *= (1 - 0.22 * smooth(0.54, 0.72, fp.fbm(P / 0.11 + 5.0, 3)))[:, None]
         # Worn cloth fades toward grey; dust settles pale and matt on top of that. Seams wear first, along their ridges.
         rubbed = np.clip(rubbed + 0.25 * sew.stitch + 0.1 * (sew.height > 0.0003), 0, 1)
         grey = albedo.mean(axis=1, keepdims=True)
@@ -1043,12 +1178,13 @@ def uniform(atlas):
         thread = np.clip(sew.stitch, 0, 1)[:, None] * 0.6
         albedo = albedo * (1 - thread) + (albedo * 2.0 + 0.012) * thread
         albedo *= (1 - 0.4 * np.clip(sew.join, 0, 1))[:, None]
-        return {"albedo": albedo.astype(np.float32), "height": (wrinkle * 0.00022 + sew.height).astype(np.float32),
+        return {"albedo": albedo.astype(np.float32), "height": (wrinkle * 0.00038 + sew.height).astype(np.float32),
                 "rough": (rough + 0.06 * dusty - 0.1 * rubbed).astype(np.float32), "ao": (1 - 0.3 * np.clip(sew.join, 0, 1)).astype(np.float32)}
 
     def shirt_surface(P, N, rows, cols):
         n = len(P)
         base = np.tile(KNIT, (n, 1))
+        printed = pattern(P, np.tile(NAVY, (n, 1)))
         wear, dust, rough = np.zeros(n), np.zeros(n), np.full(n, 0.82)
         wrinkle = np.full(n, 0.3)
         sew = Sewing(n)
@@ -1063,7 +1199,7 @@ def uniform(atlas):
             wear += 0.85 * elbow * back + 0.3 * smooth(limb.upper, limb.length, s) * sleeve
             dust += 0.35 * elbow * back + 0.25 * smooth(limb.upper + 0.05, limb.length, s) * sleeve
             wrinkle = np.where(sleeve, limb.folds(s, theta * 3, 0.010, 0.3 + k) * (0.3 + elbow), wrinkle)
-            base[sleeve] = NAVY
+            base[sleeve] = printed[sleeve]
             rough[sleeve] = 0.9
             around = theta * radius
             near = np.abs(inside) < 0.03
@@ -1080,7 +1216,8 @@ def uniform(atlas):
 
     def trouser_surface(P, N, rows, cols):
         n = len(P)
-        base = np.tile(NAVY, (n, 1))
+        base = np.tile(trousers_colour(), (n, 1))
+        base = pattern(P, base) if STYLE.get("camo") and np.allclose(trousers_colour(), NAVY, atol=0.03) else base
         wear, dust, wrinkle, rough = np.zeros(n), np.zeros(n), np.zeros(n), np.full(n, 0.9)
         sew = Sewing(n)
         z = P[:, 2]
@@ -1155,7 +1292,7 @@ def finish_cloth(atlas):
 GLOVE_START = -0.072      # where the glove's gauntlet ends, past the wrist along the forearm: under the sleeve
 LEATHER = np.array([0.0150, 0.0140, 0.0135])
 BOOT_NYLON = np.array([0.0210, 0.0215, 0.0235])
-RUBBER = np.array([0.0110, 0.0110, 0.0115])
+RUBBER = np.array([0.0300, 0.0295, 0.0290])
 
 
 def island_charts(atlas, ob, kind, name):
@@ -1212,7 +1349,7 @@ def gloves(atlas):
     bs.push_out(ob, 0.0024)
     fp.subdivide(ob, 1)
     island_charts(atlas, ob, "glove", "glove")
-    colours = fp.GLOVES[ID]
+    colours = fp.GLOVES[V["id"]] if V["id"] in fp.GLOVES else fp.GLOVES[ID]
 
     def surface(P, N, rows, cols):
         albedo, rough, ao, height = np.zeros((len(P), 3)), np.zeros(len(P)), np.ones(len(P)), np.zeros(len(P))
@@ -1234,6 +1371,28 @@ def gloves(atlas):
     # Painted where the hand's own surface is, then padded out.
     C.after_paint.append(shape)
     return part(ob, "uniform")
+
+
+def bare_arms(hands):
+    """The skin of the forearms below rolled sleeves, and of the hands on whoever wears no gloves, in the body's own
+    layout and skin."""
+    by_side = {h.side: h for h in hands}
+    arms, _ = limbs()
+    gloved = V["id"] in fp.GLOVES
+
+    def keep(co, bone_name):
+        side = "Left" if co.x > 0 else "Right"
+        if not bone_name.startswith(side):
+            return False
+        rest = bone_name[len(side):]
+        h = by_side[side]
+        past = float(np.dot(np.array(co) - h.wrist, h.forearm))
+        from_ = (ROLLED_END if C.rolled else SLEEVE_END) - 0.035
+        return (rest.startswith("Hand") or rest == "ForeArm") and past > from_ and (not gloved or past < GLOVE_START + 0.02)
+    ob = fp.cut(C.basemesh, None, "HD.arms", keep)
+    fp.drop_fragments(ob)
+    fp.subdivide(ob, 1)
+    return part(ob, "arms")
 
 
 def boots(atlas):
@@ -1411,7 +1570,7 @@ def worn(t, amount, edge=None):
     t.rough[:] = np.clip(t.rough - 0.08 * k[..., 0] + 0.05 * dusty[..., 0], 0.05, 1)
 
 
-def paint_fabric(t, colour, binding=0.007, hem=0.004, wear=0.6, rough=0.86, velcro=(), rows=(), zips=()):
+def paint_fabric(t, colour, binding=0.007, hem=0.004, wear=0.6, rough=0.86, velcro=(), rows=(), zips=(), print_=False):
     """Nylon pack cloth. `binding` is the width of the tape folded round its edge and sewn down (0 for none, when
     `hem` is how far in from a plain edge its row of stitches runs). `velcro` is a list of loop-tape rectangles
     (x, y, w, h); `rows` a list of (y, height) bands of webbing sewn across it; `zips` a list of (x, y, length) coil
@@ -1420,7 +1579,11 @@ def paint_fabric(t, colour, binding=0.007, hem=0.004, wear=0.6, rough=0.86, velc
     velcro = [((x if x >= 0 else wide + x), (y if y >= 0 else high + y), w, hh) for x, y, w, hh in velcro]
     zips = [((x if x >= 0 else wide + x), (y if y >= 0 else high + y), length) for x, y, length in zips]
     h, shade = weave(t)
-    t.albedo[:] = np.asarray(colour, np.float32) * (shade * (1 + 0.05 * t.noise(0.05)))[..., None]
+    ground = np.asarray(colour, np.float32)
+    if print_:
+        place = np.stack([t.X.ravel() + 3.1, np.full(t.X.size, 0.37), t.Y.ravel() + 1.7], axis=1).astype(np.float64)
+        ground = pattern(place, np.tile(np.asarray(colour, np.float64), (t.X.size, 1))).reshape(t.X.shape + (3,)).astype(np.float32)
+    t.albedo[:] = ground * (shade * (1 + 0.05 * t.noise(0.05)))[..., None]
     t.height[:] = h
     t.rough[:] = rough
     t.metal[:] = 0
@@ -1616,8 +1779,9 @@ def paint_patch(t, text, ground, thread, border=None, lines=1):
 # Linear colours of the kit: nylon pack cloth, the webbing sewn to it, moulded plastic, and bare and blacked metal.
 CORDURA = np.array([0.0190, 0.0225, 0.0320])
 WEBBING = np.array([0.0250, 0.0290, 0.0400])
-PLASTIC = np.array([0.0120, 0.0125, 0.0140])
+PLASTIC = np.array([0.0330, 0.0335, 0.0350])   # nothing real is much darker than 3%
 STEEL = np.array([0.55, 0.56, 0.58])
+FIRST_AID = np.array([0.022, 0.150, 0.066])    # the green of a first-aid sign, its cross white
 RIGID = {"Spine2": 0.7, "Spine1": 0.3}
 
 
@@ -1649,7 +1813,7 @@ class Gear:
         self.atlas.stamps.append((chart, paint, params))
         return chart
 
-    def slab(self, P, N, thick, paint=None, chart=None, round_=0.004, side=None, bulge=None, rim=3, sink=0.0015, **params):
+    def slab(self, P, N, thick, paint=None, chart=None, round_=0.004, side=None, bulge=None, rim=3, sink=0.0015, outward=None, **params):
         """A padded panel lying on a surface. `P` is its footprint, a grid of points (rows down, columns to the right as
         seen from outside) and `N` the way out from each. The top is `thick` above the footprint, more by
         `bulge(u, v)` (each from 0 to 1 across and down); its edge is rounded over with radius `round_` and comes down
@@ -1674,9 +1838,21 @@ class Gear:
         lift = np.full((R, C), float(thick))
         if bulge is not None:
             lift = lift + bulge(A[None, :] / A[-1] + 0 * B[:, None], B[:, None] / B[-1] + 0 * A[None, :])
-        top = P + N * lift[..., None] - out * rho
+        inset = -out * rho
+        near = min(float(np.linalg.norm(x, axis=1).min()) for x in (P[0] - P[1], P[-1] - P[-2], P[:, 0] - P[:, 1], P[:, -1] - P[:, -2]))
+        if outward is not None:
+            out = np.asarray(outward, np.float64)       # (which way the edge faces, given by who knows, and less of it further in)
+            inset = -out * rho
+        elif rho > 0.7 * near and R > 2 and C > 2:
+            # The edge is rounded over further than its first row lies from it: the rows inside move in with it, or it folds.
+            u, v = np.linspace(0, 1, C)[None, :, None], np.linspace(0, 1, R)[:, None, None]
+            e = inset
+            inset = ((1 - v) * e[:1] + v * e[-1:] + (1 - u) * e[:, :1] + u * e[:, -1:]
+                     - (1 - v) * ((1 - u) * e[0, 0] + u * e[0, -1]) - v * ((1 - u) * e[-1, 0] + u * e[-1, -1]))
+        top = P + N * lift[..., None] + inset
         V = [[self.bm.verts.new(top[r, c]) for c in range(C)] for r in range(R)]
-        flip = float(np.dot(np.cross(P[0, -1] - P[0, 0], P[-1, 0] - P[0, 0]), N.reshape(-1, 3).mean(axis=0))) < 0
+        # (Over the whole of it: one that goes right round, like a scarf, ends where it began.)
+        flip = float((np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0)) * N).sum()) < 0
         for r in range(R - 1):
             for c in range(C - 1):
                 self.face([V[r][c], V[r][c + 1], V[r + 1][c + 1], V[r + 1][c]], chart,
@@ -1729,6 +1905,8 @@ class Gear:
             k = np.maximum(np.abs(U), np.abs(V)) / np.maximum((np.abs(U) ** power + np.abs(V) ** power) ** (1 / power), 1e-9)
             U, V = U * k, V * k
         P = base + (U * w / 2)[..., None] * right + (V * h / 2)[..., None] * up
+        if oval > 0:
+            more.setdefault("outward", U[..., None] * right + V[..., None] * up)
         return self.slab(P, np.broadcast_to(out, P.shape), depth, paint, **more)
 
     def strip(self, P, N, across, width, thick, chart, tile, arch=None):
@@ -1742,7 +1920,7 @@ class Gear:
         for i in range(len(P)):
             l, r = mid[i] - across[i] * width / 2, mid[i] + across[i] * width / 2
             rows.append([self.bm.verts.new(l - N[i] * thick), self.bm.verts.new(l), self.bm.verts.new(r), self.bm.verts.new(r - N[i] * thick)])
-        flip = float(np.dot(np.cross(across[0], P[1] - P[0]), N[0])) > 0
+        flip = float((np.cross(across, np.gradient(P, axis=0)) * N).sum()) < 0       # (out, or the game does not draw it)
         vs = [0.0, 0.0, width, width]
         for i in range(len(P) - 1):
             a0 = a[i] % tile
@@ -1825,6 +2003,12 @@ class Gear:
         w = self.weights
         if w == "follow":
             follow(ob, C.follow)
+            w = None
+        elif w == "cloth":
+            follow(ob, C.follow[:1])
+            w = None
+        elif isinstance(w, tuple) and w[0] == "settle":
+            settle(ob, *w[1:])
             w = None
         elif isinstance(w, tuple) and w[0] == "blend":
             blend(ob, *w[1:])
@@ -1922,7 +2106,7 @@ class Body:
 RED = np.array([0.30, 0.018, 0.016])
 PALE = np.array([0.55, 0.62, 0.72])
 # What each group of pieces moves with.
-WEIGHTS = {"chest": RIGID, "hips": {"Hips": 1.0}, "head": {"Head": 1.0}, "neck": {"Neck": 0.6, "Spine2": 0.4}, "collar": "follow",
+WEIGHTS = {"chest": RIGID, "hips": {"Hips": 1.0}, "head": {"Head": 1.0}, "neck": {"Neck": 0.6, "Spine2": 0.4}, "collar": "follow", "hem": "cloth",
            "thigh_L": {"LeftUpLeg": 1.0}, "thigh_R": {"RightUpLeg": 1.0}, "shin_L": {"LeftLeg": 1.0}, "shin_R": {"RightLeg": 1.0},
            "arm_L": {"LeftArm": 1.0}, "arm_R": {"RightArm": 1.0}, "fore_L": {"LeftForeArm": 1.0}, "fore_R": {"RightForeArm": 1.0},
            "foot_L": {"LeftFoot": 1.0}, "foot_R": {"RightFoot": 1.0}}
@@ -1982,6 +2166,24 @@ def average_weights(points, sources):
     return {name: w for name, w in total.items() if w > 0.02}
 
 
+def settle(ob, z_top, z_bottom):
+    """Weights a thing wound round the neck: at and above `z_top` it bends as what it lies on does, at and below
+    `z_bottom` it rests on the vest and goes with that, straps and all."""
+    follow(ob, C.follow)
+    stiff = {k: ob.vertex_groups.get(PREFIX + k) or ob.vertex_groups.new(name=PREFIX + k) for k in RIGID}
+    for v in ob.data.vertices:
+        f = float(smooth(z_bottom, z_top, v.co.z))
+        if f >= 1:
+            continue
+        mix = {g.group: g.weight for g in v.groups}
+        total = sum(mix.values()) or 1.0
+        for g, w in mix.items():
+            ob.vertex_groups[g].add([v.index], w / total * f, "REPLACE")
+        for k, w in RIGID.items():
+            group = stiff[k]
+            group.add([v.index], mix.get(group.index, 0.0) / total * f + (1 - f) * w, "REPLACE")
+
+
 def blend(ob, top, bottom, z_top, z_bottom):
     """Weights a piece that hangs between two things: as `top` at and above `z_top`, as `bottom` at and below
     `z_bottom`, and part of each between."""
@@ -2033,6 +2235,91 @@ def pillow(amount):
     return lambda u, v: amount * np.sin(np.pi * np.clip(u, 0, 1)) ** 0.6 * np.sin(np.pi * np.clip(v, 0, 1)) ** 0.6
 
 
+def load(kit, back, tall, face, web):
+    """What he carries on his back, by the STYLE: a zipped pouch, a flat hydration carrier, three pouches on a panel, a
+    medic's pack, a satchel of charges, or a breacher's bar and rolled strips. It is drawn on its own ("pack"), since
+    the anti-mech suit's thrusters take its place."""
+    what = STYLE.get("back", "pouch")
+    soft, hard = kit("pack", "chest"), kit("packhard", "chest", 1)
+    fine = kit("pack", "chest", 1)
+
+    def pouch(u0, u1, v0, v1, deep, lift=face, nu=9, nv=7, **more):
+        P, N = back.grid(u0, u1, v0, v1, nu, nv, lift=lift)
+        values = dict(round_=0.012, side=paint_fabric, colour=CORDURA, binding=0.006, wear=0.8, bulge=pillow(0.006))
+        values.update(more)
+        soft.slab(P, N, deep, paint_fabric, **values)
+
+    def buckle(u, v, lift, drop=0.12):
+        P, N = back.grid(u - 0.0095, u + 0.0095, v - drop, v + 0.012, 2, 6, lift=lift)
+        fine.slab(P, N, 0.0018, paint_webbing, round_=0.0008, colour=WEBBING, tack=0)
+        p, right, up, out = back.frame(u, v - drop * 0.45, lift + 0.0016)
+        kit("packhard", "chest", 2).box(p, right, up, 0.028, 0.034, 0.007, paint_polymer, round_=0.0025, colour=PLASTIC * 1.2, rough=0.42, wear=0.8,
+                                        lines=((0.004, 0.005, 0.02, 0.012),))
+    low = -tall / 2
+    if what == "pouch":
+        pouch(-0.105, 0.105, low + 0.02, low + 0.185, 0.038, zips=((0.02, 0.026, 0.17),), rows=((0.06, 0.025), (0.111, 0.025)))
+    elif what == "slim":
+        pouch(-0.088, 0.088, low + 0.02, tall / 2 - 0.115, 0.026, nv=9, zips=((0.02, 0.022, 0.136),), rows=((0.07, 0.025), (0.121, 0.025), (0.172, 0.025)), bulge=pillow(0.010))
+        # The drinking hose, over his right shoulder.
+        top = back.frame(0.045, tall / 2 - 0.118, face + 0.018)
+        path = spline([top[0], top[0] + top[2] * 0.05 + top[3] * 0.012, back.frame(0.062, tall / 2 - 0.018, face + 0.016)[0],
+                       back.frame(0.070, tall / 2 + 0.028, face - 0.012)[0]], 16)
+        kit("packhard", "chest", 2).tube(path, 0.0058, paint_rubber, segs=8, colour=PLASTIC * 1.5, rough=0.7)
+    elif what == "zip":
+        pouch(-0.118, 0.118, low + 0.012, tall / 2 - 0.105, 0.007, nv=9, round_=0.003, bulge=None, rows=((0.012, 0.025),))
+        for k in (-1, 0, 1):
+            pouch(k * 0.076 - 0.034, k * 0.076 + 0.034, low + 0.024, low + (0.190 if k else 0.170), 0.040, lift=face + 0.007, nu=5, nv=7, round_=0.010)
+            pouch(k * 0.076 - 0.0355, k * 0.076 + 0.0355, low + (0.140 if k else 0.120), low + (0.196 if k else 0.176), 0.005, lift=face + 0.046, nu=5, nv=4, round_=0.0024,
+                  side=None, bulge=pillow(0.004))
+            buckle(k * 0.076, low + (0.150 if k else 0.130), face + 0.053, drop=0.07)
+    elif what == "medic":
+        pouch(-0.118, 0.118, low + 0.012, tall / 2 - 0.122, 0.075, nu=11, nv=11, round_=0.026, bulge=pillow(0.012), zips=((0.02, 0.05, 0.19),))
+        pouch(-0.092, 0.092, low + 0.03, low + 0.155, 0.030, lift=face + 0.080, round_=0.014, zips=((0.02, 0.024, 0.144),))
+        P, N = back.grid(-0.036, 0.036, low + 0.052, low + 0.124, 5, 5, lift=face + 0.116)
+        fine.slab(P, N, 0.0018, paint_patch, round_=0.0008, text="+", ground=FIRST_AID, thread=PALE * 1.3, border=PALE * 1.1)
+        for u in (-0.104, 0.104):
+            buckle(u, tall / 2 - 0.150, face + 0.082, drop=0.13)
+        # A folded stretcher sheet strapped under its lid.
+        p, right, up, out = back.frame(-0.105, tall / 2 - 0.121, face + 0.052)
+        soft.tube(np.array([p + right * x for x in np.linspace(0.0, 0.21, 9)]), 0.026, paint_fabric, segs=16, colour=accent() * 0.55 + CORDURA * 0.4, binding=0, hem=0.004, wear=0.6)
+    elif what == "satchel":
+        pouch(-0.115, 0.115, low + 0.0, low + 0.205, 0.070, nu=11, nv=9, round_=0.020, bulge=pillow(0.014), wear=1.0)
+        pouch(-0.121, 0.121, low + 0.085, low + 0.215, 0.006, lift=face + 0.074, nu=11, nv=7, round_=0.003, side=None, bulge=pillow(0.012), wear=1.0)
+        for u in (-0.062, 0.062):
+            buckle(u, low + 0.118, face + 0.084, drop=0.09)
+        # Its sling, across his back; and two charges taped together under the flap's edge.
+        P, N = back.at(np.linspace(-0.112, 0.085, 22), np.linspace(low + 0.200, tall / 2 - 0.006, 22), face + 0.0035)
+        way = np.gradient(P, axis=0)
+        across = np.cross(way, N)
+        soft.strip(P, N, across / np.linalg.norm(across, axis=1, keepdims=True), 0.036, 0.0022, web, 0.152)
+        for k in (-1, 0, 1):
+            p, right, up, out = back.frame(k * 0.045, tall / 2 - 0.135, face + 0.020)
+            hard.tube(np.array([p - right * 0.0195, p + right * 0.0195]), 0.019, paint_polymer, segs=16, colour=np.array([0.155, 0.120, 0.070]), rough=0.62, wear=0.5)
+        P, N = back.at(np.linspace(-0.075, 0.075, 12), np.full(12, tall / 2 - 0.135), face + 0.0395)
+        soft.strip(P, N, np.tile(back.up, (12, 1)), 0.022, 0.0016, web, 0.152)
+    elif what == "charges":
+        pouch(-0.105, 0.030, low + 0.02, low + 0.165, 0.042, nu=7, zips=((0.014, 0.026, 0.107),), rows=((0.06, 0.025),))
+        # Two rolled strips of breaching charge, and a forcible-entry bar in a sleeve down his right side.
+        for v in (low + 0.200, low + 0.246):
+            p, right, up, out = back.frame(-0.105, v, face + 0.022)
+            soft.tube(np.array([p + right * x for x in np.linspace(0.0, 0.135, 7)]), 0.021, paint_fabric, segs=14, colour=np.array([0.13, 0.115, 0.085]), binding=0, hem=0.004, wear=0.8)
+            for x in (0.03, 0.105):
+                ring = np.array([p + right * x + (up * math.cos(t) + out * math.sin(t)) * 0.0220 for t in np.linspace(0, 2 * math.pi, 15)])
+                fine.tube(ring, 0.008, paint_webbing, segs=6, caps=False, squash=0.16, start=right, colour=WEBBING, tack=0)
+        p, right, up, out = back.frame(0.078, 0.0, face + 0.016)
+        hard.tube(np.array([p + up * x for x in np.linspace(low - 0.03, tall / 2 + 0.035, 9)]), 0.0115, paint_metal, segs=10, colour=STEEL * 0.55,
+                  finish=np.array([0.05, 0.048, 0.045]), rough=0.42, wear=1.0)
+        head = p + up * (tall / 2 + 0.035)
+        hard.box(head + up * 0.012 - out * 0.010, right, up, 0.038, 0.036, 0.022, paint_metal, round_=0.004, side=paint_metal, colour=STEEL * 0.55, finish=np.array([0.05, 0.048, 0.045]), wear=1.0)
+        hard.box(head + up * 0.012 + right * 0.034 - out * 0.004, right, up, 0.040, 0.020, 0.008, paint_metal, round_=0.003, colour=STEEL * 0.6, finish=np.array([0.05, 0.048, 0.045]), wear=1.0)
+        foot = p + up * (low - 0.055)
+        for dx in (-0.009, 0.009):
+            hard.box(foot + right * dx - out * 0.004, right, up, 0.010, 0.060, 0.008, paint_metal, round_=0.0025, colour=STEEL * 0.6, finish=np.array([0.05, 0.048, 0.045]), wear=1.0)
+        for v in (low + 0.06, low + 0.20):
+            P, N = back.at(np.linspace(0.050, 0.106, 9), np.full(9, v), face + 0.004 + 0.026 * np.sin(np.linspace(0, math.pi, 9)) ** 0.6)
+            fine.strip(P, N, np.tile(back.up, (9, 1)), 0.03, 0.002, web, 0.152)
+
+
 def carrier(kit, body):
     """The plate carrier: a stiff bag for a plate front and back, straps over the shoulders, a band round each side
     with rows of webbing sewn on, and what is carried on it."""
@@ -2041,6 +2328,7 @@ def carrier(kit, body):
     spine, neck = bone("Spine"), bone("Neck")
     top, bottom = neck.z - 0.088, spine.z + 0.012
     half, tall = 0.137, top - bottom
+    bag = STYLE.get("bag", 0.027)     # how thick it is: a plate and its pads, or a slick rig
     plates = {}
     for name, angle, right in (("front", 0.0, (1.0, 0.0, 0.0)), ("back", math.pi, (-1.0, 0.0, 0.0))):
         # The slope of the chest or the back, from the surface down its middle.
@@ -2060,10 +2348,10 @@ def carrier(kit, body):
             # Cut in toward the top, so the arms can come forward; eased in a little at the bottom corners.
             return u * (1 - 0.40 * smooth(tall / 2 - 0.115, tall / 2, v)) * (1 - 0.10 * smooth(-tall / 2 + 0.05, -tall / 2, v))
         P, N = plate.grid(-half, half, -tall / 2, tall / 2, 17, 21, shape=shape)
-        soft.slab(P, N, 0.027, paint_fabric, round_=0.009, side=paint_fabric, colour=CORDURA, binding=0.009, wear=0.7)
+        soft.slab(P, N, bag, paint_fabric, round_=min(0.009, bag * 0.45), side=paint_fabric, colour=CORDURA, binding=0.009, wear=0.7)
     C.plates = plates
     front, back = plates["front"], plates["back"]
-    face = 0.027      # how far the bags' faces stand off their plates
+    face = bag        # how far the bags' faces stand off their plates
 
     # Shoulder straps: padded, sewn to the face of the front bag below its top, up over its edge and the shoulder and
     # down onto the back bag the same way. Each lies on whatever is outermost under it, pulled straight between.
@@ -2132,12 +2420,35 @@ def carrier(kit, body):
 
     # The front. A panel across the lower chest holds three rifle magazines, each under a loop of shock cord with a
     # pull tab; above it a field of loop tape carries his patches.
-    P, N = front.grid(-0.118, 0.118, -tall / 2 + 0.012, -tall / 2 + 0.175, 9, 7, lift=face)
+    pouch_top = min(-tall / 2 + 0.15, tall / 2 - 0.088 - 0.034 - 0.066)     # (on a short body, lower: the name stays clear)
+    P, N = front.grid(-0.118, 0.118, -tall / 2 + 0.012, pouch_top + 0.025, 9, 7, lift=face)
     soft.slab(P, N, 0.005, paint_fabric, round_=0.003, colour=CORDURA, binding=0.006, rows=((0.012, 0.025),), wear=0.6)
-    pouch_top = -tall / 2 + 0.15
-    for k in (-1, 0, 1):
+    carried = {"grenades": "gmg", "medic": "mma"}.get(STYLE.get("front"), "mmm")
+    for k, what in zip((-1, 0, 1), carried):
         u = k * 0.074
-        P, N = front.grid(u - 0.034, u + 0.034, pouch_top - 0.118, pouch_top, 5, 6, lift=face + 0.005)
+        if what == "g":
+            # Two fragmentation grenades standing in a double pouch, a strap over each lever.
+            P, N = front.grid(u - 0.035, u + 0.035, pouch_top - 0.118, pouch_top - 0.03, 5, 5, lift=face + 0.005)
+            kit("soft", "chest", 1).slab(P, N, 0.034, paint_fabric, round_=0.009, side=paint_fabric, colour=CORDURA, binding=0.005, wear=0.8, bulge=pillow(0.004))
+            for dx in (-0.0175, 0.0175):
+                p, right, up, out = front.frame(u + dx, pouch_top - 0.038, face + 0.024)
+                hard.lathe(p, up, [(0.0, 0.0), (0.0145, 0.002), (0.0172, 0.014), (0.0172, 0.030), (0.0140, 0.042), (0.0075, 0.047), (0.0075, 0.060), (0.0, 0.061)],
+                           paint_polymer, segs=16, colour=np.array([0.060, 0.066, 0.036]), rough=0.55, wear=0.9)
+                fine_hard.box(p + up * 0.036 + out * 0.0165, right, up, 0.008, 0.05, 0.002, paint_metal, round_=0.0008, colour=STEEL * 0.6, finish=PLASTIC * 1.8, wear=1.0)
+                ring = np.array([p + up * 0.056 - right * 0.016 + up * (0.009 * math.cos(t)) + out * (0.009 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 14)])
+                fine_hard.tube(ring, 0.0010, paint_metal, segs=5, caps=False, colour=STEEL, rough=0.3)
+                P, N = front.grid(u + dx - 0.0075, u + dx + 0.0075, pouch_top - 0.05, pouch_top + 0.028, 2, 5, lift=face + 0.042)
+                fine_soft.slab(P, N, 0.0018, paint_webbing, round_=0.0008, colour=WEBBING * 1.1, tack=0)
+            continue
+        if what == "a":
+            # A zipped pouch for dressings, marked with a cross.
+            P, N = front.grid(u - 0.034, u + 0.034, pouch_top - 0.118, pouch_top + 0.018, 5, 6, lift=face + 0.005)
+            kit("soft", "chest", 1).slab(P, N, 0.036, paint_fabric, round_=0.011, side=paint_fabric, colour=CORDURA * 1.15, binding=0.005, wear=0.6,
+                                         zips=((0.008, 0.02, 0.052),), bulge=pillow(0.005))
+            p, right, up, out = front.frame(u, pouch_top - 0.058, face + 0.0455)
+            fine_soft.box(p, right, up, 0.036, 0.036, 0.0016, paint_patch, round_=0.0008, text="+", ground=FIRST_AID, thread=PALE * 1.3, border=PALE * 1.1)
+            continue
+        P, N = front.grid(u - 0.034, u + 0.034, max(pouch_top - 0.118, -tall / 2 + 0.006), pouch_top, 5, 6, lift=face + 0.005)
         kit("soft", "chest", 1).slab(P, N, 0.027, paint_fabric, round_=0.006, side=paint_fabric, colour=CORDURA, binding=0.005, wear=0.8,
                                      bulge=pillow(0.003))
         # The magazine standing out of it: ribbed polymer, its floor plate on top.
@@ -2154,11 +2465,18 @@ def carrier(kit, body):
     soft.slab(P, N, 0.0022, paint_fabric, round_=0.001, colour=CORDURA * 1.2, binding=0, hem=0.003, velcro=((0.003, 0.003, 0.138, 0.062),), wear=0.3)
     for (u0, u1, v0, v1, text, ground, thread) in ((-0.066, 0.012, patch_v - 0.014, patch_v + 0.028, STYLE["patches"][0], CORDURA * 0.8, PALE),
                                                    (0.02, 0.066, patch_v - 0.014, patch_v + 0.028, STYLE["patches"][1], CORDURA * 0.8, PALE * 0.9),
-                                                   (-0.066, 0.066, patch_v - 0.03, patch_v - 0.018, STYLE["patches"][2], PALE * 0.2, PALE * 0.75)):
+                                                   (-0.066, 0.066, patch_v - 0.03, patch_v - 0.018, STYLE["patches"][2], accent() * 0.8, PALE * 1.1)):
         P, N = front.grid(u0, u1, v0, v1, 4, 3, lift=face + 0.0022)
         fine_soft.slab(P, N, 0.0016, paint_patch, round_=0.0008, text=text, ground=ground, thread=thread)
 
     # Side-release buckles where the cummerbund comes up onto the front bag, each on a tail of webbing.
+    # A cloth panel in his side's colour across the top of the front, and a larger one on his back.
+    for plate, w, v, words in ((front, 0.10, tall / 2 - 0.036, None), (back, 0.13, tall / 2 - 0.066, STYLE["patches"][3].split("|")[0])):
+        P, N = plate.grid(-w / 2, w / 2, v - (0.009 if words is None else 0.024), v + (0.009 if words is None else 0.024), 7, 3, lift=face + 0.002)
+        if words is None:
+            soft.slab(P, N, 0.0020, paint_webbing, round_=0.0009, colour=accent(), tack=0, wear=0.6)
+        else:
+            soft.slab(P, N, 0.0022, paint_patch, round_=0.0009, text=words, ground=accent() * 0.9, thread=PALE * 1.2, border=accent() * 0.6)
     for side in (1.0, -1.0):
         u, v = side * 0.098, -tall / 2 + 0.215
         P, N = front.grid(u - 0.035, u + 0.035, v - 0.0125, v + 0.0125, 4, 2, lift=face)
@@ -2200,7 +2518,7 @@ def carrier(kit, body):
     p, right, up, out = body_frame(body, a, mid + 0.058, band + 0.058)
     fine_soft.box(p - up * 0.02, right, up, 0.022, 0.05, 0.002, paint_webbing, round_=0.0008, colour=RED, tack=0)
     p, right, up, out = body_frame(body, a, mid - 0.02, band + 0.057)
-    fine_soft.box(p, right, up, 0.032, 0.032, 0.0016, paint_patch, round_=0.0008, text="+", ground=PALE * 1.2, thread=RED * 1.4, border=RED * 1.2)
+    fine_soft.box(p, right, up, 0.032, 0.032, 0.0016, paint_patch, round_=0.0008, text="+", ground=FIRST_AID, thread=PALE * 1.3, border=PALE * 1.1)
 
     # Between front and side on his left, a flash-bang in an open pouch; on his right, a small zipped pouch.
     a = 0.86
@@ -2213,9 +2531,30 @@ def carrier(kit, body):
     fine_hard.tube(ring, 0.0011, paint_metal, segs=5, caps=False, colour=STEEL, rough=0.3)
     fine_hard.box(p + up * 0.045 + out * 0.0205, right, up, 0.012, 0.06, 0.002, paint_metal, round_=0.0008, colour=STEEL * 0.7, finish=PLASTIC, wear=0.5)
     a = -0.86
-    P, N = body_patch(body, a, mid - 0.015, 0.075, 0.095, 5, 5, lift=band)
-    kit("soft", "chest", 1).slab(P, N, 0.036, paint_fabric, round_=0.009, side=paint_fabric, colour=CORDURA, binding=0.005, wear=0.8,
-                                 zips=((0.008, 0.022, 0.059),), bulge=pillow(0.004))
+    if STYLE.get("side") == "shells":
+        # A card of shotgun shells in elastic loops, brass up.
+        P, N = body_patch(body, a, mid - 0.004, 0.125, 0.085, 7, 4, lift=band)
+        kit("soft", "chest", 1).slab(P, N, 0.004, paint_fabric, round_=0.002, colour=CORDURA, binding=0.004, wear=0.7)
+        for k in range(5):
+            r = body.reach(a, mid)[0] + band
+            p, right, up, out = body_frame(body, a + (k - 2) * 0.0235 / r, mid - 0.040, band + 0.0142)
+            hard.lathe(p, up, [(0.0, 0.0), (0.0098, 0.0), (0.0100, 0.052), (0.0, 0.052)], paint_polymer, segs=12, colour=np.array([0.30, 0.035, 0.022]), rough=0.4, wear=0.3)
+            hard.lathe(p + up * 0.052, up, [(0.0101, 0.0), (0.0101, 0.0150), (0.0112, 0.0152), (0.0112, 0.0170), (0.0, 0.0172)], paint_metal, segs=12,
+                       colour=np.array([0.62, 0.43, 0.17]), rough=0.32, wear=0.3)
+            ring = np.array([p + up * 0.028 + (right * math.cos(t) + out * math.sin(t)) * 0.0112 for t in np.linspace(0, 2 * math.pi, 13)])
+            kit("soft", "chest", 1).tube(ring, 0.014, paint_elastic, segs=6, caps=False, squash=0.09, start=up, colour=CORDURA * 0.9)
+    elif STYLE.get("side") == "mags":
+        # Two long magazines side by side, for a marksman's rifle.
+        for k in (-0.5, 0.5):
+            r = body.reach(a, mid)[0] + band
+            P, N = body_patch(body, a + k * 0.066 / r, mid - 0.015, 0.060, 0.105, 4, 5, lift=band)
+            kit("soft", "chest", 1).slab(P, N, 0.030, paint_fabric, round_=0.007, side=paint_fabric, colour=CORDURA, binding=0.005, wear=0.8, bulge=pillow(0.003))
+            p, right, up, out = body_frame(body, a + k * 0.066 / r, mid + 0.048, band + 0.006)
+            fine_hard.box(p, right, up, 0.046, 0.03, 0.021, paint_polymer, round_=0.003, side=paint_polymer, colour=PLASTIC * 1.5, rough=0.45, ribs=0.0085, wear=0.9)
+    else:
+        P, N = body_patch(body, a, mid - 0.015, 0.075, 0.095, 5, 5, lift=band)
+        kit("soft", "chest", 1).slab(P, N, 0.036, paint_fabric, round_=0.009, side=paint_fabric, colour=CORDURA, binding=0.005, wear=0.8,
+                                     zips=((0.008, 0.022, 0.059),), bulge=pillow(0.004))
 
     # The back: rows of webbing across the bag, a zipped pouch on the lower half, and a drag handle at the top.
     for row in range(3):
@@ -2223,9 +2562,7 @@ def carrier(kit, body):
         u = np.linspace(-0.1, 0.1, 22)
         P, N = back.at(u, np.full_like(u, v), face)
         soft.strip(P, N, np.tile(back.up, (len(u), 1)), 0.025, 0.0012, web, 0.152, arch=arch)
-    P, N = back.grid(-0.105, 0.105, -tall / 2 + 0.02, -tall / 2 + 0.185, 9, 7, lift=face)
-    kit("soft", "chest", 1).slab(P, N, 0.038, paint_fabric, round_=0.012, side=paint_fabric, colour=CORDURA, binding=0.006, wear=0.8,
-                                 zips=((0.02, 0.026, 0.17),), rows=((0.06, 0.025), (0.111, 0.025)), bulge=pillow(0.006))
+    load(kit, back, tall, face, web)
     t = np.linspace(0, 1, 12)
     P, N = back.at((t - 0.5) * 0.11, tall / 2 - 0.012 + np.sin(np.pi * t) * 0.022, face + 0.002 + np.sin(np.pi * t) * 0.012)
     soft.strip(P, N, np.tile(back.out, (len(t), 1)) * 0.3 + np.tile(back.up, (len(t), 1)) * 0.95, 0.03, 0.003, web, 0.152)
@@ -2326,7 +2663,9 @@ def belt(kit, body):
 def clothing_extras(kit, body):
     """What is sewn onto the uniform and worn over it: pockets on the sleeves and thighs, and knee pads."""
     arms, legs = limbs()
-    cloth = dict(colour=NAVY * 1.05, binding=0, hem=0.004, wear=0.9, rough=0.9)
+    printed = bool(STYLE.get("camo"))
+    cloth = dict(colour=NAVY * 1.05, binding=0, hem=0.004, wear=0.9, rough=0.9, print_=printed)
+    leg_cloth = dict(cloth, colour=trousers_colour() * 1.05, print_=printed and np.allclose(trousers_colour(), NAVY, atol=0.03))
 
     for side, sx in (("Left", 1.0), ("Right", -1.0)):
         # A pocket on the upper arm with a field of loop tape and a patch on it.
@@ -2336,25 +2675,31 @@ def clothing_extras(kit, body):
         P, N = limb_patch(body, limb, 0.15 * sx, 0.062, 0.104, 0.034, 6, 3, lift=0.007)
         kit("soft", group, 2).slab(P, N, 0.003, paint_fabric, round_=0.0015, **cloth)
         P, N = limb_patch(body, limb, 0.15 * sx, 0.128, 0.068, 0.045, 4, 3, lift=0.0105)
-        text, ground, thread = ((STYLE["patches"][3], CORDURA * 0.8, PALE) if side == "Left" else (STYLE["patches"][4], PALE * 0.22, PALE * 0.8))
+        text, ground, thread = ((STYLE["patches"][3], accent() * 0.8, PALE * 1.1) if side == "Left" else (STYLE["patches"][4], accent() * 0.8, PALE * 1.1))
         kit("soft", group, 2).slab(P, N, 0.0016, paint_patch, round_=0.0008, text=text, ground=ground, thread=thread)
 
         # A bellowed cargo pocket on the outside of the thigh, its flap sewn down across the top.
         limb, group = legs[side], f"thigh_{side[0]}"
         P, N = limb_patch(body, limb, 0.1 * sx, 0.235, 0.165, 0.2, 7, 8, lift=0.001)
-        kit("soft", group, 1).slab(P, N, 0.014, paint_fabric, round_=0.008, side=paint_fabric, bulge=pillow(0.012), **cloth)
+        kit("soft", group, 1).slab(P, N, 0.014, paint_fabric, round_=0.008, side=paint_fabric, bulge=pillow(0.012), **leg_cloth)
         P, N = limb_patch(body, limb, 0.1 * sx, 0.155, 0.172, 0.062, 7, 4, lift=0.0155)
-        kit("soft", group, 1).slab(P, N, 0.004, paint_fabric, round_=0.002, bulge=pillow(0.006), **cloth)
+        kit("soft", group, 1).slab(P, N, 0.004, paint_fabric, round_=0.002, bulge=pillow(0.006), **leg_cloth)
 
         # The knee pad: a hard cap on a padded backing, held by two elastic straps behind the knee.
         group = f"shin_{side[0]}"
         front = math.pi / 2 * sx
         at = limb.upper + 0.022
-        P, N = limb_patch(body, limb, front, at, 0.15, 0.2, 7, 9, lift=0.002)
-        kit("soft", group).slab(P, N, 0.009, paint_fabric, round_=0.006, colour=CORDURA, binding=0.006, wear=1.0)
-        P, N = limb_patch(body, limb, front, at - 0.004, 0.112, 0.15, 7, 9, lift=0.011)
-        kit("hard", group).slab(P, N, 0.011, paint_polymer, round_=0.009, bulge=pillow(0.013), colour=PLASTIC * 1.25, rough=0.55, wear=1.0,
-                                lines=((0.02, 0.05, 0.072, 0.05),))
+        knees = STYLE.get("knees", True)
+        padded = knees is True or knees == side.lower()
+        armband(kit, body, arms[side], f"arm_{side[0]}")
+        if C.rolled:
+            sleeve_roll(kit, body, arms[side], f"fore_{side[0]}")
+        if padded:
+            P, N = limb_patch(body, limb, front, at, 0.15, 0.2, 7, 9, lift=0.002)
+            kit("soft", group).slab(P, N, 0.009, paint_fabric, round_=0.006, colour=CORDURA, binding=0.006, wear=1.0)
+            P, N = limb_patch(body, limb, front, at - 0.004, 0.112, 0.15, 7, 9, lift=0.011)
+            kit("hard", group).slab(P, N, 0.011, paint_polymer, round_=0.009, bulge=pillow(0.013), colour=PLASTIC * 1.25, rough=0.55, wear=1.0,
+                                    lines=((0.02, 0.05, 0.072, 0.05),))
         if side == "Left":
             # A watch on his left wrist, worn over the glove's cuff: a blacked steel case, a dark crystal, a nylon strap.
             # The wrist turns and bends under it, so all of it takes the wrist's own weights there.
@@ -2374,7 +2719,7 @@ def clothing_extras(kit, body):
                        paint_metal, segs=24, colour=STEEL * 0.7, finish=PLASTIC * 1.2, rough=0.4, wear=0.5)
             case.lathe(p + out * 0.0104, out, [(0.0174, 0.0), (0.012, 0.0006), (0.0, 0.0008)], paint_glass, segs=24, colour=np.array([0.012, 0.02, 0.03]))
             case.box(p + right * 0.0235 + out * 0.003, up, out, 0.005, 0.005, 0.003, paint_metal, round_=0.001, colour=STEEL * 0.7, finish=PLASTIC * 1.2)
-        for ds in (-0.055, 0.065):
+        for ds in ((-0.055, 0.065) if padded else ()):
             ring = []
             for t in np.linspace(0, 2 * math.pi, 28):
                 o, d = limb.ray(at + ds, front + t)
@@ -2382,6 +2727,48 @@ def clothing_extras(kit, body):
                 ring.append(o + d * ((hit[3] if hit[0] is not None else 0.07) + 0.003))
             axis = limb.joints[2] - limb.joints[1]
             kit("soft", group, 1).tube(np.array(ring), 0.011, paint_elastic, segs=8, caps=False, squash=0.22, start=axis, colour=PLASTIC * 1.5)
+
+
+def armband(kit, body, arm, group):
+    """A band of webbing in the team's colour round the upper arm, buckled at the back."""
+    if "NO_ACCENT" in STYLE:
+        return
+    where = min(0.205, arm.upper - 0.062)
+    ring = []
+    for t in np.linspace(0, 2 * math.pi, 33):
+        o, d = arm.ray(where, t)
+        hit = body.tree.ray_cast(o.tolist(), d.tolist(), 0.4)
+        ring.append(hit[3] if hit[0] is not None else 0.055)
+    r = np.array(ring)
+    for _ in range(4):
+        r[1:-1] = np.maximum(r[1:-1], (r[:-2] + r[2:]) / 2)
+        r[0] = r[-1] = max(r[0], (r[1] + r[-2]) / 2)
+    points = np.array([arm.ray(where, t)[0] + arm.ray(where, t)[1] * (q + 0.0022) for t, q in zip(np.linspace(0, 2 * math.pi, 33), r)])
+    axis = arm.joints[1] - arm.joints[0]
+    kit("soft", group).tube(points, 0.021, paint_webbing, segs=8, caps=False, squash=0.11, start=axis, colour=accent(), wear=0.7, tack=0)
+    p, right, up, out = limb_frame(body, arm, math.pi * 0.5, where, lift=0.004)
+    kit("hard", group, 2).box(p, right, up, 0.022, 0.044, 0.005, paint_polymer, round_=0.002, colour=PLASTIC * 1.2, rough=0.45, wear=0.8)
+
+
+def sleeve_roll(kit, body, arm, group):
+    """The band of folded-back cloth at the end of a rolled sleeve: three turns of it, each a little proud of the last."""
+    printed = bool(STYLE.get("camo"))
+    axis = arm.joints[2] - arm.joints[1]
+    rng = np.random.default_rng(len(group) * 31 + ord(group[-1]))
+    for k, (back, off, fat) in enumerate(((0.006, 0.0035, 0.0125), (0.022, 0.0075, 0.0140), (0.040, 0.0045, 0.0120))):
+        ring = []
+        for t in np.linspace(0, 2 * math.pi, 41)[:-1]:
+            o, d = arm.ray(C.sleeve_stop - back, t)
+            hit = body.tree.ray_cast(o.tolist(), d.tolist(), 0.3)
+            ring.append((hit[3] if hit[0] is not None else 0.045))
+        r = np.array(ring)
+        bumps = np.convolve(np.tile(rng.normal(0, 1, 40), 3), np.hanning(7) / np.hanning(7).sum(), "same")[40:80]
+        r = np.convolve(np.tile(r, 3), np.ones(5) / 5, "same")[40:80] + off + bumps * 0.0022
+        r = np.append(r, r[0])
+        points = np.array([arm.ray(C.sleeve_stop - back + 0.002 * math.sin(3 * t + k), t)[0] + arm.ray(C.sleeve_stop - back, t)[1] * q
+                           for t, q in zip(np.linspace(0, 2 * math.pi, 41), r)])
+        kit("soft", group).tube(points, fat, paint_fabric, segs=10, caps=False, squash=0.42, start=axis, colour=NAVY * (1.0 - 0.06 * k), binding=0,
+                                hem=0.004, wear=0.5, rough=0.92, print_=printed)
 
 
 # MARK: the collar
@@ -2430,6 +2817,44 @@ def collar(kit, head_ob, shirt):
     neckline = lambda phi: float(np.interp(phi, round_it[order], up_it[order], period=2 * math.pi))
     C.neck = (neck, axis, front, left, neckline)
     tall = 0.031
+    if up_it.min() > 0.04:
+        # The shirt has a high collar of its own: only a hem along its edge, a lining down inside it, and the zip.
+        n = 73
+        phis = np.linspace(0, 2 * math.pi, n)
+        edges = np.array([neckline(f) for f in phis])
+        round_ = np.cos(phis)[:, None] * front + np.sin(phis)[:, None] * left
+
+        def off(below):
+            r = np.array([reach("cloth", e - max(below, 0.002), f) or np.nan for e, f in zip(edges, phis)])
+            r = np.where(np.isfinite(r), r, np.nanmedian(r))
+            for _ in range(2):
+                r = (np.roll(r[:-1], 1) + 2 * r[:-1] + np.roll(r[:-1], -1)) / 4
+                r = np.append(r, r[0])
+            return r
+
+        def ring(depths, more):
+            return np.array([neck + (edges - d)[:, None] * axis + (off(d) + more)[:, None] * round_ for d in depths])
+        hem = kit("soft", "hem")
+        P = ring((-0.0012, 0.0015, 0.0045, 0.0075), 0.0002)
+        N = np.broadcast_to(round_, P.shape)
+        hem.slab(P, N, 0.0018, paint_fabric, round_=0.0010, sink=0.004, colour=KNIT * 1.08, binding=0, hem=0.002, wear=0.3, rough=0.84)
+        P = ring((-0.0010, 0.006, 0.014, 0.024, 0.036), -0.0028)
+        hem.slab(P, -np.broadcast_to(round_, P.shape), 0.0008, paint_fabric, round_=0.0004, sink=0.0005, colour=KNIT * 0.8, binding=0, hem=0, wear=0.1,
+                 rough=0.9)
+        line = np.array([neck + axis * (edges[0] - d) + front * ((reach("cloth", edges[0] - max(d, 0.002), 0.0) or 0.055) + 0.0014) for d in np.linspace(0.0, 0.145, 24)])
+        down = np.gradient(line, axis=0)
+        way = np.cross(down, left)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        width = 0.012
+        P = np.stack([line - left * width / 2, line, line + left * width / 2])
+        hem.slab(P, np.broadcast_to(way, P.shape), 0.0012, paint_fabric, round_=0.0006, colour=KNIT * 0.8, binding=0, hem=0, wear=0.1, rough=0.8,
+                 zips=((0.0, width / 2, 1.0),))
+        log(f"collar: the shirt's own, {edges.min() * 1000:.0f} to {edges.max() * 1000:.0f} mm up the neck, hemmed and lined")
+        if STYLE.get("scarf"):
+            return          # (the zip's pull would come through it)
+        kit("hard", "hem", 2).box(line[1] + way[1] * 0.001, left, axis, 0.0055, 0.0085, 0.003, paint_metal, round_=0.0012, colour=STEEL * 0.6, finish=PLASTIC, rough=0.4)
+        kit("soft", "hem", 2).box(line[3] + way[3] * 0.003, left, axis, 0.0055, 0.019, 0.0022, paint_rubber, round_=0.001, colour=PLASTIC * 1.6, rough=0.8)
+        return
 
     def height(phi):
         """How high the collar stands above the neckline in a direction: less where the jaw comes down to meet it."""
@@ -2519,8 +2944,13 @@ def hide_neck(head_ob):
     for w in bm.verts:
         rel = np.array(w.co[:]) - neck
         up_it = float(rel @ axis)
-        if up_it < 0.06 and up_it < neckline(math.atan2(rel @ left, rel @ front)) + 0.002:
+        depth = neckline(math.atan2(rel @ left, rel @ front)) + 0.002 - up_it
+        if up_it < 0.06 and depth > 0.034:
             gone.append(w)
+        elif up_it < 0.06 and depth > 0:
+            # Down inside the collar it is drawn in, clear of the cloth: a thin neck in a wide collar shows its foot.
+            across = rel - axis * up_it
+            w.co = w.co - Vector((across / max(np.linalg.norm(across), 1e-6) * 0.0055 * min(depth / 0.012, 1.0)).tolist())
     bmesh.ops.delete(bm, geom=gone, context="VERTS")
     bm.to_mesh(head_ob.data)
     bm.free()
@@ -2581,8 +3011,8 @@ class Helmet:
             if clear.min() >= 0.003:
                 break
             self.grow += 0.001
-        log(f"helmet: {2 * (self.rx + self.grow + Helmet.LINER + Helmet.SHELL) * 100:.1f} cm wide, "
-            f"{(self.rf + self.rb + 2 * (self.grow + Helmet.LINER + Helmet.SHELL)) * 100:.1f} long, the scalp at least {clear.min() * 1000:.1f} mm inside its liner")
+        log(f"helmet: {2 * (self.rx + self.grow + self.LINER + self.SHELL) * 100:.1f} cm wide, "
+            f"{(self.rf + self.rb + 2 * (self.grow + self.LINER + self.SHELL)) * 100:.1f} long, the scalp at least {clear.min() * 1000:.1f} mm inside its liner")
 
     def edge(self, phi):
         """The height of the helmet's edge in a direction."""
@@ -2592,14 +3022,14 @@ class Helmet:
     def radius(self, d, off=0.0):
         """How far the inside of the liner is from the centre along the unit direction `d`, plus `off`."""
         ry = np.where(d[..., 1] < 0, self.rf, self.rb) + self.grow
-        q = (np.abs(d[..., 0]) / (self.rx + self.grow)) ** Helmet.POWER + (np.abs(d[..., 1]) / ry) ** Helmet.POWER + (np.abs(d[..., 2]) / (self.rz + self.grow)) ** Helmet.POWER
-        return q ** (-1 / Helmet.POWER) + off
+        q = (np.abs(d[..., 0]) / (self.rx + self.grow)) ** self.POWER + (np.abs(d[..., 1]) / ry) ** self.POWER + (np.abs(d[..., 2]) / (self.rz + self.grow)) ** self.POWER
+        return q ** (-1 / self.POWER) + off
 
     def at(self, phi, t, lift=0.0, depth=0.0):
         """A point of the outside of the shell and the way out there. `lift` raises the point off the shell; `depth`
         sinks it toward the middle of the head instead: the shell is SHELL deep and the liner under it LINER."""
         phi, t = np.broadcast_arrays(np.asarray(phi, np.float64), np.asarray(t, np.float64))
-        off = Helmet.LINER + Helmet.SHELL
+        off = self.LINER + self.SHELL
         up = np.array([0.0, 0.0, 1.0])
 
         def aim(f, theta):
@@ -2636,18 +3066,18 @@ class Helmet:
         right = (q - p) / np.linalg.norm(q - p)
         return p, right, np.cross(n, right), n
 
-    def build(self, hard, soft, segs=72, rows=16):
+    def build(self, hard, soft, segs=72, rows=16, paint=paint_shell, params=None):
         """The shell: its outside and its edge, turned under; and inside it the foam liner, far enough up that no one
         sees past it."""
         phis = np.linspace(-math.pi, math.pi, segs + 1)[:-1]
         ts = np.linspace(0, 1, rows + 1)[:-1]
         P = self.at(phis[None, :], ts[:, None])[0]
         Nr = self.at(phis, 0.0)[1]
-        girth = 2 * math.pi * (self.rx + self.grow + Helmet.LINER + Helmet.SHELL)
+        girth = 2 * math.pi * (self.rx + self.grow + self.LINER + self.SHELL)
         run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(P[1:, 0] - P[:-1, 0], axis=1))])
         pole = self.at(0.0, 1.0)[0]
         length = run[-1] + np.linalg.norm(pole - P[-1, 0])
-        chart = hard.painted(girth, length + 0.02, paint_shell, {"colour": HELMET, "edge": length})
+        chart = hard.painted(girth, length + 0.02, paint, dict(params or {"colour": HELMET}, edge=length))
         u = lambda j: girth * j / segs
         b = lambda i: length - run[i]
 
@@ -2672,15 +3102,76 @@ class Helmet:
             hard.face([V[last][j], V[last][k], top], chart, [(u(j), b(last)), (u(j + 1), b(last)), (u(j + 0.5), 0.0)])
         # The edge, turned under, and the inside of the shell up to where the liner starts.
         down = np.array([0.0, 0.0, -1.0])
-        step = self.at(phis, 0.03, depth=Helmet.SHELL)[0]
-        band(hard, [V[0], ring(hard, P[0] + down * 0.003 - Nr * 0.002), ring(hard, P[0] + down * 0.003 - Nr * (Helmet.SHELL - 0.002)),
-                    ring(hard, P[0] - Nr * Helmet.SHELL), ring(hard, step)], chart, [length, length + 0.004, length + 0.009, length + 0.012, length + 0.018])
-        deep = Helmet.SHELL + Helmet.LINER
+        step = self.at(phis, 0.03, depth=self.SHELL)[0]
+        band(hard, [V[0], ring(hard, P[0] + down * 0.003 - Nr * 0.002), ring(hard, P[0] + down * 0.003 - Nr * (self.SHELL - 0.002)),
+                    ring(hard, P[0] - Nr * self.SHELL), ring(hard, step)], chart, [length, length + 0.004, length + 0.009, length + 0.012, length + 0.018])
+        deep = self.SHELL + self.LINER
         inside = [step, self.at(phis, 0.03, depth=deep - 0.004)[0], self.at(phis, 0.075, depth=deep)[0], self.at(phis, 0.3, depth=deep)[0],
                   self.at(phis, 0.62, depth=deep)[0]]
         vs = np.concatenate([[0.0], np.cumsum([np.linalg.norm(q1 - q0, axis=1).max() for q0, q1 in zip(inside, inside[1:])])])
         foam = soft.painted(girth, float(vs[-1]), paint_rubber, {"colour": PLASTIC * 1.25, "rough": 0.96})
         band(soft, [ring(soft, q) for q in inside], foam, vs)
+
+
+def headset(kit, head, helmet, L, on_face, band=False):
+    """Ear defenders with a microphone on a boom: hung from the helmet's rails or, with `band`, from a sprung band over
+    the head."""
+    global GROUP
+    before, GROUP = GROUP, "headset"
+    eye_z = L["eye_z"]
+    hs_hard, hs_soft = kit("hard", "head"), kit("soft", "head", 1)
+    hs_fine_hard, hs_fine_soft = kit("hard", "head", 2), kit("soft", "head", 2)
+    # The headset: a cup over each ear on an arm from the rail, and a microphone on a boom from the left one.
+    ears = {}
+    for side in (1.0, -1.0):
+        ear = head[(head[:, 0] * side > helmet.rx + 0.004) & (np.abs(head[:, 2] - eye_z) < 0.045)]
+        mid = np.array([side * (np.abs(ear[:, 0]).max() - 0.006), ear[:, 1].mean(), ear[:, 2].mean() - 0.002])
+        ears[side] = mid
+        right, up = np.array([0.0, side, 0.0]), np.array([0.0, 0.0, 1.0])
+        out = np.array([side, 0.0, 0.0])
+        hs_hard.box(mid, right, up, 0.064, 0.09, 0.034, paint_polymer, nu=7, nv=9, oval=0.55, round_=0.015, colour=PLASTIC * 1.1,
+                 rough=0.52, lines=((0.016, 0.022, 0.032, 0.046),), wear=0.25, bulge=pillow(0.006))
+        hs_soft.box(mid - out * 0.014, right, up, 0.072, 0.098, 0.014, paint_leather, nu=7, nv=9, oval=0.55, round_=0.007,
+                 colour=PLASTIC * 0.9, rough=0.6, wear=0.2)
+        if band:
+            continue
+        rail = helmet.at(1.6 * side, 0.1, 0.008)[0]
+        hs_fine_hard.tube(spline([mid + up * 0.04 + out * 0.02, (mid + rail) / 2 + out * 0.016, rail], 8),
+                       0.004, paint_metal, segs=8, colour=STEEL * 0.6, finish=PLASTIC, rough=0.4)
+    mouth = L["mouth"]
+    start = ears[1.0] + np.array([0.02, -0.03, -0.035])
+    boom = spline([start, on_face(np.array([0.062, mouth[1] + 0.03, mouth[2] + 0.008]), 0.016)[0],
+                   on_face(np.array([0.03, mouth[1] - 0.01, mouth[2] - 0.004]), 0.022)[0]], 14)
+    hs_fine_hard.tube(boom, 0.0028, paint_rubber, segs=7, colour=PLASTIC, rough=0.6)
+    aim = boom[-1] - boom[-2]
+    hs_fine_soft.lathe(boom[-1] - aim / np.linalg.norm(aim) * 0.004, aim, [(0.0, 0.0), (0.0055, 0.0012), (0.0092, 0.0048), (0.0108, 0.011), (0.0095, 0.0172), (0.006, 0.0208), (0.0, 0.0222)],
+                    paint_rubber, segs=20, colour=PLASTIC * 1.6, rough=0.98)
+    C.headset = ears[1.0] + np.array([0.012, 0.0, -0.046])
+    if band:
+        a, b = ears[1.0] + np.array([0.004, 0.0, 0.03]), ears[-1.0] + np.array([-0.004, 0.0, 0.03])
+        path = []
+        for t in np.linspace(0, math.pi, 25):
+            d = np.array([math.cos(t), 0.0, math.sin(t)])
+            o = np.array([0.0, (a[1] + b[1]) / 2, eye_z + 0.02])
+            path.append((o, d))
+        reach = []
+        for o, d in path:
+            q = o + d * 0.3
+            tree = C.head_tree
+            hit = tree.ray_cast(q.tolist(), (-d).tolist(), 0.3)
+            reach.append((0.3 - hit[3]) if hit[0] is not None else 0.08)
+        reach = np.array(reach) + 0.010
+        for _ in range(6):
+            reach[1:-1] = np.maximum(reach[1:-1], (reach[:-2] + reach[2:]) / 2)
+        line = np.array([o + d * r for (o, d), r in zip(path, reach)])
+        line[0], line[-1] = a, b
+        across = np.array([0.0, 1.0, 0.0])
+        hs_soft.tube(line, 0.0135, paint_leather, segs=10, caps=True, squash=0.36, start=across, colour=PLASTIC * 1.2, rough=0.6, wear=0.4)
+        for side in (1.0, -1.0):
+            at = ears[side] + np.array([side * 0.006, 0.0, 0.05])
+            hs_hard.box(at, np.array([0.0, side, 0.0]), np.array([0.0, 0.0, 1.0]), 0.018, 0.04, 0.007, paint_metal, round_=0.002,
+                        colour=STEEL * 0.6, finish=PLASTIC, rough=0.4, wear=0.8)
+    GROUP = before
 
 
 def headgear(kit, head_ob, eyes_ob):
@@ -2704,8 +3195,8 @@ def headgear(kit, head_ob, eyes_ob):
         is found from outside coming in: from inside, the mouth is in the way."""
         d = np.asarray(point, np.float64) - centre
         d /= np.linalg.norm(d)
-        hit = tree.ray_cast((centre + d * 0.35).tolist(), (-d).tolist(), 0.35)
-        return centre + d * (((0.35 - hit[3]) if hit[0] is not None else 0.09) + lift), d
+        out = [0.35 - hit[3] for hit in (q.ray_cast((centre + d * 0.35).tolist(), (-d).tolist(), 0.35) for q in [tree] + C.covers) if hit[0] is not None]
+        return centre + d * ((max(out) if out else 0.09) + lift), d
 
     def spot(phi, z, lift=0.003):
         """The same, for a direction round his head and a height."""
@@ -2740,6 +3231,13 @@ def headgear(kit, head_ob, eyes_ob):
         path = np.array([helmet.at(f * side, t, 0.0025)[0] for f, t in zip(np.linspace(0.2, 0.8, 9), np.linspace(0.3, 0.2, 9))])
         fine_soft.tube(path, 0.002, paint_elastic, segs=6, caps=False, colour=PLASTIC * 1.6)
 
+    # A band in the team's colour round the shell behind the goggles' strap, and a marker panel on the back.
+    f = np.linspace(0.55, 2 * math.pi - 0.55, 60)
+    P, N = helmet.at(f, np.full(len(f), 0.285), 0.0003)
+    up = helmet.at(f, np.full(len(f), 0.30), 0.0)[0] - P
+    band = soft.painted(0.152 + 0.02, 0.014, paint_webbing, {"colour": accent(), "tack": 0, "wear": 0.6}, "team band")
+    soft.strip(P, N, up / np.linalg.norm(up, axis=1, keepdims=True), 0.014, 0.0010, band, 0.152)
+
     # Goggles pushed up on the front of the helmet: a frame shaped to a face, with a notch for the nose that sits over
     # the shroud; a dark lens set in it; and a wide strap round the back.
     def goggles(shrink, inset, n_t, lift):
@@ -2749,45 +3247,19 @@ def headgear(kit, head_ob, eyes_ob):
         high = 0.475 + half * 0.92 - inset
         t = high[None, :] + (low - high)[None, :] * np.linspace(0, 1, n_t)[:, None]
         return helmet.at(np.broadcast_to(phi, t.shape), t, lift)
-    P, N = goggles(1.0, 0.0, 7, 0.002)
-    hard.slab(P, N, 0.02, paint_polymer, round_=0.009, colour=PLASTIC * 0.9, rough=0.55, wear=0.4)
-    P, N = goggles(0.87, 0.03, 6, 0.0195)
-    hard.slab(P, N, 0.003, paint_glass, round_=0.0025, bulge=pillow(0.003), colour=np.array([0.010, 0.014, 0.020]))
-    f = np.concatenate([np.linspace(0.74, math.pi, 22), np.linspace(-math.pi, -0.74, 22)[1:]])
-    P, N = helmet.at(f, np.full(len(f), 0.47), 0.0)
-    up = helmet.at(f, np.full(len(f), 0.49), 0.0)[0] - P
-    soft.strip(P, N, up / np.linalg.norm(up, axis=1, keepdims=True), 0.03, 0.0015, C.web, 0.152)
+    if STYLE.get("goggles", True):
+        P, N = goggles(1.0, 0.0, 7, 0.002)
+        hard.slab(P, N, 0.02, paint_polymer, round_=0.009, colour=PLASTIC * 0.9, rough=0.55, wear=0.4)
+        P, N = goggles(0.87, 0.03, 6, 0.0195)
+        hard.slab(P, N, 0.003, paint_glass, round_=0.0025, bulge=pillow(0.003), colour=np.array([0.010, 0.014, 0.020]))
+        f = np.concatenate([np.linspace(0.74, math.pi, 22), np.linspace(-math.pi, -0.74, 22)[1:]])
+        P, N = helmet.at(f, np.full(len(f), 0.47), 0.0)
+        up = helmet.at(f, np.full(len(f), 0.49), 0.0)[0] - P
+        soft.strip(P, N, up / np.linalg.norm(up, axis=1, keepdims=True), 0.03, 0.0015, C.web, 0.152)
 
     mouth = L["mouth"]
     if STYLE["headset"]:
-        GROUP = "headset"
-        hs_hard, hs_soft = kit("hard", "head"), kit("soft", "head", 1)
-        hs_fine_hard, hs_fine_soft = kit("hard", "head", 2), kit("soft", "head", 2)
-        # The headset: a cup over each ear on an arm from the rail, and a microphone on a boom from the left one.
-        ears = {}
-        for side in (1.0, -1.0):
-            ear = head[(head[:, 0] * side > helmet.rx + 0.004) & (np.abs(head[:, 2] - eye_z) < 0.045)]
-            mid = np.array([side * (np.abs(ear[:, 0]).max() - 0.006), ear[:, 1].mean(), ear[:, 2].mean() - 0.002])
-            ears[side] = mid
-            right, up = np.array([0.0, side, 0.0]), np.array([0.0, 0.0, 1.0])
-            out = np.array([side, 0.0, 0.0])
-            hs_hard.box(mid, right, up, 0.064, 0.09, 0.034, paint_polymer, nu=7, nv=9, oval=0.55, round_=0.015, colour=PLASTIC * 1.1,
-                     rough=0.52, lines=((0.016, 0.022, 0.032, 0.046),), wear=0.25, bulge=pillow(0.006))
-            hs_soft.box(mid - out * 0.014, right, up, 0.072, 0.098, 0.014, paint_leather, nu=7, nv=9, oval=0.55, round_=0.007,
-                     colour=PLASTIC * 0.9, rough=0.6, wear=0.2)
-            rail = helmet.at(1.6 * side, 0.1, 0.008)[0]
-            hs_fine_hard.tube(spline([mid + up * 0.04 + out * 0.02, (mid + rail) / 2 + out * 0.016, rail], 8),
-                           0.004, paint_metal, segs=8, colour=STEEL * 0.6, finish=PLASTIC, rough=0.4)
-        mouth = L["mouth"]
-        start = ears[1.0] + np.array([0.02, -0.03, -0.035])
-        boom = spline([start, on_face(np.array([0.062, mouth[1] + 0.03, mouth[2] + 0.008]), 0.016)[0],
-                       on_face(np.array([0.03, mouth[1] - 0.01, mouth[2] - 0.004]), 0.022)[0]], 14)
-        hs_fine_hard.tube(boom, 0.0028, paint_rubber, segs=7, colour=PLASTIC, rough=0.6)
-        aim = boom[-1] - boom[-2]
-        hs_fine_soft.lathe(boom[-1] - aim / np.linalg.norm(aim) * 0.004, aim, [(0.0, 0.0), (0.0055, 0.0012), (0.0092, 0.0048), (0.0108, 0.011), (0.0095, 0.0172), (0.006, 0.0208), (0.0, 0.0222)],
-                        paint_rubber, segs=20, colour=PLASTIC * 1.6, rough=0.98)
-        C.headset = ears[1.0] + np.array([0.012, 0.0, -0.046])
-        GROUP = "helmet"
+        headset(kit, head, helmet, L, on_face)
 
     # The chin strap: from inside the shell in front of and behind each ear, joined under it by a buckle, then along
     # the jaw and under the chin, where it is padded.
@@ -2835,6 +3307,446 @@ def headgear(kit, head_ob, eyes_ob):
     return helmet
 
 
+# MARK: what else is worn on the head and the neck
+
+def paint_knit(t, colour, rib=0.0052, wear=0.4, hem=0.0):
+    """Ribbed wool knit: ribs running down the picture, each a column of V stitches."""
+    x = t.X / rib
+    column = np.cos(2 * np.pi * x)
+    v = np.sin(2 * np.pi * (t.Y / 0.0030 + np.abs((x % 1.0) - 0.5) * 1.2))
+    t.albedo[:] = np.asarray(colour, np.float32) * (1 + 0.16 * column + 0.10 * v * (column > -0.4) + 0.05 * t.noise(0.0012) + 0.05 * t.noise(0.03))[..., None]
+    t.height[:] = column * 0.00042 + v * 0.00012 * (column > -0.4)
+    t.rough[:] = 0.95
+    t.metal[:] = 0
+    t.ao[:] = 1 - 0.30 * smooth(-0.2, -1.0, column)
+    fuzz = np.clip(t.noise(0.0008) - 1.4, 0, 1)
+    t.albedo[:] = t.albedo * (1 + 0.6 * fuzz)[..., None]
+    if hem:
+        edge = np.minimum(t.Y, t.h / t.d - t.Y)
+        t.height[:] += 0.0003 * smooth(hem, hem * 0.6, edge)
+    worn(t, wear)
+
+
+def paint_scarf(t, colour, second, kind="check"):
+    """A square of loose cotton: a woven lattice for a shemagh, or a printed border of dots for a bandana."""
+    h, shade = weave(t)
+    u, v = (t.X + t.Y) / math.sqrt(2), (t.X - t.Y) / math.sqrt(2)
+    if kind == "check":
+        p = 0.0105
+        a, b = ((u / p) % 1.0), ((v / p) % 1.0)
+        # Small hooked figures in a net, as the weave makes them.
+        mark = ((np.abs(a - 0.5) < 0.24) & (np.abs(b - 0.5) < 0.24)) | ((np.abs(a - 0.5) < 0.09) ^ (np.abs(b - 0.5) < 0.09))
+        broad = (np.abs(((t.Y / 0.085) % 1.0) - 0.5) < 0.09)
+        cover = np.where(broad, ((t.X / 0.007) % 1.0) < 0.62, mark).astype(np.float32)
+    else:
+        p = 0.0155
+        a, b = ((u / p) % 1.0) - 0.5, ((v / p) % 1.0) - 0.5
+        r = np.sqrt(a * a + b * b)
+        cover = ((r < 0.15) | ((r > 0.27) & (r < 0.33))).astype(np.float32)
+    cover = cover[..., None] * 0.9
+    base = np.asarray(colour, np.float32) * (1 - cover) + np.asarray(second, np.float32) * cover
+    t.albedo[:] = base * (shade * (1 + 0.08 * t.noise(0.04)))[..., None]
+    t.height[:] = h * 0.8 + 0.00025 * t.noise(0.006, stretch=4.0)
+    t.rough[:] = 0.93
+    t.metal[:] = 0
+    t.ao[:] = 1
+    worn(t, 0.7)
+
+
+class SoftHat(Helmet):
+    """A hat of cloth: thin, and close to the scalp."""
+    LINER, SHELL = 0.0012, 0.0034
+    FRONT, SIDE, REAR = 0.046, 0.034, 0.022
+
+    def edge(self, phi):
+        a = np.abs(np.arctan2(np.sin(phi), np.cos(phi)))
+        return self.eye_z + self.FRONT + (self.SIDE - self.FRONT) * smooth(0.5, 1.5, a) + (self.REAR - self.SIDE) * smooth(1.7, 2.8, a)
+
+
+class Beanie(SoftHat):
+    POWER = 2.12
+    LINER, SHELL = 0.0020, 0.0045
+    FRONT, SIDE, REAR = 0.036, 0.024, -0.006
+
+
+class FieldCap(SoftHat):
+    POWER = 2.45
+
+
+class Boonie(SoftHat):
+    POWER = 2.9
+    LINER, SHELL = 0.0045, 0.0034
+    FRONT, SIDE, REAR = 0.047, 0.040, 0.034
+
+
+def paint_crown(t, colour, edge, panels=6, rough=0.9, print_=False):
+    """A hat's crown: cloth cut in gores, sewn twice down each side of every seam, an eyelet in each, a band round its foot."""
+    paint_fabric(t, colour, binding=0, hem=0, wear=0.5, rough=rough, print_=print_)
+    across = t.w / t.d / panels
+    x = (((t.X / across) + 0.5) % 1.0 - 0.5) * across
+    near = np.clip(1 - t.Y / max(edge, 1e-3), 0, 1)
+    t.height[:] -= 0.0006 * np.exp(-(x / 0.0007) ** 2)
+    t.ao[:] *= 1 - 0.35 * np.exp(-(x / 0.0010) ** 2)
+    for at in (-0.0042, 0.0042):
+        stitches(t, np.abs(x - at), t.Y, 0.0)
+    half = (((t.X / across)) % 1.0 - 0.5) * across
+    hole = np.sqrt(half ** 2 + (t.Y - edge * 0.52) ** 2)
+    ring = np.exp(-((hole - 0.0032) / 0.0011) ** 2)
+    t.height[:] += ring * 0.0004 - 0.001 * (hole < 0.0020)
+    t.ao[:] *= np.where(hole < 0.0020, 0.25, 1.0)
+    for y in (edge - 0.030, edge - 0.0045):
+        stitches(t, np.abs(t.Y - y), t.X, 0.0)
+
+
+class Skin:
+    """Where the outside of the head is, from outside coming in: from inside, the mouth is in the way."""
+
+    def __init__(self, head_ob, centre):
+        p = coords(head_ob.data)
+        self.tree = BVHTree.FromPolygons(list(map(tuple, p.tolist())), [tuple(q.vertices) for q in head_ob.data.polygons], epsilon=0.0)
+        self.centre = centre
+
+    def round_(self, phi, z, default=0.07):
+        d = np.array([math.sin(phi), -math.cos(phi), 0.0])
+        o = np.array([0.0, self.centre[1], z])
+        hit = self.tree.ray_cast((o + d * 0.3).tolist(), (-d).tolist(), 0.3)
+        return (0.3 - hit[3]) if hit[0] is not None else default
+
+
+def cover_tree(P):
+    """A grid of points as something rays can meet."""
+    R, K = P.shape[:2]
+    faces = [(r * K + c, r * K + c + 1, (r + 1) * K + c + 1, (r + 1) * K + c) for r in range(R - 1) for c in range(K - 1)]
+    return BVHTree.FromPolygons(list(map(tuple, P.reshape(-1, 3).tolist())), faces, epsilon=0.0)
+
+
+def normals_of(P):
+    N = np.cross(np.gradient(P, axis=1), -np.gradient(P, axis=0))
+    return N / (np.linalg.norm(N, axis=2, keepdims=True) + 1e-12)
+
+
+def balaclava(kit, head_ob, L):
+    """A knitted hood over all of his head but the eyes, tucked into the collar."""
+    eye_z = L["eye_z"]
+    p = coords(head_ob.data)
+    skull = p[p[:, 2] > eye_z + 0.045]
+    mid_y = (skull[:, 1].min() + skull[:, 1].max()) / 2
+    skin = Skin(head_ob, np.array([0.0, mid_y, eye_z]))
+    knit = kit("soft", "collar")
+    n = 97
+    phis = np.linspace(-math.pi, math.pi, n)
+    a = np.abs(phis)
+    top = eye_z - 0.017 - 0.006 * np.exp(-(phis / 0.5) ** 2) + 0.085 * smooth(0.66, 1.05, a)
+    foot = C.neck[0][2] - 0.004 + 0.030 * smooth(0.9, 2.4, a)
+    rows = 41
+    q = np.linspace(0, 1, rows)[:, None]
+    Z = top[None, :] * (1 - q) + foot * q if np.ndim(foot) == 0 else top[None, :] * (1 - q) + foot[None, :] * q
+    R = np.array([[skin.round_(f, z) for f, z in zip(phis, row)] for row in Z])
+    skinR = R.copy()
+    for _ in range(14):
+        # Pulled over the hollows: beside the nose, between the lips, under the chin, behind the ears.
+        pad = np.pad(R, 1, mode="edge")
+        pad[1:-1, 0], pad[1:-1, -1] = R[:, -2], R[:, 1]
+        mean = (pad[:-2, 1:-1] + pad[2:, 1:-1] + pad[1:-1, :-2] + pad[1:-1, 2:]) / 4
+        R = np.maximum(skinR, mean * 0.75 + R * 0.25)
+    tuck = smooth(0.80, 0.97, q)
+    R = R * (1 - tuck) + skinR * tuck + 0.0010
+    # It creases round the neck and gathers at the mouth.
+    rng = np.random.default_rng(5)
+    crease = 0.0016 * np.sin(2 * math.pi * (Z / 0.017) + 1.7 * np.sin(phis * 2 + 0.6)[None, :]) * smooth(0.52, 0.7, q) * (1 - tuck)
+    R += crease + 0.0006 * np.sin(phis * 9 + Z * 160) * smooth(0.2, 0.5, q) * (1 - tuck)
+    D = np.stack([np.sin(phis), -np.cos(phis), np.zeros(n)], axis=1)
+    P = R[..., None] * D[None] + np.stack([np.zeros_like(Z), np.full_like(Z, mid_y), Z], axis=2)
+    colour = np.array([0.042, 0.038, 0.035])
+    knit.slab(P, normals_of(P), 0.0018, paint_knit, round_=0.0014, sink=0.001, colour=colour, rib=0.0034, hem=0.006)
+    C.covers.append(cover_tree(P + normals_of(P) * 0.0018))
+    # Across the brow, under the helmet.
+    phis = np.linspace(-1.12, 1.12, 41)
+    low = eye_z + 0.0195 + 0.004 * np.cos(phis * 1.4)
+    q = np.linspace(0, 1, 9)[:, None]
+    Z = (eye_z + 0.062) * (1 - q) + low[None, :] * q
+    R = np.array([[skin.round_(f, z) for f, z in zip(phis, row)] for row in Z]) + 0.0007
+    D = np.stack([np.sin(phis), -np.cos(phis), np.zeros(len(phis))], axis=1)
+    P = R[..., None] * D[None] + np.stack([np.zeros_like(Z), np.full_like(Z, mid_y), Z], axis=2)
+    knit.slab(P, normals_of(P), 0.0018, paint_knit, round_=0.0014, sink=0.001, colour=colour, rib=0.0034, hem=0.006)
+
+
+def hat_band(gear, hat, t0, t1, thick, paint, lift=0.0, n=65, **params):
+    """A band right round a hat."""
+    P, N = hat.patch(-math.pi, math.pi, t0, t1, n, 5, lift)
+    gear.slab(P, N, thick, paint, round_=thick * 0.45, **params)
+
+
+def hair_cards(head_ob, key, hat=None):
+    """MakeHuman's hair for him: cards with strands painted on them, smoothed once, and cut off where a hat covers them."""
+    ob = HumanService.add_mhclo_asset(os.path.join(USER_DATA, "hair", key, key + ".mhclo"), C.basemesh, asset_type="Hair", subdiv_levels=0,
+                                      material_type="MAKESKIN")
+    for m in list(ob.modifiers):
+        if m.type != "ARMATURE":
+            ob.modifiers.remove(m)
+    fp.subdivide(ob, 1)
+    if hat is not None:
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        P = np.array([v.co[:] for v in bm.verts])
+        rel = P - hat.c
+        d = rel / np.linalg.norm(rel, axis=1, keepdims=True)
+        inside = np.linalg.norm(rel, axis=1) < hat.radius(d, hat.LINER + hat.SHELL + 0.004)
+        phi = np.arctan2(rel[:, 0], -rel[:, 1])
+        gone = [v for v, k in zip(bm.verts, inside & (P[:, 2] > hat.edge(phi) + 0.004)) if k]
+        bmesh.ops.delete(bm, geom=gone, context="VERTS")
+        bm.to_mesh(ob.data)
+        bm.free()
+    source = bs.texture_nodes(ob.data.materials[0])["diffuse"]
+    px = bs.pixels_of(source)
+    solid = px[..., 3] > 0.5
+    grey = float((px[..., :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32))[solid].mean())
+    # Its strands are painted from black to nearly white: brought together, or they read as streaks and a net.
+    raw = np.empty(len(source.pixels), np.float32)
+    source.pixels.foreach_get(raw)
+    raw = raw.reshape(-1, 4)
+    raw[:, :3] = np.clip(grey + (raw[:, :3] - grey) * 0.42, 0, 1)
+    source.pixels.foreach_set(raw.ravel())
+    want = srgb(HAIR.astype(np.float32) * 1.15)
+    k = tuple(float(c) / max(grey, 1e-3) for c in want)
+    fname = bs.write_texture(source, f"hd_{ID}_hair", 1024, colour=k, saturation=0.0, alpha=True)
+    material("hair", albedo=fname, roughness=0.62, specular=0.6, alphaCut=0.45, twoSided=True)
+    ob.name = "HD.hair"
+    log(f"hair {key}: {len(ob.data.vertices)} vertices")
+    return part(ob, "hair", 0, None)
+
+
+def drape(kit, head_ob, shirt, kind):
+    """A square of cotton wound round his neck: a shemagh in loose rolls with its corner down his chest, or a
+    bandana tied close. Each fall of it starts under the jaw and goes down over whatever is there."""
+    neck, axis, front, left, neckline = C.neck
+    trees = []
+    for ob in (shirt, head_ob):
+        co = coords(ob.data)
+        trees.append(BVHTree.FromPolygons(list(map(tuple, co.tolist())), [tuple(q.vertices) for q in ob.data.polygons], epsilon=0.0))
+    for g in kit.gears.values():
+        if g.weights == RIGID and g.detail < 2 and len(g.bm.faces):
+            trees.append(BVHTree.FromBMesh(g.bm))
+
+    def cling(p, lift):
+        """The nearest place `lift` off everything there."""
+        for _ in range(3):
+            best = None
+            for tree in trees:
+                at, n, _, dist = tree.find_nearest(p.tolist(), 0.08)
+                if at is None:
+                    continue
+                at, n = np.array(at), np.array(n)
+                deep = float((p - at) @ n)
+                if best is None or deep < best[0]:
+                    best = (deep, n)
+            if best is None:
+                return p, None
+            p = p + best[1] * (lift - best[0]) * (1.0 if best[0] < lift else 0.35)
+        return p, best[1]
+    wide = kind == "shemagh"
+    n, m = 121, 34
+    phis = np.linspace(-math.pi, math.pi, n)
+    a = np.abs(phis)
+    high = 0.040 if wide else 0.030
+    length = (0.115 + 0.075 * np.exp(-(phis / 0.42) ** 2) + 0.02 * np.sin(phis * 3 + 1)) if wide else (0.062 + 0.085 * np.exp(-(phis / 0.45) ** 2))
+    lift = 0.006 if wide else 0.004
+    P = np.zeros((m, n, 3))
+    down = np.array([0.0, 0.0, -1.0])
+    for j, f in enumerate(phis):
+        way = front * math.cos(f) + left * math.sin(f)
+        s = neckline(f) + high - 0.016 * math.exp(-(f / 0.8) ** 2)
+        o = neck + axis * s
+        # (The throat from inside: from outside the chin is in the way.)
+        hit = trees[1].ray_cast(o.tolist(), way.tolist(), 0.25)
+        r = min(hit[3] if hit[0] is not None else 0.06, 0.078)
+        p = o + way * (r + lift)
+        P[0, j] = p
+        step = length[j] / (m - 1)
+        flat = way - np.array([0.0, 0.0, way[2]])
+        for i in range(1, m):
+            q, normal = cling(p, lift)
+            heading = down * 0.8 + flat * (0.55 + 0.5 * math.exp(-(f / 0.9) ** 2) * (1 - i / m))
+            if normal is not None:
+                heading = heading - normal * float(heading @ normal)
+            heading /= np.linalg.norm(heading) + 1e-9
+            p = q + heading * step
+            P[i, j] = cling(p, lift)[0]
+    # In front it hangs from under the chin over whatever stands out furthest, and does not follow anything back in.
+    for j, f in enumerate(phis):
+        share = float(smooth(1.75, 1.25, abs(f)) if wide else smooth(1.25, 0.75, abs(f)))
+        if share <= 0:
+            continue
+        x0, y0, z0 = P[0, j]
+        last = y0
+        for i in range(1, m):
+            t = i / (m - 1)
+            x, z = x0 * (1 + 0.75 * t), z0 - length[j] * 0.94 * t
+            hits = [tree.ray_cast((x, y0 - 0.5, z), (0.0, 1.0, 0.0), 0.62) for k, tree in enumerate(trees) if k != 1 or z < z0 - 0.02]
+            ys = [h[0][1] for h in hits if h[0] is not None]
+            y = min(ys) - lift if ys else last
+            y = max(min(y, last + 0.10 * length[j] / m), last - 0.0075)      # (eased out over an edge; barely back in again)
+            last = y
+            P[i, j] = P[i, j] * (1 - share) + np.array([x, y, z]) * share
+    for _ in range(5):
+        pad = np.concatenate([P[:, -2:-1], P, P[:, 1:2]], axis=1)
+        P[1:-1] = P[1:-1] * 0.4 + 0.6 * (pad[1:-1, :-2] + pad[1:-1, 2:] + P[:-2] + P[2:]) / 4
+    N = normals_of(P)
+    # (Turned to face out: the game does not draw the back of anything.)
+    from_middle = P - P.mean(axis=1, keepdims=True)
+    from_middle[..., 2] = 0
+    if float((from_middle * N).sum(axis=2).mean()) < 0:
+        P, phis = P[:, ::-1].copy(), phis[::-1]
+        N = normals_of(P)
+    # Over the vest's straps, not through them: out wherever something still stands proud of it, eased in round about.
+    proud = np.zeros((m, n))
+    for i in range(1, m):
+        for j in range(n):
+            o = P[i, j] + N[i, j] * 0.05
+            hits = [tree.ray_cast(o.tolist(), (-N[i, j]).tolist(), 0.05 + lift) for k, tree in enumerate(trees) if k != 1]
+            near = [h[3] for h in hits if h[0] is not None]
+            if near:
+                proud[i, j] = 0.05 - min(near) + lift + (0.004 if wide else 0.0015)
+    for _ in range(2):
+        wrap = np.concatenate([proud[:, -2:-1], proud, proud[:, 1:2]], axis=1)
+        proud = np.maximum(np.maximum(wrap[:, :-2], wrap[:, 2:]), proud)
+        proud[1:-1] = np.maximum(np.maximum(proud[:-2], proud[2:]), proud[1:-1])
+    for _ in range(6):
+        wrap = np.concatenate([proud[:, -2:-1], proud, proud[:, 1:2]], axis=1)
+        soft_ = (wrap[:, :-2] + 2 * proud + wrap[:, 2:]) / 4
+        soft_[1:-1] = (soft_[:-2] + 2 * soft_[1:-1] + soft_[2:]) / 4
+        proud = soft_
+    P = P + N * proud[..., None]
+    N = normals_of(P)
+    q = np.linspace(0, 1, m)[:, None]
+    # Its folds: rolls lying round the neck, wandering up and down, sharper on the upper side, dying out at the hem.
+    w1 = 0.9 * np.sin(phis + 0.7) + 0.5 * np.sin(2 * phis + 2.1) + 0.35 * np.sin(5 * phis)
+    turns = (4.2 if wide else 3.0)
+    wave = np.sin(2 * math.pi * (q ** 0.8 * turns) + w1[None, :])
+    second = np.sin(2 * math.pi * (q * turns * 2.3) - 1.6 * w1[None, :] + 1.0)
+    size = (0.0085 if wide else 0.0042) * (1 - 0.65 * q)
+    P = P + N * (size * (0.6 + 0.55 * wave + 0.22 * second * (0.5 + 0.5 * wave)) + (0.010 if wide else 0.002) * np.exp(-((q - 0.16) / 0.13) ** 2))[..., None]
+    P[:, -1] = P[:, 0]
+    colour, light = (accent() * 0.42 + 0.012, np.array([0.30, 0.31, 0.31])) if wide else (accent() * 0.85, np.array([0.50, 0.46, 0.40]))
+    WEIGHTS["wrap"] = ("settle", float(neck[2]) + 0.045, float(neck[2]))
+    gear = kit("wrap", "wrap")
+    gear.slab(P, normals_of(P), 0.0022, paint_scarf, round_=0.0010, sink=0.003, colour=colour, second=light, kind="check" if wide else "dots")
+    if not wide:
+        # The knot, at the side of the neck, and its two ends.
+        at = P[3, int(n * 0.72)] + N[3, int(n * 0.72)] * 0.008
+        out = N[3, int(n * 0.72)]
+        side = np.cross(out, down)
+        gear.box(at, side, -down, 0.026, 0.020, 0.014, paint_scarf, oval=0.5, round_=0.006, nu=5, nv=5, colour=colour, second=light, kind="dots")
+        for k in (-1, 1):
+            tail = np.array([at + side * k * (0.008 + 0.018 * t) + down * (0.008 + 0.05 * t) + out * (0.006 + 0.006 * math.sin(3 * t + k)) for t in np.linspace(0, 1, 7)])
+            way = np.gradient(tail, axis=0)
+            across = np.cross(way, out)
+            across /= np.linalg.norm(across, axis=1, keepdims=True)
+            grid = np.stack([tail + across * x * (0.007 + 0.006 * np.linspace(0, 1, 7))[:, None] for x in (-1, 0, 1)], axis=1)
+            if float((normals_of(grid) @ out).mean()) < 0:
+                grid = grid[:, ::-1].copy()
+            gear.slab(grid, normals_of(grid), 0.0018, paint_scarf, round_=0.0008, colour=colour, second=light, kind="dots")
+
+
+def hat(kit, head_ob, L, kind):
+    """A knitted cap with its cuff turned up, a field cap with a bill, or a boonie hat with a wide soft brim."""
+    soft, fine = kit("soft", "head"), kit("soft", "head", 1)
+    made = {"beanie": Beanie, "cap": FieldCap, "boonie": Boonie}[kind](head_ob, L["eye_z"])
+    printed = bool(STYLE.get("camo"))
+    if kind == "beanie":
+        made.build(soft, soft, segs=64, rows=14, paint=lambda t, colour, edge: paint_knit(t, colour, 0.0052), params={"colour": HELMET})
+        hat_band(soft, made, 0.012, 0.33, 0.0042, paint_knit, colour=HELMET * 1.12, rib=0.0052, hem=0.004)
+        # A woven tab in his side's colour, sewn on the cuff.
+        P, N = made.patch(-0.30, 0.30, 0.09, 0.22, 7, 3, 0.0042)
+        fine.slab(P, N, 0.0014, paint_patch, round_=0.0006, text=STYLE["patches"][3].split("|")[0], ground=accent() * 0.8, thread=PALE * 1.1)
+        return made
+    made.build(soft, soft, segs=66, rows=14, paint=paint_crown, params={"colour": HELMET, "print_": printed})
+    p, right, up, out = made.frame(0.0, 0.999, 0.0)
+    fine.lathe(p, out, [(0.0, 0.0045), (0.0060, 0.0038), (0.0078, 0.0010), (0.0078, -0.001)][::-1], paint_fabric, segs=14, colour=HELMET, binding=0, hem=0, wear=0.4)
+    brim = kit("brim", "head")
+    if kind == "cap":
+        # The bill: a stiff board curved across, stitched round in rows.
+        phis = np.linspace(-0.80, 0.80, 25)
+        root, N = made.at(phis, np.full(25, 0.035), 0.0006)
+        edge = np.sqrt(np.clip(1 - (phis / 0.803) ** 2, 0, 1))
+        rows = []
+        for q in np.linspace(1, 0, 9):
+            out = q * 0.070 * edge ** 0.75
+            drop = -0.006 * q - 0.020 * (phis / 0.8) ** 2 * q - 0.006 * q * q
+            rows.append(root + np.stack([np.sin(phis) * out * 0.35, -out, drop], axis=1))
+        P = np.array(rows)
+        N = normals_of(P)
+        N = N if N[4, 12, 2] > 0 else -N
+        brim.slab(P, N, 0.0030, paint_fabric, round_=0.0014, colour=HELMET * 0.92, binding=0.003, wear=0.8, print_=printed,
+                  side=paint_fabric)
+        brim.slab(P[:, ::-1] - np.array([0.0, 0.0, 0.0012]), -N[:, ::-1], 0.0012, paint_fabric, round_=0.0006, colour=HELMET * 0.8, binding=0, hem=0.004, wear=0.3)
+        P, N = made.patch(-0.36, 0.36, 0.17, 0.42, 7, 5, 0.0003)
+        fine.slab(P, N, 0.0018, paint_patch, round_=0.0008, text="+", ground=accent() * 0.8, thread=PALE * 1.2)
+        return made
+    # The boonie: a band with loops for foliage, and a brim that dips fore and aft and lifts at the sides.
+    hat_band(fine, made, 0.03, 0.135, 0.0014, paint_webbing, colour=WEBBING * 1.2)
+    hat_band(fine, made, 0.150, 0.185, 0.0016, paint_webbing, colour=accent(), tack=0)
+    n = 97
+    phis = np.linspace(-math.pi, math.pi, n)
+    root, N = made.at(phis, np.full(n, 0.03), -0.0004)
+    rows = []
+    rng = np.random.default_rng(11)
+    lump = 0.0030 * np.sin(5 * phis + 0.4) + 0.0022 * np.sin(8 * phis + 2.0)
+    for q in np.linspace(1, 0, 11):
+        out = 0.064 * q
+        tilt = -0.012 + 0.020 * np.sin(phis) ** 2 - 0.014 * np.cos(phis) ** 2
+        d = np.stack([np.sin(phis), -np.cos(phis), np.zeros(n)], axis=1)
+        z = tilt * q ** 1.3 + lump * q * q
+        rows.append(root + d * out + np.stack([np.zeros(n), np.zeros(n), z], axis=1))
+    P = np.array(rows)
+    N = normals_of(P)
+    N = N if N[5, 48, 2] > 0 else -N
+    P[:, -1] = P[:, 0]
+    brim.slab(P, N, 0.0022, paint_fabric, round_=0.0010, colour=HELMET, binding=0.005, wear=0.9, print_=printed, rows=())
+    brim.slab(P[:, ::-1] - np.array([0.0, 0.0, 0.0010]), -N[:, ::-1], 0.0010, paint_fabric, round_=0.0005, colour=HELMET * 0.8, binding=0, hem=0.005, wear=0.4)
+    return made
+
+
+def wear_head(kit, shirt, head_ob, eyes_ob):
+    """Whatever he wears on his head and round his neck."""
+    global GROUP
+    L = face_landmarks(head_ob, eyes_ob)
+    C.covers = []
+    what = STYLE.get("head", "helmet")
+    if what == "balaclava":
+        balaclava(kit, head_ob, L)
+    if what in ("helmet", "balaclava"):
+        headgear(kit, head_ob, eyes_ob)
+    else:
+        GROUP = "helmet"
+        worn_ = hat(kit, head_ob, L, what) if what != "none" else SoftHat(head_ob, L["eye_z"])
+        hair = hair_cards(head_ob, STYLE.get("hair") or V["hair"], None if what == "none" else worn_) if STYLE.get("hair") or V.get("hair") else None
+        if STYLE["headset"]:
+            head = coords(head_ob.data)
+            skin = Skin(head_ob, worn_.c)
+            centre = np.array([0.0, worn_.c[1], L["eye_z"] - 0.01])
+
+            def on_face(point, lift=0.002):
+                d = np.asarray(point, np.float64) - centre
+                d /= np.linalg.norm(d)
+                hit = skin.tree.ray_cast((centre + d * 0.35).tolist(), (-d).tolist(), 0.35)
+                return centre + d * (((0.35 - hit[3]) if hit[0] is not None else 0.09) + lift), d
+            C.head_tree = skin.tree
+            if what != "none":
+                P, N = worn_.patch(-math.pi, math.pi, 0.0, 0.99, 49, 13, 0.001)
+                C.head_tree = cover_tree(P)
+            elif hair is not None:
+                # The band presses the hair down to about half its height.
+                co = coords(head_ob.data)
+                up = co[:, 2] > L["eye_z"] + 0.03
+                grown = co + np.where(up, 0.020, 0.0)[:, None] * (co - centre) / np.linalg.norm(co - centre, axis=1, keepdims=True)
+                C.head_tree = BVHTree.FromPolygons(list(map(tuple, grown.tolist())), [tuple(q.vertices) for q in head_ob.data.polygons], epsilon=0.0)
+            headset(kit, head, worn_, L, on_face, band=True)
+        GROUP = "base"
+    if STYLE.get("scarf"):
+        drape(kit, head_ob, shirt, STYLE["scarf"])
+
+
 def cables(kit):
     """The headset's lead down to the push-to-talk on his chest, and the push-to-talk's to the radio."""
     global GROUP
@@ -2857,7 +3769,7 @@ def cables(kit):
 
 # What each kind of surface is drawn with, filled in as the pictures are painted.
 MATERIALS = {}
-ORDER = ["skin", "eyes", "uniform", "boots", "soft", "hard"]
+ORDER = ["skin", "eyes", "uniform", "boots", "soft", "hard"]    # (and "arms", "hair", on those who show them)
 
 
 def material(kind, **values):
@@ -2941,9 +3853,11 @@ def export(level, joint_index, offsets):
         for m in ob.modifiers:
             if m.type == "ARMATURE":
                 m.show_viewport = False
-        if level > 0 and len(ob.data.polygons) > 24:
+        # Even the full one spends no more on the smoothed skin and cloth than shows from an arm's length.
+        full = {"skin": 0.42, "uniform": 0.45, "boots": 0.6}.get(ob["hd_material"], 1.0)
+        if (level > 0 or full < 1) and len(ob.data.polygons) > 24:
             m = ob.modifiers.new("Lighter", "DECIMATE")
-            m.ratio = max(keep * ob.get("hd_keep", 1.0), 0.02)
+            m.ratio = max((keep if level > 0 else full) * ob.get("hd_keep", 1.0), 0.02)
             added.append((ob, m))
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
@@ -2982,7 +3896,7 @@ def export(level, joint_index, offsets):
             # would otherwise go dark all over in the shade.
             if x["ob"]["hd_material"] == "eyes":
                 ao[:] = 1.0
-            elif x["ob"]["hd_material"] == "skin":
+            elif x["ob"]["hd_material"] in ("skin", "arms"):
                 ao[:] = 1.0 - 0.6 * (1.0 - ao)
 
     verts, skins, indices, submeshes = [], [], [], []
@@ -3018,9 +3932,7 @@ def export(level, joint_index, offsets):
     verts, skins, indices = np.concatenate(verts), np.concatenate(skins), np.concatenate(indices)
     if not DRY:
         with open(os.path.join(OUT, f".{name}.bin.new"), "wb") as f:
-            f.write(verts.tobytes())
-            f.write(skins.tobytes())
-            f.write(indices.tobytes())
+            f.write(human_bin.pack(verts, skins, indices))
     log(f"version {level}: {len(verts)} vertices, {len(indices) // 3} triangles in {len(submeshes)} draws, "
         f"{(verts.nbytes + skins.nbytes + indices.nbytes) / 1e6:.1f} MB")
     entry = {"id": name, "team": V["team"], "vertices": len(verts), "indices": len(indices), "submeshes": submeshes}
@@ -3166,7 +4078,7 @@ def main():
     eyes_ob = eyes()
     q = 4 if FAST else 1
     laid = [] if "head" in KEEP else lay_cards(head_ob, HEAD_SIZE[0] // q, HEAD_SIZE[1] // q, cards)
-    names = lambda what: (f"hd_{ID}_{what}_albedo.jpg", f"hd_{ID}_{what}_normal.png", f"hd_{ID}_{what}_arm.png")
+    names = lambda what: (f"hd_{ID}_{what}_albedo.jpg", f"hd_{ID}_{what}_normal.jpg", f"hd_{ID}_{what}_arm.jpg")
     a, n, r = names("head") if "head" in KEEP else paint_head(head_ob, eyes_ob, base, laid)
     material("skin", albedo=a, normal=n, arm=r, roughness=1.0, specular=0.7, subsurface=1.0)
     eye_image = bs.texture_nodes(eyes_ob.data.materials[0])["diffuse"]
@@ -3178,18 +4090,27 @@ def main():
     C.after_paint = []
     cloth_atlas = Atlas("uniform", 4096)
     shirt, trousers = uniform(cloth_atlas)
-    hands = gloves(cloth_atlas)
+    skin_arms = None
+    if V["id"] in fp.GLOVES or ID in fp.GLOVES:
+        hands = gloves(cloth_atlas)
+        if C.rolled:
+            skin_arms = bare_arms([fp.Hand(C.rig, "Left"), fp.Hand(C.rig, "Right")])
+    else:
+        hands = skin_arms = bare_arms([fp.Hand(C.rig, "Left"), fp.Hand(C.rig, "Right")])
     boots(cloth_atlas)
     gear_atlas = Atlas("gear", 4096)
-    body = Body([shirt, trousers, hands])
+    body = Body([shirt, trousers, hands] + ([skin_arms] if skin_arms is not None and skin_arms is not hands else []))
     kit = Kit(gear_atlas)
     carrier(kit, body)
     belt(kit, body)
     clothing_extras(kit, body)
     collar(kit, head_ob, shirt)
-    headgear(kit, head_ob, eyes_ob)
+    wear_head(kit, shirt, head_ob, eyes_ob)
     cables(kit)
     C.follow = [shirt, head_ob, hands]
+    if skin_arms is not None:
+        source = bs.texture_nodes(bs.skin_material(C.basemesh, C.basemesh.data))["diffuse"]
+        material("arms", albedo=bs.write_texture(source, f"fp_skin_{ID}", 2048), roughness=0.6, specular=0.7, subsurface=1.0)
     kit.finish()
     hide_neck(head_ob)
 
@@ -3218,6 +4139,8 @@ def main():
         a, n, r = gear_atlas.save()
     material("soft", albedo=a, normal=n, arm=r, roughness=1.0, metallic=1.0, specular=0.45)
     material("hard", albedo=a, normal=n, arm=r, roughness=1.0, metallic=1.0, specular=1.0)
+    for same, as_ in (("pack", "soft"), ("wrap", "soft"), ("brim", "soft"), ("packhard", "hard")):
+        MATERIALS[same] = dict(MATERIALS[as_])
 
     if PREVIEW:
         preview(ARGS[ARGS.index("--views") + 1].split(",") if "--views" in ARGS else None)
@@ -3225,12 +4148,19 @@ def main():
     if DRY:
         log("--dry: nothing written to Assets/human")
         return
-    doc["outfits"] = [o for o in doc["outfits"] if o["id"] != ID and o.get("lodOf") != ID] + entries
-    with open(path + ".new", "w") as f:
-        json.dump(doc, f, separators=(",", ":"))
-    for e in entries:
-        os.replace(os.path.join(OUT, f".{e['id']}.bin.new"), os.path.join(OUT, f"{e['id']}.bin"))
-    os.replace(path + ".new", path)
+    # (Read again, and one at a time: another character may have been finished meanwhile.)
+    with open(os.path.join(tempfile.gettempdir(), "water_soldier_json.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(path) as f:
+            doc = json.load(f)
+        order = [v["id"] for v in bs.CHARACTERS]
+        place = lambda o: (order.index(o.get("lodOf") or o["id"].split("@")[0]) if (o.get("lodOf") or o["id"].split("@")[0]) in order else 99, o["id"])
+        doc["outfits"] = sorted([o for o in doc["outfits"] if o["id"] != ID and o.get("lodOf") != ID] + entries, key=place)
+        with open(path + ".new", "w") as f:
+            json.dump(doc, f, separators=(",", ":"))
+        for e in entries:
+            os.replace(os.path.join(OUT, f".{e['id']}.bin.new"), os.path.join(OUT, f"{e['id']}.bin"))
+        os.replace(path + ".new", path)
     log(f"wrote {[e['id'] for e in entries]} and their entries in soldier.json")
 
 

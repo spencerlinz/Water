@@ -346,14 +346,13 @@ extension Game {
         add(.smoke, "SMOKE GRENADE", 250, fits(.smoke) ? "A cloud nobody sees through for 15 s, but a digital sight does. One to a space." : full,
             fits(.smoke))
         // Carrying a FAL: its scope (not over the digital scope, which is as strong and dearer).
-        if !s.kit.suit, s.primary == .fal {
+        if s.primary == .fal {
             let fitted = s.mods[0].sight.isScope
             add(.falScope, "FAL SNIPER SCOPE", Sight.sniper.price(on: .fal),
                 fitted ? (s.mods[0].sight == .sniper ? "Your FAL has it." : "Your FAL has a digital scope.")
                     : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
         }
-        // In the suit its own guns are all there is: no gun in hand to buy for.
-        let gun: WeaponKind? = s.kit.suit ? nil : s.ammoGun
+        let gun: WeaponKind? = s.ammoGun
         if royaleRules.mechs {
             // A mech of their own standing: its features, those not bought yet first (only its own kind's).
             // (The buy center shows these on the mech itself, `BuyCenter.drawMechDetail`.)
@@ -366,12 +365,12 @@ extension Game {
                     m.landed && lost > 0.001)
             }
             add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
-                s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump. Grapple onto a mech to commandeer it. Uzi, rocket pistol, laser katana (Q). Runs on a battery.",
+                s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump. Grapple onto a mech to commandeer it. A rocket pistol beside your sidearm, a laser katana for a knife. Runs on a battery.",
                 canBuySuit(s))
             if s.kit.suit {
                 let left = Int((s.suitGuns.battery * 100).rounded())
                 add(.suitCharge, "SUIT BATTERY", suitChargePrice(s),
-                    canChargeSuit(s) ? "Its battery full again (\(left)% now): you pay for what it has used. Running, jumping, both guns and its armor coming back use it." : "Its battery is full.",
+                    canChargeSuit(s) ? "Its battery full again (\(left)% now): you pay for what it has used. Running, jumping, the rocket pistol and its armor coming back use it." : "Its battery is full.",
                     canChargeSuit(s))
             }
             // Every kind, always: another while theirs still stands, which stays where it is.
@@ -397,7 +396,7 @@ extension Game {
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
                 s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets. Carried as well as your guns.",
-                s.launcher != .rocketLauncher && !s.kit.suit)
+                s.launcher != .rocketLauncher)
             add(.rockets, "ROCKETS x2", 500, fits(.rockets, 2) ? "Four to a space. \(rockets) carried." : full, fits(.rockets, 2))
             // (The grenade launcher is retired, archived in `Archive/grenade-launcher`: a gun's underbarrel launcher, from
             // the gunsmith, fires the frags now. `Attachments.swift`.)
@@ -413,7 +412,7 @@ extension Game {
             add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, fits(a.item, a.perBox) ? "A box of \(a.perBox) rounds for the gun in hand." : full,
                 fits(a.item, a.perBox))
         } else {
-            add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, s.kit.suit ? "The suit's guns load themselves." : "Take a gun in hand to buy its rounds.", false)
+            add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, "Take a gun in hand to buy its rounds.", false)
         }
         return rows
     }

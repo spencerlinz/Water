@@ -1,0 +1,431 @@
+// What people are made of: skin, eyes, hair, cloth, nylon, plastic, leather, and the guns in their hands. `scene_fs`
+// calls `peopleSurface` once its own textures are read, to work out what is there, and `peopleLight` once the usual
+// light is in, for what that light leaves out. Which of them a draw is comes in `DrawUniforms.cloak.z`, set by
+// Engine/PeopleMaterials.swift; 0 is everything else, and costs nothing.
+//
+// The finer things (pores, threads, wear along an edge) are for the graphics pass's two best steps (`frame.gfx.x` 3 and
+// up) and near the eye: below that this is a few multiplications.
+
+constant int PEOPLE_SKIN = 1, PEOPLE_EYES = 2, PEOPLE_HAIR = 3, PEOPLE_CLOTH = 4, PEOPLE_NYLON = 5, PEOPLE_HARD = 6,
+             PEOPLE_LEATHER = 7, PEOPLE_GUN = 8, PEOPLE_GLOVE = 9, PEOPLE_SLEEVE = 10;
+
+struct PeopleLook {
+    int kind;
+    bool fine;          // the better steps
+    float near;         // 1 close enough to see threads and pores, 0 past that
+    float3 sheen;       // the colour light takes grazing over the fibres
+    float coat;         // a thin clear film over it: oil on a gun, sweat on skin, tears on an eye
+    float coatRough;
+    float3 scatter;     // how far each colour of light carries on inside
+    float3 soft;        // the shape of the thing without its fine bumps, which is what scattered light sees
+};
+
+static float peopleLum(float3 c) { return dot(c, float3(0.3, 0.6, 0.1)); }
+
+// Bends a normal by a height field (metres) known only at each pixel, by how it changes from one pixel to the next.
+static float3 peopleBump(float3 N, float3 dpx, float3 dpy, float h) {
+    float3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+    float det = dot(dpx, r1);
+    float3 g = (r1 * dfdx(h) + r2 * dfdy(h)) * (det < 0.0 ? -1.0 : 1.0);
+    float3 b = abs(det) * N - g;
+    float l = length(b);
+    return l > 1e-12 ? b / l : N;
+}
+
+// How sharply the surface turns outward here, 1/metres: along the edges of a part, where a finish wears off.
+static float peopleEdge(float3 N, float3 dpx, float3 dpy) {
+    float3 nx = dfdx(N), ny = dfdy(N);
+    float a = dot(nx, dpx) / max(dot(dpx, dpx), 1e-10), b = dot(ny, dpy) / max(dot(dpy, dpy), 1e-10);
+    return max(a, b);
+}
+
+// One of the dead, on the better steps, over what `zombieSurface` has painted: rents in its clothes with the skin under
+// them, seams and buttons on what it died in, wounds with an edge and a floor, sores, and the wet on all of it. Adds to
+// `height` (metres) and to how wet the place is.
+static void peopleDead(thread float3 &albedo, thread float &rough, thread float &height, thread float &wet, float3 p, float near,
+                       constant DrawUniforms &draw) {
+    float decay = draw.zombie.x, seed = draw.zombie.y, wounds = draw.zombie.z;
+    int part = int(draw.zombie.w + 0.5);
+    float3 s3 = float3(seed * 13.1, seed * 7.7, seed * 3.3);
+    float lum = peopleLum(albedo);
+    float grainy = zNoise(p * 210.0 + s3);
+    float open = 0.0;       // skin, bare or showing through a rent
+    float side = p.z < 0.0 ? -1.0 : 1.0;
+    bool hand = part == 0 && abs(p.z) > 0.38 && dot(p - float3(0.215, 1.11, 0.517 * side), float3(0.71, -0.48, 0.5 * side)) > -0.02;
+    if (part == 0 && !hand) {
+        bool legs = p.y < 0.975 + 0.012 * sin(p.z * 40.0);
+        // How it was made: a placket and its buttons, a hem, a pocket; or a fly, side seams and worn knees.
+        float line = 0.0, worn = 0.0;
+        if (legs) {
+            float outer = 1.0 - smoothstep(0.0012, 0.0030, abs(p.x - 0.015)) * 1.0;
+            line = max(line, outer * step(0.13, abs(p.z)));
+            line = max(line, (1.0 - smoothstep(0.001, 0.0028, abs(abs(p.z) - 0.052 - (0.96 - p.y) * 0.62))) * step(0.02, p.x) * step(0.86, p.y));
+            worn = smoothstep(0.0, 0.06, p.x) * (exp(-pow((p.y - 0.52) / 0.09, 2.0)) + 0.6 * exp(-pow((p.y - 0.76) / 0.10, 2.0)));
+            // Twill.
+            albedo *= 1.0 + 0.16 * near * sin((p.y + p.z * 0.7 + p.x * 0.7) * 2600.0);
+        } else if (p.x > 0.0 && abs(p.z) < 0.16) {
+            line = 1.0 - smoothstep(0.0008, 0.0024, abs(abs(p.z) - 0.015));
+            float button = length(float2(p.z, (fract(p.y / 0.092) - 0.5) * 0.092));
+            float disc = 1.0 - smoothstep(0.0050, 0.0060, button);
+            albedo = mix(albedo, float3(0.20, 0.18, 0.15), disc * step(1.02, p.y) * 0.8);
+            height += disc * 0.0012;
+            float2 q = abs(float2(p.z - 0.085, p.y - 1.30)) - float2(0.045, 0.052);
+            line = max(line, 1.0 - smoothstep(0.0008, 0.0024, abs(max(q.x, q.y))));
+        }
+        float grime = saturate(0.30 + 0.75 * (zFbm(p * 4.6 + s3) - 0.42) * 2.0 + 0.45 * smoothstep(0.55, 0.05, p.y));
+        float3 faded = mix(albedo, float3(lum), 0.42) * mix(float3(1.0), float3(1.06, 0.98, 0.84), grime);
+        albedo = mix(faded, float3(0.115, 0.092, 0.066) * (0.45 + 1.4 * sqrt(lum)), 0.62 * grime);
+        albedo *= 0.80 + 0.40 * zNoise(p * float3(19.0, 12.0, 19.0) + s3);
+        // Folds, hanging and pulled across.
+        height += (zNoise(p * float3(26.0, 8.0, 26.0) + s3) - 0.5) * 0.0052 + (zNoise(p * float3(34.0, 64.0, 34.0)) - 0.5) * 0.0016;
+        albedo *= 1.0 - 0.45 * line;
+        height -= line * 0.0008;
+        albedo = mix(albedo, albedo * 1.35 + 0.02, worn * 0.45);
+        // Rents: long ones, down the cloth, more the more it is hurt and the further gone. Threads hang across them.
+        float rip = zFbm(p * float3(7.5, 3.1, 7.5) + s3 * 2.3) + (zNoise(p * float3(150.0, 26.0, 150.0)) - 0.5) * 0.09;
+        float at = 0.735 - 0.055 * decay - 0.040 * wounds - 0.03 * worn;
+        open = smoothstep(at, at + 0.012, rip);
+        float fray = smoothstep(at - 0.035, at, rip) * (1.0 - open);
+        float threads = step(0.80, zNoise(p * float3(900.0, 60.0, 900.0))) * open * (1.0 - smoothstep(at + 0.012, at + 0.05, rip));
+        float3 under = mix(float3(0.300, 0.235, 0.200), float3(0.190, 0.205, 0.150), decay) * (0.70 + 0.6 * zNoise(p * 31.0 + s3));
+        albedo = mix(albedo * (1.0 + 0.7 * fray * grainy), under * 0.72, open * (1.0 - threads));
+        height += (1.0 - open) * 0.0016 + fray * 0.0006 * grainy;
+        rough = mix(rough, 0.55, open);
+    }
+    bool flesh = part == 1 || hand;
+    if (flesh || open > 0.0) {
+        float bare = flesh ? 1.0 : open;
+        // Lividity: purple-grey where the blood has pooled, waxy yellow where it has left, green at the worst of it.
+        float pool = zFbm(p * 11.0 + s3 * 0.7), spot = zNoise(p * 64.0 + s3);
+        float3 stain = mix(float3(1.12, 1.03, 0.84), float3(0.62, 0.50, 0.60), smoothstep(0.42, 0.62, pool));
+        stain = mix(stain, float3(0.62, 0.74, 0.46), smoothstep(0.56, 0.74, zNoise(p * 8.0 + 11.0 + s3)) * decay);
+        albedo *= mix(float3(1.0), stain, bare * (0.35 + 0.55 * decay));
+        albedo *= 1.0 - 0.30 * bare * smoothstep(0.62, 0.86, spot);
+        // Veins, thick and thin, dark and a little raised.
+        float v1 = 1.0 - abs(zNoise(p * float3(24.0, 40.0, 24.0) + s3) * 2.0 - 1.0), v2 = 1.0 - abs(zNoise(p * float3(70.0, 95.0, 70.0) + s3) * 2.0 - 1.0);
+        float vein = max(smoothstep(0.90, 0.985, v1), 0.6 * smoothstep(0.93, 0.99, v2)) * (0.25 + 0.75 * decay) * bare;
+        albedo = mix(albedo, albedo * float3(0.42, 0.44, 0.60), vein * 0.75);
+        height += vein * 0.00035;
+        // Sores: a raised rim, a sunk wet middle.
+        float sore = zNoise(p * 38.0 + s3 * 3.1);
+        float rim = smoothstep(0.76, 0.80, sore) * (1.0 - smoothstep(0.82, 0.86, sore)), pit = smoothstep(0.84, 0.88, sore);
+        float how = bare * smoothstep(0.1, 0.6, decay);
+        albedo = mix(albedo, float3(0.17, 0.060, 0.048), (0.55 * rim + 0.85 * pit) * how);
+        height += (rim * 0.0006 - pit * 0.0011) * how;
+        height += (zNoise(p * 520.0) - 0.5) * 0.00022 * near * bare;
+        rough = mix(rough, mix(0.62, 0.36, spot), bare);
+        wet = max(wet, bare * (0.22 + 0.5 * smoothstep(0.45, 0.7, spot) + pit * how));
+    }
+    if (part == 2) {
+        // A cataract, with the blood in the white round it.
+        wet = 1.0;
+        albedo = mix(albedo, float3(0.30, 0.075, 0.055), 0.35 * zNoise(p * 420.0 + s3) * decay);
+        return;
+    }
+    if (part == 3) return;
+    // The wounds `zombieSurface` painted, given a shape: cloth and skin parted, the edge curled up, meat in ridges below.
+    float w = zFbm(p * float3(5.5, 3.4, 5.5) + s3 * 1.7);
+    float th = 0.8 - wounds * 0.17;
+    float lip = smoothstep(th - 0.01, th + 0.02, w) * (1.0 - smoothstep(th + 0.03, th + 0.05, w));
+    float core = smoothstep(th + 0.02, th + 0.06, w), deep = smoothstep(th + 0.05, th + 0.14, w);
+    if (core > 0.0 || lip > 0.0) {
+        float strands = zNoise(p * float3(75.0, 260.0, 75.0) + s3), clot = zNoise(p * 130.0 + s3);
+        float3 meat = mix(float3(0.105, 0.010, 0.009), float3(0.330, 0.062, 0.046), strands);
+        meat = mix(meat, float3(0.42, 0.33, 0.20), smoothstep(0.78, 0.92, clot) * 0.55);          // fat
+        meat = mix(meat, float3(0.030, 0.006, 0.006), smoothstep(0.55, 0.30, clot) * 0.75);         // clotted
+        albedo = mix(albedo, meat, core * (part == 5 ? 0.35 : 0.92));
+        albedo *= 1.0 - 0.30 * deep;
+        height += lip * 0.0022 - core * 0.0045 - deep * 0.0035 + core * (strands - 0.5) * 0.0016;
+        rough = mix(rough, 0.24, core);
+        wet = max(wet, core);
+    }
+    // What has run from them, still wet in the middle of each run.
+    float run = zNoise(float3(p.x * 46.0, p.y * 3.2, p.z * 46.0) + s3 * 1.3) * smoothstep(th - 0.17, th - 0.02, w);
+    float drip = smoothstep(0.50, 0.62, run) * (0.4 + 0.6 * wounds);
+    albedo = mix(albedo, float3(0.060, 0.010, 0.008), saturate(drip) * 0.85);
+    rough = mix(rough, 0.34, saturate(drip));
+    wet = max(wet, saturate(drip) * 0.7);
+}
+
+static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thread float &metal, thread float &specular, thread float &ao,
+                                thread float3 &N, float3 geomN, SceneOut in, float3 armMap, float camDist, float hairCover,
+                                constant FrameUniforms &frame, constant DrawUniforms &draw) {
+    PeopleLook look;
+    look.kind = int(draw.cloak.z + 0.5);
+    look.fine = frame.gfx.x > 2.5;
+    look.near = 1.0 - smoothstep(1.6, 4.5, camDist);
+    look.sheen = 0.0;
+    look.coat = 0.0;
+    look.coatRough = 0.3;
+    look.scatter = 0.0;
+    look.soft = geomN;
+    int kind = look.kind;
+    float lum = peopleLum(albedo);
+    // (Taken here, outside every branch: how the picture changes across a pixel is only known if all of them ask.)
+    // (All but the better steps go without: `fine` is the same for the whole picture, so that is no branch to them.)
+    float3 dpx = 0.0, dpy = 0.0;
+    float edge = 0.0, pixel = 1.0;
+    if (look.fine) {
+        dpx = dfdx(in.world);
+        dpy = dfdy(in.world);
+        edge = kind == PEOPLE_GUN || kind == PEOPLE_HARD ? peopleEdge(N, dpx, dpy) : 0.0;
+        pixel = max(length(dpx), length(dpy));
+    }
+    float height = 0.0;
+    float3 p = in.local;
+    bool dead = draw.zombie.x > 0.0;
+    float wet = 0.0;
+    if (dead && look.fine) {
+        peopleDead(albedo, rough, height, wet, p, look.near, draw);
+        lum = peopleLum(albedo);
+    }
+
+    if (dead && kind == PEOPLE_SKIN) {
+        // (Nothing of the living's: no warmth, no blush. Only a little light carries on inside.)
+        look.scatter = float3(0.10, 0.09, 0.07) * (1.0 - hairCover);
+        look.soft = normalize(mix(geomN, N, 0.5));
+        look.sheen = float3(0.03);
+    } else if (kind == PEOPLE_SKIN) {
+        // Real skin is less orange than the painted kind, and its red comes and goes: over the nose, the cheeks and the
+        // ears, where the blood is near.
+        float3 calm = mix(float3(lum), albedo, 0.75) * float3(0.97, 1.0, 1.04);
+        // Dark skin is brown, not red: painted red it goes the colour of blood, and then black, in a low sun's shade.
+        float deep = 1.0 - smoothstep(0.07, 0.20, lum);
+        float3 brown = float3(calm.r, max(calm.g, calm.r * 0.60), max(calm.b, calm.r * 0.41)) * 1.28 + 0.006;
+        // Lips are painted with a third of the green that skin has, which any light at all turns to lipstick: they are
+        // held to a little redder than the face, and as dark as they were painted.
+        float3 lips = float3(calm.r, max(calm.g, calm.r * 0.47), max(calm.b, calm.r * 0.32));
+        lips *= peopleLum(calm) / max(peopleLum(lips), 1e-4);
+        calm = mix(lips, brown, deep);
+        albedo = mix(calm, albedo, hairCover);
+        rough = mix(clamp(rough, 0.40, 0.72), rough, hairCover);
+        look.scatter = float3(0.170, 0.122, 0.102) * (1.0 - hairCover);
+        look.soft = normalize(mix(geomN, N, 0.35));
+        look.coat = 0.30 * (1.0 - hairCover);
+        look.coatRough = 0.34;
+        look.sheen = float3(0.035) * (1.0 - hairCover);
+        if (look.fine) {
+            float blotch = zNoise(p * 46.0) * 0.6 + zNoise(p * 118.0 + 4.0) * 0.4;
+            albedo *= mix(float3(1.0), mix(float3(0.93, 0.96, 0.99), float3(1.03, 0.99, 0.98), blotch), 1.0 - hairCover);
+            // Oil gathers in patches: some of it shines, the rest is matt.
+            float oil = smoothstep(0.42, 0.66, zNoise(p * 60.0 + 9.0));
+            look.coat *= mix(0.55, 1.35, oil);
+            rough += (0.5 - oil) * 0.08;
+            float show = look.near * (1.0 - smoothstep(0.0004, 0.0011, pixel)) * (1.0 - hairCover);
+            if (show > 0.01) {
+                // Pores: small pits, and the fine net of lines between them.
+                float pits = zNoise(p * 1500.0), net = zNoise(p * float3(760.0, 1050.0, 760.0) + 3.0);
+                height += (smoothstep(0.62, 0.95, pits) * -0.000026 + (net - 0.5) * 0.000034) * show;
+                albedo *= 1.0 - 0.05 * show * smoothstep(0.66, 0.95, pits);
+            }
+        }
+    } else if (kind == PEOPLE_EYES) {
+        // White is not white: it is a wet, faintly pink grey, darker under the upper lid and in the corners.
+        float lid = smoothstep(0.10, 0.62, geomN.y);
+        albedo *= mix(float3(0.80, 0.765, 0.75), float3(0.42, 0.37, 0.35), lid);
+        rough = 0.12;
+        specular = 0.9;
+        look.scatter = float3(0.10, 0.06, 0.05);
+        look.soft = geomN;
+        look.coat = 1.0;
+        look.coatRough = 0.045;
+    } else if (kind == PEOPLE_HAIR) {
+        // Each lock a little lighter or darker than the next.
+        if (look.fine) albedo *= 0.86 + 0.28 * zNoise(p * float3(260.0, 60.0, 260.0));
+        rough = clamp(rough, 0.5, 0.85);
+        specular = 0.25;
+        look.scatter = float3(0.10, 0.07, 0.05);
+    } else if (kind == PEOPLE_CLOTH || kind == PEOPLE_NYLON || kind == PEOPLE_SLEEVE || kind == PEOPLE_GLOVE) {
+        // Nothing woven is darker than soot: lifted at the foot, so its folds and seams show in the shade.
+        albedo = max(albedo, 0.0);
+        albedo += (0.6 * albedo / max(lum, 1e-3) + 0.4) * 0.024 * exp(-lum * 16.0);
+        specular *= 0.55;
+        bool nylon = kind == PEOPLE_NYLON;
+        rough = clamp(rough, nylon ? 0.56 : 0.70, 1.0);
+        look.sheen = mix(float3(peopleLum(albedo)), albedo, 0.6) * (nylon ? 0.35 : 0.75) + (nylon ? 0.006 : 0.010);
+        if (look.fine) {
+            // Faded where the sun and the wash have been, damp and grimy elsewhere.
+            float fade = zNoise(p * 9.0 + 2.0) * 0.6 + zNoise(p * 27.0) * 0.4;
+            albedo *= mix(0.84, 1.14, fade);
+            albedo = mix(albedo, float3(peopleLum(albedo)), 0.10 * fade);
+            if (kind == PEOPLE_SLEEVE || kind == PEOPLE_GLOVE) {
+                // Creases too small for the mesh, across the limb, and lint.
+                float crease = zNoise(p * float3(95.0, 150.0, 95.0)) - 0.5;
+                height += crease * 0.00042 * look.near;
+            }
+            float show = look.near * (1.0 - smoothstep(0.0005, 0.0012, pixel));
+            if (show > 0.01) albedo *= 1.0 + 0.16 * show * (zNoise(p * 1300.0) - 0.5);
+        }
+    } else if (kind == PEOPLE_LEATHER) {
+        albedo += 0.016 * exp(-lum * 30.0);
+        rough = clamp(rough, 0.36, 0.95);
+        look.coat = 0.12;
+        look.coatRough = 0.42;
+        look.sheen = float3(0.012);
+        if (look.fine) {
+            float scuff = smoothstep(0.55, 0.8, zNoise(p * float3(70.0, 190.0, 70.0)));
+            albedo = mix(albedo, albedo * 1.5 + 0.02, scuff * 0.35);
+            rough = mix(rough, 0.8, scuff * 0.5);
+        }
+    } else if (kind == PEOPLE_HARD) {
+        // Moulded plastic and coated metal, scuffed along its edges.
+        albedo += float3(0.0215, 0.0180, 0.0135) * exp(-lum * 30.0) * (1.0 - metal);
+        specular *= 0.75;
+        rough = clamp(rough, 0.28, 0.95);
+        if (look.fine) {
+            float n = zNoise(p * 55.0) * 0.6 + zNoise(p * 210.0) * 0.4;
+            rough = clamp(rough + (n - 0.5) * 0.30, 0.22, 0.95);
+            float wear = smoothstep(90.0, 420.0, edge) * smoothstep(0.35, 0.7, n) * look.near;
+            albedo = mix(albedo, albedo * 1.7 + 0.03, wear * 0.7);
+            float scratch = smoothstep(0.93, 0.99, zNoise(p * float3(240.0, 38.0, 240.0) + n)) * look.near;
+            albedo += scratch * 0.045;
+        }
+    } else if (kind == PEOPLE_GUN) {
+        // Three things to tell apart in a gun's own maps: wood (warm, and no metal), metal, and moulded plastic.
+        float top = max(albedo.r, max(albedo.g, albedo.b)), low = min(albedo.r, min(albedo.g, albedo.b));
+        float warm = (top - low) / max(top, 1e-3) * step(albedo.b, albedo.r);
+        float steel = smoothstep(0.30, 0.62, armMap.b);
+        // (Stained wood is far redder than it is green; a tan or an olive paint is not.)
+        float wood = smoothstep(1.75, 2.35, albedo.r / max(albedo.g, 1e-3)) * smoothstep(0.34, 0.52, warm) * (1.0 - steel) * smoothstep(0.02, 0.05, top);
+        float plastic = (1.0 - steel) * (1.0 - wood);
+        float n = 0.5, fineN = 0.5;
+        if (look.fine) {
+            n = zNoise(p * 26.0) * 0.55 + zNoise(p * 90.0 + 5.0) * 0.45;
+            fineN = zNoise(p * 420.0);
+        }
+        // Oiled walnut: brown, not orange, its grain drawn out along the stock, a rubbed film of oil over it.
+        if (wood > 0.01) {
+            float grain = 0.5;
+            if (look.fine) grain = zNoise(p.zyx * float3(210.0, 150.0, 9.0)) * 0.6 + zNoise(p.zyx * float3(560.0, 420.0, 16.0)) * 0.4;
+            float t = saturate(lum * 4.2) * 0.62 + grain * 0.38;
+            float3 walnut = mix(float3(0.034, 0.0185, 0.0110), float3(0.205, 0.112, 0.058), t * t * 1.15);
+            albedo = mix(albedo, walnut, wood * 0.88);
+            rough = mix(rough, mix(0.58, 0.40, n) + (grain - 0.5) * 0.10, wood);
+            look.coat = wood * 0.32;
+            look.coatRough = 0.24;
+            height += (grain - 0.5) * 0.00007 * wood * look.near;
+        }
+        // Steel under a dull phosphate or anodised coat: it is a mirror all the same, only a blurred, dark one. A gun's
+        // maps give it soot's colour, which reflects nothing.
+        if (steel > 0.01) {
+            // (Lifted, not levelled: the scuffs, pins and dirt painted into them stay as far apart as they were.)
+            float3 own = mix(float3(lum), albedo, 0.7 + 0.3 * smoothstep(0.30, 0.60, warm));     // (brass stays brass)
+            float3 coated = own * 1.5 + float3(0.078, 0.080, 0.085) * mix(0.62, 1.30, n) * exp(-lum * 5.0);
+            albedo = mix(albedo, coated, steel);
+            metal = max(metal, steel * 0.94);
+            float r = mix(0.50, clamp(rough, 0.30, 0.85), 0.65) + (n - 0.5) * 0.30 + (fineN - 0.5) * 0.12;
+            rough = mix(rough, clamp(r, mix(0.28, 0.42, smoothstep(0.16, 0.42, top)), 0.80), steel);   // (bare steel is brushed, no mirror)
+            // The blasted grain under the coat.
+            height += (fineN - 0.5) * 0.000055 * steel * look.near * (1.0 - smoothstep(0.0003, 0.0009, pixel));
+            look.coat = max(look.coat, steel * smoothstep(0.52, 0.72, n) * 0.35);       // where the oil lies
+            look.coatRough = 0.20;
+            // Handled bright along its edges, in patches, and a few long scratches.
+            float wear = smoothstep(45.0, 240.0, edge) * smoothstep(0.26, 0.56, n);
+            if (look.fine) {
+                float line = smoothstep(0.90, 0.985, zNoise(p.zyx * float3(620.0, 760.0, 34.0) + n * 3.0)) * smoothstep(0.45, 0.62, n) * look.near;
+                wear = max(wear, line * 0.5);
+            }
+            albedo = mix(albedo, float3(0.44, 0.43, 0.415), wear * steel * 0.80);
+            rough = mix(rough, 0.30, wear * steel * 0.7);
+        }
+        // Glass-filled nylon: never black, pebbled, polished where a hand has been.
+        if (plastic > 0.01) {
+            albedo = mix(albedo, albedo + 0.028 * exp(-lum * 22.0), plastic);
+            rough = mix(rough, clamp(rough, 0.46, 0.78) + (n - 0.5) * 0.18, plastic);
+            float show = look.near * (1.0 - smoothstep(0.0003, 0.0009, pixel));
+            height += (fineN - 0.5) * 0.00010 * plastic * show;
+            float rub = smoothstep(90.0, 380.0, edge) * smoothstep(0.38, 0.7, n);
+            albedo = mix(albedo, albedo * 1.6 + 0.022, rub * plastic * 0.6);
+        }
+        specular = max(specular, 0.9);
+    }
+    if (dead && look.fine) {
+        look.coat = kind == PEOPLE_EYES ? 0.55 : wet;
+        look.coatRough = kind == PEOPLE_EYES ? 0.16 : 0.22;
+    }
+    if (look.fine) {
+        float3 bent = peopleBump(N, dpx, dpy, height);
+        N = height == 0.0 ? N : bent;
+    }
+    return look;
+}
+
+// A film's own highlight: narrow, colourless, from the same light.
+static float3 peopleFilm(float3 L, float3 radiance, float3 N, float3 V, float rough) {
+    float3 H = normalize(L + V);
+    float NoL = saturate(dot(N, L)), NoH = saturate(dot(N, H)), VoH = saturate(dot(V, H));
+    float a = rough * rough, a2 = a * a;
+    float d = NoH * NoH * (a2 - 1.0) + 1.0;
+    float F = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
+    return radiance * (NoL * a2 / (M_PI_F * d * d + 1e-5) * F * 0.25);
+}
+
+// The sky's light on them in the shade. All of its blue would make navy of every dark cloth, whichever side wears it:
+// most of that is taken out, and a little light put in, on every graphics step alike.
+static float3 peopleShade(float3 ambient, float lum) {
+    return mix(ambient, lum * float3(1.05, 1.0, 0.90), 0.82) * 1.18;
+}
+
+// What is added to the light `scene_fs` has already worked out.
+static float3 peopleLight(PeopleLook look, float3 N, float3 geomN, float3 V, float NoV, float3 albedo, float rough, float shadow, float3 ambient,
+                          float skyVis, float ao, float3 world, float2 uv, texture2d<float> sky, constant FrameUniforms &frame, constant DrawUniforms &draw) {
+    float3 sum = 0.0;
+    float3 L = frame.sunDir;
+    float graze = 1.0 - NoV;
+    float open = skyVis * ao;
+    if (any(look.scatter > 0.0)) {
+        // Light goes in and comes out a little way off, the red of it furthest: so past the shadow's edge skin is still
+        // red, and each colour sees a smoother shape than the bumps on top.
+        float bumpy = dot(N, L), smoothL = dot(look.soft, L);
+        float3 w = look.scatter;
+        float3 lit = saturate((smoothL + w) / ((1.0 + w) * (1.0 + w)));
+        float3 more = max(lit - saturate(float3(bumpy)), float3(-0.12));
+        sum += albedo / M_PI_F * frame.sunColor * more * mix(shadow, 1.0, 0.10);
+        // Thin parts let it through: the ears and the nostrils glow with the sun behind them.
+        float through = pow(saturate(dot(V, -L)), 4.0) * saturate(-smoothL + 0.25) * graze;
+        sum += albedo * float3(1.0, 0.24, 0.12) * frame.sunColor * through * 0.22 * shadow;
+    }
+    if (any(look.sheen > 0.0)) {
+        // Fibres standing off the cloth catch the light from behind and beside.
+        float f = graze * graze * graze;
+        float back = saturate(dot(N, L) * 0.6 + 0.4);
+        sum += look.sheen * f * (ambient * open * 1.6 + frame.sunColor / M_PI_F * back * shadow * 1.1);
+    }
+    if (look.coat > 0.0 && (look.fine || look.kind == PEOPLE_EYES)) {
+        float3 film = look.kind == PEOPLE_SKIN || draw.zombie.x > 0.0 ? N : geomN;
+        sum += look.coat * peopleFilm(L, frame.sunColor * shadow, film, V, look.coatRough);
+        if (look.kind == PEOPLE_EYES) {
+            // An eye always holds the brightest thing in front of it. Seen here as a window of sky up and to one side,
+            // and the line of the lower lid's tears.
+            float3 up = normalize(float3(0.0, 1.0, 0.0) - V * V.y);
+            float3 side = cross(V, up);
+            float3 H = normalize(V + normalize(V * 0.7 + up * 0.75 + side * 0.42));
+            float spot = smoothstep(0.9958, 0.9982, dot(geomN, H));
+            float light = peopleLum(ambient) * open;
+            sum += spot * (light * 3.2 + 0.006);
+            if (look.fine) {
+                float3 R = reflect(-V, geomN);
+                float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) + 0.12, R.z))), level(3.0)).rgb * frame.ambient;
+                sum += env * (0.03 + 0.5 * graze * graze * graze) * open * 0.6;
+            }
+        } else if (look.fine && look.kind == PEOPLE_GUN) {
+            float3 R = reflect(-V, N);
+            float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.9 + 0.1, R.z))), level(look.coatRough * 7.0)).rgb;
+            float F = 0.04 + 0.6 * graze * graze * graze * graze;
+            sum += float3(peopleLum(env)) * F * look.coat * frame.ambient * open * smoothstep(-0.3, 0.2, R.y);
+        }
+    }
+    if (look.kind == PEOPLE_HAIR) {
+        // Light runs along a strand: two bands of it round the head, one white and high, one the hair's own colour and
+        // lower.
+        float3 T = normalize(float3(0.0, 1.0, 0.0) - N * N.y + float3(0.02, 0.0, 0.01));
+        float jitter = look.fine ? (zNoise(float3(uv * float2(120.0, 3.0), 2.0)) - 0.5) * 0.16 : 0.0;
+        float3 H = normalize(L + V);
+        float a = dot(normalize(T + N * (0.06 + jitter)), H), b = dot(normalize(T + N * (-0.12 + jitter)), H);
+        float s1 = pow(sqrt(max(1.0 - a * a, 0.0)), 160.0), s2 = pow(sqrt(max(1.0 - b * b, 0.0)), 28.0);
+        float face = saturate(dot(geomN, L) * 0.7 + 0.3);
+        sum += frame.sunColor * shadow * face * (0.012 * s1 + (albedo * 0.45 + 0.002) * s2);
+        sum += ambient * open * (albedo * 0.4 + 0.002) * pow(sqrt(max(1.0 - T.y * T.y * 0.0 - dot(T, V) * dot(T, V), 0.0)), 10.0) * 0.6;
+    }
+    return sum;
+}

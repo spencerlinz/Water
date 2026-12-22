@@ -201,6 +201,8 @@ static float2 equirect(float3 d) {
     return float2(atan2(d.x, -d.z) / (2.0 * M_PI_F) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / M_PI_F);
 }
 
+#include "Gfx/Haze.msl"
+
 static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
                       constant FrameUniforms &frame, depth2d_array<float> map) {
     int cascade = camDist < frame.shadowParams.x ? 0 : 1;
@@ -209,7 +211,8 @@ static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
     float4 lp = frame.shadow[cascade] * float4(p, 1.0);
     float3 s = lp.xyz / lp.w;
     float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
-    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float cloud = cloudShade(world, frame);   // Gfx/Haze.msl: a cloud's shadow drifting over the land
+    if (any(uv < 0.0) || any(uv > 1.0)) return cloud;
     float texel = 1.0 / float(map.get_width());
     float sum = 0.0;
     float depthBias = frame.shadowDepthBias[cascade];
@@ -224,24 +227,7 @@ static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
         float2 e = abs(uv * 2.0 - 1.0);
         result = mix(result, 1.0, smoothstep(0.75, 0.98, max(e.x, e.y)));
     }
-    return result;
-}
-
-// Distance haze. On the big map it thins with height, so the city below the dropship isn't lost in it.
-static float fogAmount(float3 world, float camDist, constant FrameUniforms &frame) {
-    if (frame.heightFog.z > 0.5) {
-        float k = frame.heightFog.y;
-        float y0 = frame.cameraPos.y, y1 = world.y;
-        float dy = y1 - y0;
-        float e0 = exp(-k * y0);
-        float avg = abs(dy) > 0.5 ? (e0 - exp(-k * y1)) / (k * dy) : e0;
-        return 1.0 - exp(-camDist * frame.heightFog.x * max(avg, 0.0));
-    }
-    return 1.0 - exp(-camDist * frame.fogDensity);
-}
-
-static float3 applyFog(float3 color, float3 world, float camDist, constant FrameUniforms &frame) {
-    return mix(color, frame.fogColor, fogAmount(world, camDist, frame));
+    return result * cloud;
 }
 
 // The first-person gun and arms shade each other: their own small, sharp shadow map from the sun.
@@ -301,72 +287,9 @@ static float weatherNoise(float2 p) {
     return mix(mix(weatherHash(i), weatherHash(i + float2(1, 0)), u.x), mix(weatherHash(i + float2(0, 1)), weatherHash(i + float2(1, 1)), u.x), u.y);
 }
 
-// Rings spreading where drops land in standing water: the slope they give its surface, across x and z.
-static float2 rainRipples(float2 p, float t) {
-    const float cell = 0.3;
-    float2 g = floor(p / cell);
-    float2 slope = 0.0;
-    for (int j = -1; j <= 1; ++j) {
-        for (int i = -1; i <= 1; ++i) {
-            float2 c = g + float2(i, j);
-            float h = weatherHash(c), h2 = weatherHash(c + 31.7);
-            float life = fract(t * 1.7 + h * 9.0);
-            float2 d = p - (c + float2(h, h2)) * cell;
-            float r = length(d);
-            float x = (r - life * 0.26) / 0.02;
-            float wave = sin(x * 2.2) * exp(-x * x * 0.3) * (1.0 - life) * (1.0 - life);
-            slope += d / max(r, 1e-3) * wave;
-        }
-    }
-    return slope;
-}
+#include "Gfx/Rain.msl"
 
-// Out in the rain (`frame.weather.x`, how wet): darker and shinier the more it faces up and the more of the sky it sees,
-// the bumps of its texture filled in. On the flat (`puddles`), standing water: near black, mirror-smooth, rippled by the
-// rain near the eye.
-static void rainSurface(thread float3 &albedo, thread float &rough, thread float &specular, thread float3 &N,
-                        float3 geomN, float3 world, float skyVis, float camDist, bool puddles, constant FrameUniforms &frame) {
-    float wet = frame.weather.x * smoothstep(0.3, 0.7, skyVis);
-    if (wet <= 0.001) return;
-    float up = saturate(geomN.y);
-    // Walls take it in runs; what faces up is soaked.
-    float w = wet * mix(0.6, 1.0, up);
-    albedo *= mix(1.0, 0.5, w);
-    albedo = mix(albedo, albedo * albedo * 2.0, w * 0.2);
-    rough = mix(rough, min(rough, mix(0.42, 0.2, up)), w);
-    specular = mix(specular, max(specular, 1.0), w);
-    N = normalize(mix(N, geomN, w * mix(0.3, 0.65, up)));
-    if (!puddles || up < 0.97) return;
-    float n = weatherNoise(world.xz * 0.42) * 0.6 + weatherNoise(world.xz * 1.4 + 7.1) * 0.3 + weatherNoise(world.xz * 5.1) * 0.1;
-    float puddle = smoothstep(0.63, 0.67, n) * saturate(wet * 2.0 - 1.0);
-    if (puddle <= 0.0) return;
-    albedo *= mix(1.0, 0.3, puddle);
-    rough = mix(rough, 0.03, puddle);
-    float3 flat = geomN;
-    if (frame.weather.y > 0.0 && camDist < 35.0) {
-        float2 sl = rainRipples(world.xz, frame.time) * 0.16 * frame.weather.y * (1.0 - camDist / 35.0);
-        flat = normalize(geomN + float3(sl.x, 0.0, sl.y));
-    }
-    N = normalize(mix(N, flat, puddle));
-}
-
-// The street lights near the eye at night (`frame.lampPos`): light with no shadow, falling off with distance and gone at
-// each one's reach.
-static float3 cityLampLight(float3 world, float3 N, float3 V, float NoV, float rough, float3 F0, float3 diffuseColor, float spec,
-                            constant FrameUniforms &frame) {
-    float3 sum = 0.0;
-    int n = int(frame.lampInfo.x);
-    for (int k = 0; k < n; ++k) {
-        float3 d = frame.lampPos[k].xyz - world;
-        float d2 = dot(d, d);
-        float r = frame.lampPos[k].w;
-        if (d2 >= r * r) continue;
-        float fall = 1.0 - d2 / (r * r);
-        fall = fall * fall / (d2 + 1.0);
-        sum += brdf(d * rsqrt(max(d2, 1e-4)), frame.lampColor[k].rgb * fall, N, V, NoV, max(rough, 0.1), F0, diffuseColor, spec);
-    }
-    return sum;
-}
+#include "Gfx/Night.msl"
 
 // Gun lights (`frame.torchPos`): a cone from the lens, soft at its edge, falling off with the square of the distance and
 // gone at its reach. No shadow: the reach is short enough that light through a wall stays a faint spill.
@@ -390,6 +313,9 @@ static float3 torchLight(float3 world, float3 N, float3 V, float NoV, float roug
     }
     return sum;
 }
+
+// The insides of buildings: `roomLight` for anything in one, `roomFinish` for its own floors, walls, ceilings and stairs.
+#include "Gfx/Interiors.msl"
 
 /// The anti-mech suit's glowing seams, at a point on the body as it was bound (x forward, y up, z right, in metres):
 /// a line down the outside of each leg, rings at the knees and the hips, and a band round each upper arm. How much of
@@ -538,6 +464,12 @@ static void zombieSurface(thread float3 &albedo, thread float &rough, thread flo
     rough = mix(rough, 0.3, flesh);
 }
 
+#include "Gfx/MechScreens.msl"
+#include "Gfx/MechCab.msl"
+#include "Gfx/MechNumbers.msl"
+#include "Gfx/Mech.msl"
+#include "Gfx/People.msl"
+
 fragment float4 scene_fs(SceneOut in [[stage_in]],
                          constant FrameUniforms &frame [[buffer(1)]],
                          constant DrawUniforms &draw [[buffer(2)]],
@@ -550,6 +482,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
                          texture2d<float> hairMask [[texture(6)]],
                          texture2d<float> beardMask [[texture(7)]],
                          texture2d<float> emissiveTex [[texture(8)]],
+                         texture2d<float> mechGrunge [[texture(10)]],
+                         texture2d<float> mechDecals [[texture(11)]],
                          bool frontFacing [[front_facing]]) {
     float4 base = albedoTex.sample(linearRepeat, in.uv) * draw.tint;
     if (draw.alphaCut > 0.0 && base.a < draw.alphaCut) discard_fragment();
@@ -629,6 +563,16 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
 
     float3 albedo = base.rgb;
     float sceneSpecular = draw.specular;
+    // A mech: its plates, wear and dirt (Shaders/Gfx/Mech.msl).
+    float3 mechGlow = 0.0;
+    bool mechLit = draw.mech.x > 0.5 && mechSurface(albedo, rough, metal, ao, sceneSpecular, N, mechGlow, in, camDist, draw, frame, emissiveTex, mechGrunge, mechDecals);
+    // Indoors: lit by the room (`room.k` how far in).
+    RoomLight room = roomLight(in.world, normalize(in.normal), N, V, rough, true, frame, sky);
+    in.light.a *= 1.0 - room.k;
+    // Skin, cloth, a gun: what people are made of (Gfx/People.msl).
+    PeopleLook people;
+    bool isPeople = draw.cloak.z > 0.5;
+    if (isPeople) people = peopleSurface(albedo, rough, metal, sceneSpecular, ao, N, normalize(in.normal), in, arm, camDist, hairCover, frame, draw);
     // Out in the rain: wet, and the map's own floors (drawn without a model's baked light) with puddles on them.
     if (frame.weather.x > 0.0 && draw.viewModel < 0.5) {
         rainSurface(albedo, rough, sceneSpecular, N, normalize(in.normal), in.world, in.light.a, camDist,
@@ -646,7 +590,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     if (draw.viewModel > 0.5) shadow *= vmShadowAt(in.world, normalize(in.normal), frame, vmShadowMap);
     color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     bool skin = subsurface > 0.5;
-    if (subsurface > 0.0) {
+    if (subsurface > 0.0 && !isPeople) {
         // Skin: sunlight carries on a little past the shadow line, reddened by the blood under it.
         float NoLs = dot(N, frame.sunDir);
         float bleed = max(saturate((NoLs + 0.45) / 1.45) - saturate(NoLs), 0.0);
@@ -663,11 +607,14 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     if (skin) {
         // Shaded by a blue sky alone skin looks bruised: light scattered under it comes back out warm.
         ambient = mix(ambient, ambientLum * float3(1.07, 0.97, 0.88), 0.75);
+    } else if (isPeople) {
+        ambient = peopleShade(ambient, ambientLum);
     } else if (draw.viewModel > 0.5) {
         // The gun and arms fill the screen: the sky's full blue in their shade reads as purple on tan cloth.
         ambient = mix(ambient, float3(ambientLum), 0.45);
     }
     color += diffuseColor * ambient * skyVis * ao;
+    color += diffuseColor * room.ambient * room.k * ao;
 
     // Cheap environment reflection (split-sum analytic approximation)
     float3 R = reflect(-V, N);
@@ -677,6 +624,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     // What faces down reflects the ground, darker and warmer than the sky: metal gets a horizon line across it.
     float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
     env = mix(env, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, below);
+    if (frame.weather.x > 0.0 && draw.viewModel < 0.5) env = wetHorizon(env, R, normalize(in.normal), frame);
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
     float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
     float4 r = rough * c0 + c1;
@@ -686,12 +634,14 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     // creases (the baked visibility counts twice).
     if (skin) env = float3(dot(env, float3(0.3, 0.6, 0.1))) * 0.6 * skyVis;
     color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * skyVis * ao;
+    color += room.env * (F0 * ab.x + ab.y * spec) * room.k * ao * (skin ? 0.4 : 1.0);
+    if (room.k > 0.0) color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.2), F0, float3(0.0), spec) * room.k * ao;
 
     // Baked interior lamps
     color += diffuseColor * in.light.rgb * ao;
 
     // The street lights at night.
-    if (frame.lampInfo.x > 0.0) color += cityLampLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao;
+    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) color += nightLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao * mix(1.0, room.open, room.k);
     // Gun lights.
     if (frame.torchInfo.x > 0.0) color += torchLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
 
@@ -704,6 +654,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         fall = fall * fall / (1.0 + dist * dist * 0.5);
         if (fall > 0.0) color += brdf(d / max(dist, 1e-3), frame.lightColor[i].rgb * fall, N, V, NoV, rough, F0, diffuseColor, spec);
     }
+
+    if (isPeople) color += peopleLight(people, N, normalize(in.normal), V, NoV, albedo, rough, shadow, ambient, skyVis, ao, in.world, in.uv, sky, frame, draw);
 
     // A faint light round the silhouette, brighter where the surface turns away: how a squadmate stands out a little.
     if (draw.rim.a > 0.0) {
@@ -718,16 +670,20 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     }
     // A model's own light (its emissive texture, `hairChain.w` strong): only ever set on something unskinned. Turned
     // from blue to red as far as `hairChain.y` says (an enemy's GABRIEL bubble, `DrawItem.redGlow`).
-    if (draw.hairChain.w > 0.0) {
+    if (draw.hairChain.w > 0.0 && !mechLit) {
         float3 e = emissiveTex.sample(linearRepeat, in.uv).rgb;
         e = mix(e, float3(e.b, e.g * 0.3, e.r * 0.6), saturate(draw.hairChain.y));
         color += e * draw.hairChain.w;
     }
+    color += mechGlow;
 
     // Distance haze
     color = applyFog(color, in.world, camDist, frame);
+    if (frame.weather.x > 0.0 && draw.useBaked == 0.0 && draw.viewModel < 0.5) return float4(color, wetMirror(normalize(in.normal), in.light.a, false, frame));
     return float4(color, 1.0);
 }
+
+#include "Gfx/MechGlass.msl"
 
 // ------------------------------------------------------------- PHASM's cloak
 
@@ -809,25 +765,9 @@ vertex SkyOut fullscreen_vs(uint vid [[vertex_id]]) {
     return o;
 }
 
-fragment float4 sky_fs(SkyOut in [[stage_in]],
-                       constant FrameUniforms &frame [[buffer(1)]],
-                       texture2d<float> sky [[texture(3)]]) {
-    float4 w = frame.invViewProj * float4(in.ndc, 0.5, 1.0);
-    float3 d = normalize(w.xyz / w.w - frame.cameraPos);
-    float2 uv = equirect(d);
-    // Explicit gradients: the atan2 seam otherwise picks the smallest mip for a column of pixels.
-    float3 c = sky.sample(linearClamp, uv, level(0.0)).rgb;
-    // The source is a tonemapped image; lift the highlights back up a little for bloom.
-    float lum = dot(c, float3(0.3, 0.6, 0.1));
-    c *= 1.0 + 2.5 * smoothstep(0.8, 1.0, lum);
-    if (d.y < 0.0) c = mix(c, frame.fogColor, smoothstep(0.0, -0.05, d.y));
-    // Lightning: the whole cloud lit from inside, brightest toward the strike (`frame.sunDir` while it flashes).
-    if (frame.weather.w > 0.0) {
-        float toward = saturate(dot(d, frame.sunDir));
-        c += (c * 5.0 + float3(0.10, 0.11, 0.14)) * frame.weather.w * (0.35 + 1.6 * toward * toward * toward);
-    }
-    return float4(c * 1.05, 1.0);
-}
+#include "Gfx/Sky.msl"
+#include "Gfx/SkyBake.msl"
+#include "Gfx/SunShafts.msl"
 
 // -------------------------------------------------------------- particles
 
@@ -996,11 +936,13 @@ fragment float ssao_blur_fs(SkyOut in [[stage_in]],
     return sum / 16.0;
 }
 
+// The way from the scene's light to the screen: exposure, the film curve, bloom, temporal anti-aliasing.
+#include "Gfx/Post.msl"
+
 // -------------------------------------------------------------------- bloom
 
 fragment float4 bloom_down_fs(SkyOut in [[stage_in]],
                               constant PostUniforms &post [[buffer(0)]],
-                              constant float &threshold [[buffer(1)]],
                               texture2d<float> src [[texture(0)]]) {
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     float2 t = post.texel;
@@ -1009,11 +951,6 @@ fragment float4 bloom_down_fs(SkyOut in [[stage_in]],
     c += src.sample(linearClamp, uv + t * float2(1, -1)).rgb * 0.1875;
     c += src.sample(linearClamp, uv + t * float2(-1, 1)).rgb * 0.1875;
     c += src.sample(linearClamp, uv + t * float2(1, 1)).rgb * 0.1875;
-    if (threshold > 0.0) {
-        float l = max(c.r, max(c.g, c.b));
-        c *= smoothstep(threshold, threshold * 1.5, l);
-        c = min(c, float3(8.0));
-    }
     return float4(c, 1.0);
 }
 
@@ -1031,10 +968,6 @@ fragment float4 bloom_up_fs(SkyOut in [[stage_in]],
 }
 
 // ---------------------------------------------------------------- composite
-
-static float3 aces(float3 x) {
-    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
-}
 
 // How far inside a digital sight's screen a point on the picture is, 0 outside to 1 a pixel in, the screen being the
 // four corners in `PostUniforms.sightA` and `sightB` in order round it (either way round).
@@ -1099,6 +1032,7 @@ static float3 digitalScreen(float3 c, uint2 px, float on, texture2d<float> mask,
 
 fragment float4 composite_fs(SkyOut in [[stage_in]],
                              constant PostUniforms &post [[buffer(0)]],
+                             constant float4 &eye [[buffer(1)]],
                              texture2d<float> scene [[texture(0)]],
                              texture2d<float> ao [[texture(1)]],
                              texture2d<float> bloom [[texture(2)]],
@@ -1110,31 +1044,34 @@ fragment float4 composite_fs(SkyOut in [[stage_in]],
     float occ = ao.sample(linearClamp, uv).r;
     // The occlusion is the solid scene's: none of it on smoke in front of it (Shaders/Smoke.msl).
     float smoke = smokeCover.sample(linearClamp, uv).r;
-    c *= mix(1.0, occ, post.aoStrength * (1.0 - smoke));
-    c += bloom.sample(linearClamp, uv).rgb * post.bloomStrength;
-    c *= post.exposure;
-    c = aces(c);
-    if (post.sight.x > 0.001) {
-        float2 size = float2(sightMask.get_width(), sightMask.get_height());
-        float cover = sightScreenCover(in.position.xy, size, post);
-        if (cover > 0.0) c = digitalScreen(c, uint2(in.position.xy), cover * post.sight.x, sightMask, depth);
-    }
-
+    c = occlude(c, occ, post.aoStrength * (1.0 - smoke)) * eye.x;
+    // The lens spreads a share of the light past what the film takes well: what the glow has, the bright thing gives.
+    constant PictureLook &look = pictureLook(post.lens.x);
+    c = max(c - overBright(min(c, 60.0), look.glow.x) * look.glow.y, 0.0) + bloom.sample(linearClamp, uv).rgb * look.glow.y;
     float2 q = uv * 2.0 - 1.0;
     float edge = dot(q, q);
-    // From the void: the world drained to a dim violet, brighter where it was bright, lit violet round the edges.
-    if (post.voidLook > 0.001) {
-        float l = dot(c, float3(0.299, 0.587, 0.114));
-        float3 v = float3(0.5, 0.34, 1.0) * pow(l, 2.0) * 0.95 + float3(0.02, 0.0, 0.05);
-        v += float3(0.4, 0.1, 0.9) * saturate(edge * edge * 0.4);
-        c = mix(c, v, post.voidLook * 0.9);
+    c *= 1.0 - cornerShade * edge * edge * 0.5;
+    c = filmic(c, look.low, look.high, eye.w);
+    // What is laid over the picture is mixed in light, not in the screen's encoding.
+    if (post.sight.x > 0.001 || post.voidLook > 0.001 || post.damage > 0.001 || post.flash.a > 0.001) {
+        c = pow(c, float3(2.2));
+        if (post.sight.x > 0.001) {
+            float2 size = float2(sightMask.get_width(), sightMask.get_height());
+            float cover = sightScreenCover(in.position.xy, size, post);
+            if (cover > 0.0) c = digitalScreen(c, uint2(in.position.xy), cover * post.sight.x, sightMask, depth);
+        }
+        // From the void: the world drained to a dim violet, brighter where it was bright, lit violet round the edges.
+        if (post.voidLook > 0.001) {
+            float l = dot(c, float3(0.299, 0.587, 0.114));
+            float3 v = float3(0.5, 0.34, 1.0) * pow(l, 2.0) * 0.95 + float3(0.02, 0.0, 0.05);
+            v += float3(0.4, 0.1, 0.9) * saturate(edge * edge * 0.4);
+            c = mix(c, v, post.voidLook * 0.9);
+        }
+        c = mix(c, float3(0.65, 0.02, 0.0), post.damage * saturate(edge * edge * 0.55));
+        c = mix(c, post.flash.rgb, post.flash.a);
+        c = pow(max(c, 0.0), float3(1.0 / 2.2));
     }
-    c *= 1.0 - post.vignette * edge * edge * 0.5;
-    c = mix(c, float3(0.65, 0.02, 0.0), post.damage * saturate(edge * edge * 0.55));
-    c = mix(c, post.flash.rgb, post.flash.a);
-    c = pow(c, float3(1.0 / 2.2));
-    // luma in alpha for FXAA
-    return float4(c, dot(c, float3(0.299, 0.587, 0.114)));
+    return float4(c, 1.0);
 }
 
 fragment float4 fxaa_fs(SkyOut in [[stage_in]],
@@ -1142,15 +1079,24 @@ fragment float4 fxaa_fs(SkyOut in [[stage_in]],
                         texture2d<float> src [[texture(0)]]) {
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     float2 t = post.texel;
-    float4 m = src.sample(linearClamp, uv);
-    float lM = m.a;
-    float lNW = src.sample(linearClamp, uv + t * float2(-1, -1)).a;
-    float lNE = src.sample(linearClamp, uv + t * float2(1, -1)).a;
-    float lSW = src.sample(linearClamp, uv + t * float2(-1, 1)).a;
-    float lSE = src.sample(linearClamp, uv + t * float2(1, 1)).a;
+    float3 m = src.sample(linearClamp, uv).rgb;
+    float3 dither = ditherStep(in.position.xy, post.lens.y);
+    const float3 lum = float3(0.299, 0.587, 0.114);
+    float lM = dot(m, lum);
+    float3 cNW = src.sample(linearClamp, uv + t * float2(-1, -1)).rgb;
+    float lNW = dot(cNW, lum);
+    float3 cNE = src.sample(linearClamp, uv + t * float2(1, -1)).rgb;
+    float lNE = dot(cNE, lum);
+    float3 cSW = src.sample(linearClamp, uv + t * float2(-1, 1)).rgb;
+    float lSW = dot(cSW, lum);
+    float3 cSE = src.sample(linearClamp, uv + t * float2(1, 1)).rgb;
+    float lSE = dot(cSE, lum);
     float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
     float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
-    if (lMax - lMin < max(0.03, lMax * 0.1)) return float4(m.rgb, 1.0);
+    if (lMax - lMin < max(0.03, lMax * 0.1)) {
+        // No edge here: what drawing smaller than the screen softens is given back a little.
+        return float4(m + (m - (cNW + cNE + cSW + cSE) * 0.25) * 0.3 + dither, 1.0);
+    }
     float2 dir = float2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
     float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
     float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
@@ -1159,8 +1105,8 @@ fragment float4 fxaa_fs(SkyOut in [[stage_in]],
                     + src.sample(linearClamp, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
     float3 b = a * 0.5 + 0.25 * (src.sample(linearClamp, uv - dir * 0.5).rgb
                                + src.sample(linearClamp, uv + dir * 0.5).rgb);
-    float lB = dot(b, float3(0.299, 0.587, 0.114));
-    return float4((lB < lMin || lB > lMax) ? a : b, 1.0);
+    float lB = dot(b, lum);
+    return float4(((lB < lMin || lB > lMax) ? a : b) + dither, 1.0);
 }
 
 // ----------------------------------------------------------------------- UI
@@ -1192,7 +1138,7 @@ fragment float4 ui_fs(UIOut in [[stage_in]], texture2d<float> atlas [[texture(0)
 fragment float4 ui_image_fs(UIOut in [[stage_in]], texture2d<float> image [[texture(0)]]) {
     float4 c = image.sample(linearClamp, in.uv);
     if (c.a <= 0.001) return float4(0.0);
-    float3 rgb = pow(aces(c.rgb / c.a), float3(1.0 / 2.2)) * in.color.rgb;
+    float3 rgb = filmic(c.rgb / c.a) * in.color.rgb;
     return float4(rgb, 1.0) * saturate(c.a) * in.color.a;
 }
 
@@ -1212,6 +1158,9 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float3 toCam = frame.cameraPos - world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
+    // Indoors: lit by the room, and out of the rain.
+    RoomLight room = roomLight(world, geomN, N, V, rough, false, frame, sky);
+    if (room.k > 0.0) skyVis = 0.0;
     if (frame.weather.x > 0.0) rainSurface(albedo, rough, specular, N, geomN, world, skyVis, camDist, true, frame);
     float NoV = clamp(dot(N, V), 1e-3, 1.0);
     float3 F0 = mix(float3(0.04 * specular), albedo, metal);
@@ -1219,8 +1168,15 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float spec = mix(specular, 1.0, metal);
     float shadow = shadowAt(world, geomN, frame.sunDir, camDist, frame, shadowMap);
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
-    if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl;
+    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) {
+        color += nightLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl * room.open;
+        // Wet through, a road shows the lamps down the street.
+        if (room.k <= 0.0 && rough < 0.4 && N.y > 0.5 && frame.lampInfo.x > 0.0) {
+            color += nightGleam(world, reflect(-V, N), rough, frame) * (F0 + (1.0 - F0) * pow(1.0 - NoV, 5.0)) * occl;
+        }
+    }
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
+    if (room.k > 0.0) return applyFog(color + roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V, frame.gfx.x > 1.5) * occl, world, camDist, frame);
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += diffuseColor * ambient * skyVis * occl;
     float3 R = reflect(-V, N);
@@ -1228,6 +1184,7 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.45);
     float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
     env = mix(env, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, below);
+    if (frame.weather.x > 0.0) env = wetHorizon(env, R, geomN, frame);
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
     float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
     float4 r = rough * c0 + c1;
@@ -1269,7 +1226,7 @@ static float wetness(float3 world, constant CityUniforms &city, texture2d<float>
 static void wetten(thread float3 &albedo, thread float &rough, float wet) {
     albedo *= mix(1.0, 0.55, wet);
     albedo = mix(albedo, albedo * albedo * 2.2, wet * 0.25);
-    rough = mix(rough, 0.22, wet);
+    rough = mix(rough, 0.38, wet);
 }
 
 // ------------------------------------------------------------ holes blown through walls (Game/Destruction.swift)
@@ -1532,10 +1489,16 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
                    thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
                    thread float &occl, thread float3 &emit);
 
+// Gfx/Towers.msl: the windows of the buildings seen from afar.
+static float4 towerWindows(CityOut in, float3 Ng, uint fac, uint mat, constant FrameUniforms &frame, constant CityUniforms &city,
+                           texture2d<float> sky, depth2d_array<float> shadowMap, thread float3 &albedo);
+#include "Gfx/Ground.msl"
+#include "Gfx/Walls.msl"
+
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
-                        texture2d<float> waterLevels, float soot);
+                        texture2d<float> waterLevels, texture2d_array<float> wallTex, float soot);
 
 fragment float4 city_fs(CityOut in [[stage_in]],
                         constant FrameUniforms &frame [[buffer(1)]],
@@ -1546,8 +1509,13 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         texture2d<float> sky [[texture(3)]],
                         depth2d_array<float> shadowMap [[texture(4)]],
                         texture2d_array<float> artArr [[texture(7)]],
-                        texture2d<float> waterLevels [[texture(8)]]) {
-    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, 0.0);
+                        texture2d<float> waterLevels [[texture(8)]],
+                        texture2d_array<float> groundA [[texture(20)]],
+                        texture2d_array<float> groundB [[texture(21)]],
+                        texture2d<float> groundNoise [[texture(22)]],
+                        texture2d_array<float> wallTex [[texture(24)]]) {
+    if (groundIsRock(in.info, city)) return groundRockShade(in, frame, city, sky, shadowMap, waterLevels, 0.0, groundA, groundB, groundNoise);
+    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, wallTex, 0.0);
 }
 
 // The same, for a chunk with holes blown in its walls: what is in one is left out (or, on a building's outside drawn from
@@ -1563,19 +1531,20 @@ fragment float4 city_holes_fs(CityOut in [[stage_in]],
                               texture2d<float> sky [[texture(3)]],
                               depth2d_array<float> shadowMap [[texture(4)]],
                               texture2d_array<float> artArr [[texture(7)]],
-                              texture2d<float> waterLevels [[texture(8)]]) {
+                              texture2d<float> waterLevels [[texture(8)]],
+                              texture2d_array<float> wallTex [[texture(24)]]) {
     float soot;
     if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) {
         if ((holeList[0] & HOLE_DARKEN) == 0u) discard_fragment();
         soot = 0.97;
     }
-    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, soot);
+    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, wallTex, soot);
 }
 
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
-                        texture2d<float> waterLevels, float soot) {
+                        texture2d<float> waterLevels, texture2d_array<float> wallTex, float soot) {
     // Mech Royale: bombed flat, it is charred through, with embers in it.
     float burnt = hexRuin(in.world, frame);
     soot = max(soot, 0.94 * burnt);
@@ -1584,19 +1553,44 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     uint fac = (in.info >> 16) & 0xFFu;
     float3 Ng = normalize(in.normal);
     bool side = abs(Ng.y) < 0.5;
-    float4 mp = city.mat[mat];
-    float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
-    float3 albedo = albedoArr.sample(linearRepeat, tuv, mat).rgb * city.tint[tint].rgb;
-    float3 arm = armArr.sample(linearRepeat, tuv, mat).rgb;
-    float3 ts = normalArr.sample(linearRepeat, tuv, mat).xyz * 2.0 - 1.0;
-    float3 N = perturb(Ng, in.world, tuv, ts, mp.z);
-    float occl = arm.r;
-    float rough = clamp(arm.g * mp.y, 0.06, 1.0);
-    float metal = clamp(arm.b, 0.0, 1.0);
-    float specular = mp.w;
+    float nook = 1.0;
+    if ((fac & 15u) == 0u) {
+        // The inside of a building has finishes and light of its own (Gfx/Interiors.msl).
+        float3 albedo, N, emit = float3(0.0);
+        float rough, metal, specular, occl;
+        if (roomFinish(in.world, Ng, in.uv, in.facade, mat, tint, fac >> 4, city.tint[tint].rgb, frame, albedo, N, rough, metal, specular, occl, emit, nook)) {
+            wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
+            if (soot > 0.0) {
+                scorch(albedo, rough, specular, soot);
+                emit *= 1.0 - soot;
+            }
+            if (burnt > 0.0) emit += emberGlow(in.world, frame.time) * burnt;
+            return float4(roomShade(albedo, rough, metal, specular, occl, emit, N, in.world, Ng, frame, sky, shadowMap), 1.0);
+        }
+    }
+    float3 albedo, N;
+    float occl, rough, metal, specular;
+    if (wallTakes(mat, side || (fac & 15u) == 15u ? fac & 15u : 0u, in.facade, in.ao, in.world.y, Ng.y)) {
+        // What a building's outside is made of (Gfx/Walls.msl).
+        wallSurface(in.world, Ng, in.uv, in.facade, side ? fac & 15u : 0u, mat, tint, false, in.ao, frame, city, wallTex,
+                    albedo, N, rough, metal, specular, occl);
+    } else {
+        float4 mp = city.mat[mat];
+        float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
+        albedo = albedoArr.sample(linearRepeat, tuv, mat).rgb * city.tint[tint].rgb;
+        float3 arm = armArr.sample(linearRepeat, tuv, mat).rgb;
+        float3 ts = normalArr.sample(linearRepeat, tuv, mat).xyz * 2.0 - 1.0;
+        N = perturb(Ng, in.world, tuv, ts, mp.z);
+        occl = arm.r;
+        rough = clamp(arm.g * mp.y, 0.06, 1.0);
+        metal = clamp(arm.b, 0.0, 1.0);
+        specular = mp.w;
+    }
 
     uint style = fac & 15u;
     float3 emit = float3(0.0);
+    float4 windows = 0.0;
+    occl *= nook;
     if (style == 15u && side) {
         // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
         uint mask = fac >> 4;
@@ -1608,9 +1602,10 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
             rough = 0.8;
             metal = 0.0;
             specular = 0.5;
+            if (frame.nightInfo.y > 0.0) emit += nightArt(albedo, tint, in.world, frame);
         }
     } else if (style != 0u && side) {
-        facadeSurface(in.world, Ng, in.uv, in.facade, fac, mat, frame, city, sky, albedo, N, rough, metal, specular, occl, emit);
+        windows = towerWindows(in, Ng, fac, mat, frame, city, sky, shadowMap, albedo) * (1.0 - soot);
     }
     if (style == 0u) wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     if (soot > 0.0) {
@@ -1624,20 +1619,24 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
         float top = max(max(albedo.r, albedo.g), albedo.b);
         bool white = top - min(min(albedo.r, albedo.g), albedo.b) < 0.12 * top;
         if (white) {
-            emit += float3(1.0, 0.78, 0.5) * 14.0 * smoothstep(0.4, 0.6, frame.weather.z);
+            if (frame.weather.z > 0.4) emit += nightLens(in.world, frame) * smoothstep(0.4, 0.6, frame.weather.z);
         } else {
-            emit += albedo / max(top, 0.02) * (1.5 + 5.0 * frame.weather.z);
+            emit += nightSignal(in.world, albedo, frame);
         }
     }
     float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
+    color = color * (1.0 - windows.a) + windows.rgb;
     if (any(emit != 0.0)) {
         // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).
         float camDist = length(frame.cameraPos - in.world);
-        float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+        float keep = 1.0 - fogAmount(in.world, camDist, frame);
         color += emit * keep;
     }
+    if (frame.weather.x > 0.0 && style == 0u) return float4(color, wetMirror(Ng, in.ao, false, frame));
     return float4(color, 1.0);
 }
+
+#include "Gfx/Towers.msl"
 
 // ------------------------------------------------------------------- terrain
 
@@ -1748,6 +1747,8 @@ static GroundSample groundSample(uint type, float2 xz, bool steep, float rockMix
     return s;
 }
 
+#include "Gfx/FarGround.msl"
+
 fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            constant FrameUniforms &frame [[buffer(1)]],
                            constant CityUniforms &city [[buffer(3)]],
@@ -1757,9 +1758,13 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            texture2d<float> sky [[texture(3)]],
                            depth2d_array<float> shadowMap [[texture(4)]],
                            texture2d<float> cover [[texture(6)]],
-                           texture2d<float> waterLevels [[texture(8)]]) {
+                           texture2d<float> waterLevels [[texture(8)]],
+                           texture2d_array<float> groundA [[texture(20)]],
+                           texture2d_array<float> groundB [[texture(21)]],
+                           texture2d<float> groundNoise [[texture(22)]]) {
     float3 Ng = normalize(in.normal);
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
+    float wild = 0.0;       // how much of this point is natural ground (Gfx/Ground.msl) rather than paved
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
     float2 fl = floor(c);
     float2 f = c - fl;
@@ -1767,6 +1772,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     int size = int(cover.get_width());
     uint ids[4];
     float vis = 1.0;
+    bool beyond = false;
     if (i0.x >= 0 && i0.y >= 0 && i0.x + 1 < size && i0.y + 1 < size) {
         float2 a = cover.read(uint2(i0)).rg, b = cover.read(uint2(i0 + int2(1, 0))).rg;
         float2 cc = cover.read(uint2(i0 + int2(0, 1))).rg, d = cover.read(uint2(i0 + int2(1, 1))).rg;
@@ -1775,15 +1781,21 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         vis = mix(mix(a.g, b.g, f.x), mix(cc.g, d.g, f.x), f.y);
     } else {
         // Past the edge of the map: cedar and dry grass.
-        float n = hash21(floor(in.world.xz / 90.0));
-        uint t = n > 0.45 ? 2u : 1u;
+        uint t = farWoods(in.world.xz) > 0.5 ? 2u : 1u;
         ids[0] = t; ids[1] = t; ids[2] = t; ids[3] = t;
+        beyond = true;
     }
-    // How much of it is street (asphalt, sidewalk, plaza, parking): lit by street lights at night.
-    float street = 0.0;
-    for (int k = 0; k < 4; ++k) street += (ids[k] == 4u || ids[k] == 5u || ids[k] == 6u || ids[k] == 13u) ? 0.25 : 0.0;
     GroundSample s;
-    if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
+    if (!groundPaved(ids[0]) && !groundPaved(ids[1]) && !groundPaved(ids[2]) && !groundPaved(ids[3])) {
+        s.albedo = 0.0; s.arm = 0.0; s.ts = float3(0.0, 0.0, 1.0);
+        wild = 1.0;
+        // Well past the edge and far off, all there is to see is the fields' own colours (`farGround`): no grain under them.
+        float2 edge = abs(in.world.xz);
+        if (beyond && max(edge.x, edge.y) + city.coverOrigin.x > 90.0 && distance_squared(frame.cameraPos, in.world) > 900.0 * 900.0) {
+            s.albedo = 0.11; s.arm = float3(1.0, 1.0, 0.0);
+            wild = 0.0;
+        }
+    } else if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
         s = groundSample(ids[0], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
     } else {
         float w[4] = {(1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y};
@@ -1792,15 +1804,35 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         s.albedo = 0.0; s.arm = 0.0; s.ts = 0.0;
         for (int k = 0; k < 4; ++k) {
             float wk = pow(w[k], 4.0);
+            if (!groundPaved(ids[k])) { wild += wk; continue; }
             GroundSample q = groundSample(ids[k], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
             s.albedo += q.albedo * wk; s.arm += q.arm * wk; s.ts += q.ts * wk;
             total += wk;
         }
-        s.albedo /= total; s.arm /= total; s.ts /= total;
+        wild /= total + wild;
+        total = max(total, 1e-6);
+        s.albedo /= total; s.arm /= total; s.ts = s.ts / total + float3(0.0, 0.0, 1e-4);
     }
     float2 tuv = in.world.xz / 4.0;
     float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
     float rough = clamp(s.arm.g, 0.3, 1.0);
+    // Nothing paved lies on a rock face.
+    if (!beyond) wild = max(wild, groundSteep(Ng));
+    float3 acrossX = dfdx(in.world), acrossY = dfdy(in.world);
+    if (wild > 0.0) {
+        GroundCover where = {city.coverOrigin, city.coverCell, city.tint[uint(city.ground[0].y)].rgb, city.tint[uint(city.ground[1].y)].rgb, float3(0.86), float3(1.0)};
+        GroundSurface g = naturalGround(in.world, acrossX, acrossY, Ng, 255u, frame, where, cover, groundA, groundB, groundNoise);
+        s.albedo = mix(s.albedo, g.albedo, wild);
+        s.arm.r = mix(s.arm.r, g.occl, wild);
+        rough = mix(rough, g.rough, wild);
+        N = normalize(mix(N, g.N, wild));
+    }
+    if (beyond) {
+        // Gfx/FarGround.msl: over the ground's own grain, fields, woods and suburbs to the horizon.
+        s.arm.g = rough;
+        farGround(s, in.world, city, frame);
+        rough = clamp(s.arm.g, 0.3, 1.0);
+    }
     wetten(s.albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     // Mech Royale: bombed ground, scorched black with embers in it.
     float burnt = hexRuin(in.world, frame);
@@ -1808,17 +1840,11 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         s.albedo *= 1.0 - 0.85 * burnt;
         rough = mix(rough, 1.0, burnt);
     }
+    bool natural = beyond || wild > 0.5;    // earth and grass, which drink the rain, not paving
+    rough = soaksRain(rough, natural, frame);
     float3 ground = shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap);
     if (burnt > 0.0) ground += emberGlow(in.world, frame.time) * burnt * 0.7;
-    // At night, the streets further off than the street lights drawn one by one (`frame.lampPos`): lit as they are on
-    // average, warm, and fogged as the rest.
-    if (street > 0.0 && frame.weather.z >= 0.5) {
-        float camDist = length(frame.cameraPos - in.world);
-        float far = smoothstep(55.0, 130.0, camDist) * smoothstep(0.5, 0.8, frame.weather.z);
-        float keep = 1.0 - fogAmount(in.world, camDist, frame);
-        float pools = 0.55 + 0.45 * weatherNoise(in.world.xz / 26.0);
-        ground += s.albedo * float3(1.0, 0.72, 0.45) * (0.9 * street * far * keep * pools);
-    }
+    if (frame.weather.x > 0.0) return float4(ground, wetMirror(Ng, vis, natural, frame));
     return float4(ground, 1.0);
 }
 
@@ -1862,3 +1888,6 @@ fragment float4 resample_fs(SkyOut in [[stage_in]],
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     return src.sample(linearClamp, uv, level(lod));
 }
+
+#include "Gfx/Neon.msl"
+#include "Gfx/NightAir.msl"

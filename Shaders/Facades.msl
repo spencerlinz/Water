@@ -30,6 +30,8 @@ static float3 facadeNormal(uint n) {
                   float(as_type<char>(uchar((n >> 16) & 0xFFu)))) / 127.0;
 }
 
+static bool windowGone(uint info, float d);
+
 vertex FacadeOut facade_vs(uint vid [[vertex_id]],
                            constant FacadeVertex *verts [[buffer(0)]],
                            constant FrameUniforms &frame [[buffer(1)]]) {
@@ -42,6 +44,7 @@ vertex FacadeOut facade_vs(uint vid [[vertex_id]],
     o.uv = float2(v.u, v.v);
     o.ao = float((v.nrm >> 24) & 0xFFu) / 255.0;
     o.info = v.info;
+    if (windowGone(v.info, length(frame.cameraPos - o.world))) o.position = float4(0.0, 0.0, -2.0, 1.0);
     return o;
 }
 
@@ -91,7 +94,8 @@ static float facadeNoise2(float2 p) {
 static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 &fade,
                            constant float4 *uniforms, texture2d_array<float> albedoArr, texture2d_array<float> normalArr,
                            texture2d_array<float> armArr, texture2d<float> sky, depth2d_array<float> shadowMap,
-                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, float soot);
+                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, texture2d<float> signs,
+                           texture2d_array<float> wallTex, float soot);
 
 // `uniforms`: paint colours [0, 16), each kit layer's mean brightness [16, 32) in x.
 fragment float4 facade_fs(FacadeOut in [[stage_in]],
@@ -106,8 +110,10 @@ fragment float4 facade_fs(FacadeOut in [[stage_in]],
                           depth2d_array<float> shadowMap [[texture(4)]],
                           texture2d_array<float> kitAlbedo [[texture(8)]],
                           texture2d_array<float> kitNormal [[texture(9)]],
-                          texture2d_array<float> kitArm [[texture(10)]]) {
-    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, 0.0);
+                          texture2d_array<float> kitArm [[texture(10)]],
+                          texture2d<float> signs [[texture(11)]],
+                          texture2d_array<float> wallTex [[texture(24)]]) {
+    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, signs, wallTex, 0.0);
 }
 
 // The same, for a cell or chunk with a hole blown in a wall: what is fixed to the wall in the hole goes with it.
@@ -125,16 +131,23 @@ fragment float4 facade_holes_fs(FacadeOut in [[stage_in]],
                                 depth2d_array<float> shadowMap [[texture(4)]],
                                 texture2d_array<float> kitAlbedo [[texture(8)]],
                                 texture2d_array<float> kitNormal [[texture(9)]],
-                                texture2d_array<float> kitArm [[texture(10)]]) {
+                                texture2d_array<float> kitArm [[texture(10)]],
+                          texture2d<float> signs [[texture(11)]],
+                          texture2d_array<float> wallTex [[texture(24)]]) {
     float soot;
     if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) discard_fragment();
-    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, soot);
+    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, signs, wallTex, soot);
 }
+
+// The window units and shop fronts (Game/Windows.swift).
+#include "Gfx/WindowTable.msl"
+#include "Gfx/Windows.msl"
 
 static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 &fade,
                            constant float4 *uniforms, texture2d_array<float> albedoArr, texture2d_array<float> normalArr,
                            texture2d_array<float> armArr, texture2d<float> sky, depth2d_array<float> shadowMap,
-                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, float soot) {
+                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, texture2d<float> signs,
+                           texture2d_array<float> wallTex, float soot) {
     // Mech Royale: bombed flat, charred through (`hexRuin`).
     soot = max(soot, 0.94 * hexRuin(in.world, frame));
     float camDist = length(frame.cameraPos - in.world);
@@ -144,6 +157,7 @@ static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant
         float n = facadeDither(in.position.xy);
         if (fade.z < 1.5 ? n < t : n >= t) discard_fragment();
     }
+    if ((in.info & 0x20000u) != 0u) return windowJoinery(in, frame, city, uniforms, albedoArr, normalArr, sky, shadowMap, signs, soot);
     float3 Ng = normalize(in.normal);
     uint layer = in.info & 0xFFu;
     uint paint = (in.info >> 8) & 0xFFu;
@@ -162,6 +176,11 @@ static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant
             float rel = facadeLum(albedo) / max(uniforms[16 + layer].x, 0.01);
             albedo = uniforms[paint].rgb * clamp(rel, 0.4, 1.25);
         }
+    } else if (layer == 0u || layer == 9u || layer == 10u || layer == 12u || layer == 17u || layer == 18u || layer == 22u) {
+        // Mouldings, sills, caps and corner boards: the walls' own stone, paint and metal (Gfx/Walls.msl).
+        float r, m, s, o;
+        wallSurface(in.world, Ng, in.uv, float2(0.5, 0.37), 0u, layer, paint, true, in.ao, frame, city, wallTex, albedo, N, r, m, s, o);
+        arm = float3(o, r, m);
     } else {
         // The city's materials, as on its own boxes.
         bool side = abs(Ng.y) < 0.5;
@@ -271,16 +290,18 @@ static float4 facadeGlass(float3 N, float3 V, float3 world, float3 tint, float c
 }
 
 static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, texture2d<float> sky,
-                               depth2d_array<float> shadowMap);
+                               depth2d_array<float> shadowMap, constant float4 *paints, texture2d<float> signs);
 
 fragment float4 facade_glass_fs(FacadeOut in [[stage_in]],
                                 constant FrameUniforms &frame [[buffer(1)]],
                                 constant CityUniforms &city [[buffer(3)]],
+                                constant float4 *paints [[buffer(6)]],
                                 texture2d<float> sky [[texture(3)]],
-                                depth2d_array<float> shadowMap [[texture(4)]]) {
+                                depth2d_array<float> shadowMap [[texture(4)]],
+                                texture2d<float> signs [[texture(11)]]) {
     // Mech Royale: bombed, every window is blown out.
     if (hexRuin(in.world, frame) > 0.3) discard_fragment();
-    return facadeGlassShade(in, frame, city, sky, shadowMap);
+    return facadeGlassShade(in, frame, city, sky, shadowMap, paints, signs);
 }
 
 // The same, where a hole has been blown in a wall: the glass and grime in it are gone.
@@ -289,19 +310,22 @@ fragment float4 facade_glass_holes_fs(FacadeOut in [[stage_in]],
                                       constant CityUniforms &city [[buffer(3)]],
                                       constant WallHoleGPU *holes [[buffer(12)]],
                                       constant uint *holeList [[buffer(13)]],
+                                      constant float4 *paints [[buffer(6)]],
                                       texture2d<float> sky [[texture(3)]],
-                                      depth2d_array<float> shadowMap [[texture(4)]]) {
+                                      depth2d_array<float> shadowMap [[texture(4)]],
+                                      texture2d<float> signs [[texture(11)]]) {
     float soot;
     if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) discard_fragment();
-    float4 c = facadeGlassShade(in, frame, city, sky, shadowMap);
+    float4 c = facadeGlassShade(in, frame, city, sky, shadowMap, paints, signs);
     // Sooted round it: darker, and what was clear glass now a smudge.
     if (soot > 0.0) c = float4(c.rgb * (1.0 - 0.8 * soot), mix(c.a, 1.0, soot * 0.6));
     return c;
 }
 
 static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, texture2d<float> sky,
-                               depth2d_array<float> shadowMap) {
+                               depth2d_array<float> shadowMap, constant float4 *paints, texture2d<float> signs) {
     uint kind = in.info & 0xFFu;
+    if (kind >= 0x40u) return windowGlass(in, frame, city, paints, sky, shadowMap, signs);
     uint glassIdx = (in.info >> 8) & 7u;
     uint look = (in.info >> 16) & 0xFFu;
     float seed = float((in.info >> 24) & 0xFFu);
@@ -310,7 +334,7 @@ static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, cons
     float3 V = toCam / max(camDist, 1e-4);
     float3 Ng = normalize(in.normal);
     // How much of what's drawn here the haze has already swallowed.
-    float fogged = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+    float fogged = 1.0 - fogAmount(in.world, camDist, frame);
 
     if (kind != 0u) {
         // Weathering: darkens the wall under it.
@@ -348,10 +372,13 @@ static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, cons
     float h1 = facadeHash(seed * 1.31 + floor(in.uv.x * 2.0) * 7.0 + floor(in.uv.y * 2.0) * 3.0);
     float3 right = float3(Ng.z, 0.0, -Ng.x);
     float3 N = normalize(Ng + right * (h1 - 0.5) * 0.012 + float3(0.0, (facadeHash(h1 * 9.0) - 0.5) * 0.012, 0.0));
+    float beads = frame.weather.y > 0.0 ? rainOnGlass(N, Ng, in.world, in.ao, camDist, frame) : 0.0;
     bool shop = (look & 8u) != 0u;
     float4 g = facadeGlass(N, V, in.world, normalize(tint + 0.3) * 0.9, 0.0, shop ? 0.02 : 0.05, seed, frame, sky, shadowMap);
     float3 color = g.rgb;
     float alpha = g.a;
+    color += beads * 0.3 * (1.0 - alpha) * skyAmbient(Ng, sky) * frame.ambient;
+    alpha += beads * 0.22 * (1.0 - alpha);
     // A film of dirt: the glass is never quite clear.
     float dirt = 0.03 + 0.05 * facadeNoise2(in.uv * float2(5.0, 3.0) + seed) + 0.06 * smoothstep(0.75, 1.0, 1.0 - in.uv.y);
     if (shop) dirt *= 0.4;
@@ -593,3 +620,5 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
         emit += max(street - skyEnv, float3(-1.0)) * F * frame.ambient;
     }
 }
+
+#include "Gfx/Doors.msl"

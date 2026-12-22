@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 94
+    static let version: UInt8 = 96
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -447,12 +447,15 @@ struct LootSyncPacket: Equatable {
     var holes: [WallHole] = []
     /// What of each building has come down (`GameCollapse.swift`), after the holes.
     var buildings: [BuildingDown] = []
+    /// And the doors that aren't shut and whole (`GameDoors.swift`), after those.
+    var doors: [DoorRecord] = []
 
     /// Items to a packet: about a thousand bytes. Wrecks and holes likewise, and buildings.
     static let perPart = 40
     static let wrecksPerPart = 220
     static let holesPerPart = 26
     static let buildingBytesPerPart = 1000
+    static let doorsPerPart = 250
 
     func encode() -> Data {
         var w = ByteWriter(kind: .lootSync)
@@ -476,9 +479,16 @@ struct LootSyncPacket: Equatable {
         w.u8(UInt8(clamping: holes.count))
         for h in holes.prefix(255) { h.encode(&w) }
         // (Only in a part that carries some: the others stay the size they were.)
-        if !buildings.isEmpty {
+        if !buildings.isEmpty || !doors.isEmpty {
             w.u8(UInt8(clamping: buildings.count))
             for b in buildings.prefix(255) { b.encode(&w) }
+        }
+        if !doors.isEmpty {
+            w.u8(UInt8(clamping: doors.count))
+            for d in doors.prefix(255) {
+                w.u16(d.door)
+                w.u8(d.state)
+            }
         }
         return w.data
     }
@@ -501,12 +511,18 @@ struct LootSyncPacket: Equatable {
         for _ in 0..<w { wrecks.append(r.u32()) }
         for _ in 0..<Int(r.u8()) { holes.append(WallHole(&r)) }
         if r.remaining > 0 { for _ in 0..<Int(r.u8()) { buildings.append(BuildingDown(&r)) } }
+        if r.remaining > 0 {
+            for _ in 0..<Int(r.u8()) {
+                let k = r.u16()
+                doors.append(DoorRecord(door: k, state: r.u8()))
+            }
+        }
         if !r.ok || parts == 0 || part >= parts { return nil }
     }
 
     /// The parts that carry `items`, then `wrecks`, `holes` and `buildings`, all with the same match and event number.
     static func parts(matchId: UInt16, seq: UInt32, items: [Item], wrecks: [UInt32] = [], holes: [WallHole] = [],
-                      buildings: [BuildingDown] = []) -> [LootSyncPacket] {
+                      buildings: [BuildingDown] = [], doors: [DoorRecord] = []) -> [LootSyncPacket] {
         var out: [LootSyncPacket] = stride(from: 0, to: Swift.max(items.count, 1), by: perPart).map { k in
             var p = LootSyncPacket()
             p.items = Array(items[k..<Swift.min(k + perPart, items.count)])
@@ -534,6 +550,11 @@ struct LootSyncPacket: Equatable {
             bytes += size
         }
         if !p.buildings.isEmpty { out.append(p) }
+        for k in stride(from: 0, to: doors.count, by: doorsPerPart) {
+            var p = LootSyncPacket()
+            p.doors = Array(doors[k..<Swift.min(k + doorsPerPart, doors.count)])
+            out.append(p)
+        }
         // At most 255 parts: what doesn't fit is left out (some fifty thousand items).
         out = Array(out.prefix(255))
         for i in out.indices {
@@ -611,15 +632,12 @@ struct SoldierState: Equatable {
     var reviver: UInt8 = 255
     /// The anti-mech suit (`Suit.swift`): `suitWorn` and the other bits below. Only while it is worn, the rest: where
     /// the hook is in the world (flying, or where it holds), the mech it holds (255 none), the grapple's cooldown in
-    /// tenths of a second, the uzi's rounds and the rocket pistol's rockets, and what is left of each one's reload in
-    /// fiftieths of a second.
+    /// tenths of a second, the rocket pistol's rockets, and what is left of its reload in fiftieths of a second.
     var suit: UInt8 = 0
     var hook = float3.zero
     var hookMech: UInt8 = 255
     var grappleCool: UInt8 = 0
-    var uziMag: UInt8 = 0
     var suitRockets: UInt8 = 0
-    var uziReload: UInt8 = 0
     var rocketReload: UInt8 = 0
     /// The suit's own shield, 0 to `Suit.shieldMax`, and its battery, 0 to 255 full.
     var suitShield: UInt8 = 0
@@ -663,7 +681,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        110 + 2 * Swift.min(bag.count, Bag.spaces) + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        110 + 2 * Swift.min(bag.count, Bag.spaces) + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 18 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -729,9 +747,7 @@ struct SoldierState: Equatable {
             w.vec(hook)
             w.u8(hookMech)
             w.u8(grappleCool)
-            w.u8(uziMag)
             w.u8(suitRockets)
-            w.u8(uziReload)
             w.u8(rocketReload)
             w.u8(suitShield)
             w.u8(suitBattery)
@@ -809,9 +825,7 @@ struct SoldierState: Equatable {
             hook = r.vec()
             hookMech = r.u8()
             grappleCool = r.u8()
-            uziMag = r.u8()
             suitRockets = r.u8()
-            uziReload = r.u8()
             rocketReload = r.u8()
             suitShield = r.u8()
             suitBattery = r.u8()
@@ -880,6 +894,10 @@ enum NetEvent: Equatable {
     case wallHole(WallHole)
     /// A stage of a building coming down (tag 42): what of it is down, and what is about to go (`GameCollapse.swift`).
     case buildingDown(BuildingDown)
+    /// One of the city's doors, by its place in `DoorField.doors` (`GameDoors.swift`): 0 swings shut, 1 open inward, 2
+    /// outward; and one broken, with what is gone of it (`DoorPose.gone`).
+    case door(door: UInt16, state: UInt8)
+    case doorBroken(door: UInt16, gone: UInt8)
     /// A red barrel on a team map gone up (tag 70), by its place in `GameMap.props`.
     case barrelBlown(prop: UInt16, pos: float3)
     /// Another barrel shoved (71): where it has got to, how it is sliding and turning, and how far over it has tipped
@@ -1010,6 +1028,10 @@ enum NetEvent: Equatable {
             w.u8(41); h.encode(&w)
         case let .buildingDown(e):
             w.u8(42); e.encode(&w)
+        case let .door(door, state):
+            w.u8(83); w.u16(door); w.u8(state)
+        case let .doorBroken(door, gone):
+            w.u8(84); w.u16(door); w.u8(gone)
         case let .barrelBlown(prop, pos):
             w.u8(70); w.u16(prop); w.vec(pos)
         case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):
@@ -1152,6 +1174,12 @@ enum NetEvent: Equatable {
             self = .wallHole(WallHole(&r))
         case 42:
             self = .buildingDown(BuildingDown(&r))
+        case 83:
+            let k = r.u16()
+            self = .door(door: k, state: r.u8())
+        case 84:
+            let k = r.u16()
+            self = .doorBroken(door: k, gone: r.u8())
         case 70:
             let prop = r.u16(), pos = r.vec()
             self = .barrelBlown(prop: prop, pos: pos)
@@ -1642,26 +1670,25 @@ struct PlantedNet: Equatable {
 
 /// A mech as the host sends it, in the royale's state: enough to draw and pose it, and for its pilot's screen.
 /// An anti-mech suit standing empty (`EmptySuit`): its number, where it stands and faces, its battery (255 full) and
-/// shield, and its guns' rounds and rockets.
+/// shield, and its rocket pistol's rockets.
 struct SuitNet: Equatable {
     var id: UInt16 = 0
     var pos = float3.zero
     var yaw: Float = 0
     var battery: UInt8 = 0
     var shield: UInt8 = 0
-    var uziMag: UInt8 = 0
     var rockets: UInt8 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u16(id); w.vec(pos); w.f32(yaw)
-        w.u8(battery); w.u8(shield); w.u8(uziMag); w.u8(rockets)
+        w.u8(battery); w.u8(shield); w.u8(rockets)
     }
 
     init() {}
 
     init(_ r: inout ByteReader) {
         id = r.u16(); pos = r.vec(); yaw = r.f32()
-        battery = r.u8(); shield = r.u8(); uziMag = r.u8(); rockets = r.u8()
+        battery = r.u8(); shield = r.u8(); rockets = r.u8()
     }
 }
 

@@ -3,9 +3,10 @@ import simd
 
 /// The .50 cal (`WeaponKind.fifty`, `WeaponDef.fifty`): a heavy bolt-action anti-materiel rifle.
 ///
-/// - Twelve rounds a gun, five in it and seven to load, and that is all it will ever have: no box of .50 is found on the
-///   ground or sold, kills and waves hand none out, and a soldier who lives through a round keeps what is left. The
-///   rounds go with the gun: dropped, swapped or left by the dead, whoever picks it up gets what was in it.
+/// - Twelve rounds a gun, five in it and seven to load, and never more on it: no box of .50 is found on the ground or
+///   sold, waves hand none out, and a soldier who lives through a round keeps what is left. Only in a territory match
+///   and in Downpour does a kill hand some back, `perKill` of them (`resupply`). The rounds go with the gun: dropped,
+///   swapped or left by the dead, whoever picks it up gets what was in it.
 /// - Loaded a round at a time: the bolt lifted and drawn back, each round pressed in through the port, the bolt run home.
 ///   A pull of the trigger with a round in stops the loading and runs the bolt home to fire.
 /// - One hit kills anyone on foot, anywhere on them, through any armour or shield (500 to the head). In a royale it
@@ -14,6 +15,8 @@ import simd
 enum FiftyCal {
     /// Every round one gun has.
     static let rounds = WeaponDef.fifty.magazine + WeaponDef.fifty.reserve
+    /// What a kill hands back where kills hand out rounds: two to load, up to the seven it comes with.
+    static let perKill = 2
     /// Its reload, seconds: the bolt opened, each round loaded, the bolt closed.
     static let open: Float = 0.75
     static let perRound: Float = 0.7
@@ -54,6 +57,11 @@ enum FiftyCal {
 }
 
 extension Soldier {
+    /// A kill's rounds for a .50 in a slot (`FiftyCal.perKill`), never past what it comes with.
+    func refillFifty(slot: Int) {
+        reserve[slot] = Swift.max(reserve[slot], Swift.min(reserve[slot] + FiftyCal.perKill, WeaponDef.fifty.reserve))
+    }
+
     /// Rounds a .50 in a slot has left, loaded and to load.
     func roundsLeft(slot: Int) -> Int { mag[slot] + reserve[slot] }
 

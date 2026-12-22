@@ -1,0 +1,265 @@
+// The sky as it is seen (`sky_fs`), and the country past the edge of the map: fields, woods, towns and ranges of hills out to
+// where the air swallows them. The air's own colour and the clouds were worked out beforehand (SkyBake.msl); this lays them
+// over each other, moved on by the wind and by how far the eye has gone, and adds what is too fine to keep in a picture: the
+// sun's disc, the moon, the stars.
+
+// The upper half of the sky on a square, spread evenly: the horizon round its edge, straight up in its middle.
+static float2 hemiEncode(float3 d) {
+    d.y = max(d.y, 0.0);
+    float2 p = d.xz / (abs(d.x) + d.y + abs(d.z));
+    return float2(p.x + p.y, p.x - p.y) * 0.5 + 0.5;
+}
+
+static float3 hemiDecode(float2 uv) {
+    float2 e = uv * 2.0 - 1.0;
+    float2 p = float2(e.x + e.y, e.x - e.y) * 0.5;
+    return normalize(float3(p.x, max(1.0 - abs(p.x) - abs(p.y), 0.0), p.y));
+}
+
+// ------------------------------------------------------------ the far country
+
+static float farWoods(float2 p) {
+    float n = 0.5 * skyNoise(p / 1150.0, 71u) + 0.32 * skyNoise(p / 390.0, 72u) + 0.18 * skyNoise(p / 120.0, 73u);
+    return smoothstep(0.525, 0.565, n);
+}
+
+// The colour of the land at a point of it seen from `dist` away: woods in crowns, pasture and ploughland with hedges and
+// farm roads between, a town here and there. What is finer than a pixel at that distance goes to its average.
+static float3 farCountry(float2 p, float dist, float down) {
+    float px = dist * 0.0011 / sqrt(clamp(down, 0.03, 1.0));   // about a pixel, in metres on the ground, longer seen aslant
+    // Fields: a grid turned as the county roads run, each block cut in two or three.
+    float2 r = float2(p.x * 0.956 - p.y * 0.292, p.x * 0.292 + p.y * 0.956);
+    r += 26.0 * (float2(skyNoise(p / 700.0, 81u), skyNoise(p / 700.0, 82u)) - 0.5);
+    float2 block = float2(620.0, 470.0);
+    float2 g = r / block;
+    float2 id = floor(g), f = g - id;
+    float h = skyHash(int2(id), 83u);
+    float cuts = h < 0.35 ? 1.0 : (h < 0.75 ? 2.0 : 3.0);
+    bool across = skyHash(int2(id), 84u) > 0.5;
+    float along = (across ? f.x : f.y) * cuts;
+    float strip = min(floor(along), cuts - 1.0);
+    float cutW = (across ? block.x : block.y) / cuts;
+    int2 fid = int2(id) * 4 + int2(int(strip), across ? 1 : 0);
+    float kind = skyHash(fid, 85u), shade = skyHash(fid, 86u);
+    float3 field = mix(float3(0.112, 0.140, 0.050), float3(0.225, 0.200, 0.102), smoothstep(0.15, 0.75, kind));
+    if (kind > 0.86) field = float3(0.120, 0.086, 0.056);       // ploughed
+    if (kind < 0.10) field = float3(0.060, 0.095, 0.034);       // a green crop
+    field *= 0.86 + 0.28 * shade;
+    field *= 0.82 + 0.36 * skyNoise(p / 95.0, 87u);
+    // Hedges and lines of trees along their edges, broken; a pale road round every block.
+    float eBlock = min(min(f.x, 1.0 - f.x) * block.x, min(f.y, 1.0 - f.y) * block.y);
+    float eCut = min(along - strip, 1.0 - (along - strip)) * cutW;
+    float gaps = skyNoise(p / 34.0, 88u);
+    float hedge = (1.0 - smoothstep(3.0, 9.0 + px, eCut)) * smoothstep(0.30, 0.45, gaps);
+    hedge = max(hedge, (1.0 - smoothstep(4.0, 9.0 + px, abs(eBlock - 13.0))) * smoothstep(0.38, 0.52, gaps));
+    float3 tree = float3(0.034, 0.047, 0.019);
+    float3 c = mix(field, tree, hedge * 0.85 * min(1.0, 14.0 / max(px, 1.0)));
+    c = mix(c, float3(0.21, 0.19, 0.16), (1.0 - smoothstep(3.0, 4.5 + px, eBlock)) * min(1.0, 7.0 / max(px, 1.0)));
+    // Lone oaks in the pasture.
+    float2 oc = p / 38.0; int2 oi = int2(floor(oc));
+    float2 od = oc - floor(oc) - (0.25 + 0.5 * float2(skyHash(oi, 89u), skyHash(oi, 90u)));
+    float oak = skyHash(oi, 91u) > 0.72 ? 1.0 - smoothstep(0.10, 0.17 + px / 38.0, length(od)) : 0.0;
+    c = mix(c, tree, oak * saturate(1.5 - px / 14.0));
+    // Towns: streets of houses, roofs among trees.
+    float town = smoothstep(0.60, 0.68, 0.7 * skyNoise(p / 2300.0, 92u) + 0.3 * skyNoise(p / 420.0, 93u));
+    if (town > 0.0) {
+        float2 s = r / float2(19.0, 34.0);
+        int2 si = int2(floor(s));
+        float2 sf = s - floor(s);
+        float roofy = skyHash(si, 94u);
+        float house = step(0.16, sf.x) * step(sf.x, 0.84) * step(0.2, sf.y) * step(sf.y, 0.66) * step(0.22, roofy);
+        float hue = skyHash(si, 95u);
+        float3 roof = hue < 0.4 ? float3(0.135, 0.120, 0.108) : (hue < 0.7 ? float3(0.19, 0.12, 0.085) : float3(0.27, 0.26, 0.24));
+        float2 st = fract(r / float2(190.0, 68.0));
+        float road = max(1.0 - smoothstep(0.03, 0.05, min(st.x, 1.0 - st.x)), 1.0 - smoothstep(0.05, 0.085, min(st.y, 1.0 - st.y)));
+        float3 yard = mix(float3(0.075, 0.092, 0.038), tree, smoothstep(0.42, 0.55, skyNoise(p / 13.0, 96u)));
+        float3 near = mix(mix(yard, roof, house), float3(0.125, 0.122, 0.12), road);
+        float3 mean = float3(0.098, 0.098, 0.066) * (0.8 + 0.4 * skyNoise(p / 170.0, 97u));
+        c = mix(c, mix(near, mean, smoothstep(5.0, 16.0, px)), town);
+    }
+    // Woods over all of it: crowns, lit on one side, and glades.
+    float wood = farWoods(p);
+    float crown = skyNoise(p / 8.5, 98u) * 0.65 + skyNoise(p / 23.0, 99u) * 0.35;
+    crown = mix(crown, 0.5, smoothstep(3.0, 12.0, px));
+    float patchy = skyNoise(p / 260.0, 100u);
+    float3 woods = mix(float3(0.044, 0.062, 0.024), float3(0.082, 0.094, 0.038), patchy) * (0.45 + 1.1 * crown);
+    return mix(c, woods, wood * (1.0 - 0.75 * town));
+}
+
+// How high the far hills stand round the compass: long backs of land with shoulders on them.
+static float farRidge(float a, float2 at, uint k) {
+    float2 q = at / 5200.0;
+    float n = 0.55 * skyNoise(q, 110u + k) + 0.28 * skyNoise(q * 2.9 + 5.0, 120u + k) + 0.12 * skyNoise(q * 8.3, 130u + k)
+            + 0.05 * skyNoise(q * 26.0, 140u + k);
+    return n;
+}
+
+// What a ray that misses everything drawn sees of the land beyond: the plain, or the first range of hills to stand in its way.
+// Gives the distance, or -1 for open sky.
+static float farLand(float3 eye, float3 d, constant FrameUniforms &frame, constant SkyDrawUniforms &s,
+                     thread float2 &at, thread float &slope) {
+    float ground = s.look.z;
+    float plain = d.y < -1e-4 ? (ground - eye.y) / d.y : 1e9;
+    if (eye.y <= ground) plain = 1e9;
+    float best = plain < 7.0e4 ? plain : -1.0;
+    at = eye.xz + d.xz * plain;
+    slope = 0.0;
+    if (d.y > 0.09 || d.y < -0.12) return best;
+    float2 o = eye.xz - s.hills.yz;
+    float dl = max(length(d.xz), 1e-3);
+    float2 dd = d.xz / dl;
+    float b = dot(o, dd);
+    float oo = dot(o, o);
+    float R = s.hills.w;
+    for (uint k = 0u; k < 6u; ++k) {
+        float disc = b * b - oo + R * R;
+        if (disc > 0.0) {
+            float t = (-b + sqrt(disc)) / dl;       // along the ray, to the ring this range stands on
+            if (t > plain) break;
+            float2 q = eye.xz + d.xz * t;
+            float y = eye.y + d.y * t;
+            float n = farRidge(0.0, q, k);
+            float tall = s.hills.x * (0.6 + 0.42 * float(k)) * (1.15 - 0.75 * dd.x);   // the hill country lies to the west
+            float top = ground + tall * (n * 1.9 - 0.45) - R * R / 1.27e7;
+            if (y < top) {
+                // Lit by which way its side faces.
+                float2 side = float2(-dd.y, dd.x) * (60.0 + 0.02 * R);
+                slope = (farRidge(0.0, q + side, k) - n) * tall * 1.9 / (60.0 + 0.02 * R);
+                at = q + dd * max(top - y, 0.0) * -6.0;
+                return t;
+            }
+        }
+        R *= 1.62;
+    }
+    return best;
+}
+
+// ------------------------------------------------------------ stars and the moon
+
+static float3 starField(float3 d) {
+    // On the faces of a cube, a star to some of the squares.
+    float3 a = abs(d);
+    float2 q; int face;
+    if (a.y >= a.x && a.y >= a.z) { q = d.xz / a.y; face = 0; }
+    else if (a.x >= a.z) { q = d.zy / a.x; face = d.x > 0.0 ? 1 : 2; }
+    else { q = d.xy / a.z; face = d.z > 0.0 ? 3 : 4; }
+    float3 sum = float3(0.0);
+    for (int layer = 0; layer < 2; ++layer) {
+        float cells = layer == 0 ? 60.0 : 130.0;
+        float2 c = q * cells;
+        int2 i = int2(floor(c));
+        uint seed = uint(200 + face * 7 + layer * 31);
+        float lot = skyHash(i, seed);
+        if (lot < (layer == 0 ? 0.93 : 0.80)) continue;
+        float2 at = 0.2 + 0.6 * float2(skyHash(i, seed + 1u), skyHash(i, seed + 2u));
+        float2 off = (c - float2(i) - at) / cells;
+        float bright = skyHash(i, seed + 3u);
+        bright = layer == 0 ? 0.15 + 3.6 * bright * bright * bright * bright * bright : 0.03 + 0.2 * bright * bright * bright;
+        float size = 0.00075;
+        float w = fwidth(q.x) + fwidth(q.y);
+        size = max(size, 0.55 * min(w, 0.004));
+        float g = exp(-dot(off, off) / (size * size)) * (0.00075 * 0.00075) / (size * size) * 2.4;
+        float warm = skyHash(i, seed + 4u);
+        sum += bright * g * mix(float3(0.72, 0.84, 1.15), float3(1.15, 0.92, 0.72), warm * warm);
+    }
+    // The galaxy, a faint band across the sky with dust along its middle.
+    const float3 pole = float3(0.451, 0.351, 0.821), u = float3(0.614, -0.789, 0.0), v = float3(0.648, 0.504, -0.571);
+    float lat = dot(d, pole);
+    float2 g = float2(dot(d, u), dot(d, v)) * 4.5 + lat * 3.0;
+    float cloud = 0.6 * skyNoise(g + 40.0, 311u) + 0.4 * skyNoise(g * 3.1 + 9.0, 312u);
+    float dust = exp(-lat * lat * 420.0) * smoothstep(0.35, 0.62, skyNoise(g * 1.7 + 21.0, 313u));
+    sum += float3(0.0105, 0.0112, 0.0140) * exp(-lat * lat * 26.0) * (0.25 + 1.1 * cloud * cloud * 1.6) * (1.0 - 0.7 * dust);
+    return sum;
+}
+
+static float3 moonDisc(float3 d, float3 m, float3 color, float bright) {
+    float3 u = normalize(cross(float3(0.0, 1.0, 0.0), m)), v = cross(m, u);
+    const float R = 0.0088;                          // twice life size: how big a moon is remembered
+    float2 p = float2(dot(d, u), dot(d, v)) / R;
+    float r = length(p);
+    float e = fwidth(r);
+    float in = 1.0 - smoothstep(1.0 - e, 1.0 + e * 0.5, r);
+    if (in <= 0.0 || dot(d, m) < 0.0) return float3(0.0);
+    float z = sqrt(max(1.0 - r * r, 0.0));
+    // The seas, and a few bright rays; lit from a little to one side, three days from full.
+    float seas = skyNoise(p * 1.7 + 4.2, 301u) * 0.6 + skyNoise(p * 4.1 + 1.3, 302u) * 0.27 + skyNoise(p * 11.0, 303u) * 0.13;
+    float land = mix(0.5, 1.0, smoothstep(0.38, 0.6, seas));
+    float lit = smoothstep(-0.05, 0.35, dot(float3(p, z), normalize(float3(0.62, 0.22, 0.75))));
+    return color * bright * in * land * (0.03 + 0.97 * lit);
+}
+
+// -------------------------------------------------------------------- the sky
+
+// The clouds in one of the two pictures of them, moved on: along `d` the eye now sees the bit of the cloud layer that stood
+// along another line from where the picture was made.
+static float4 cloudsAlong(float3 d, float4 shift, float eyeY, texture2d<float> clouds) {
+    float up = max(shift.y - eyeY, 200.0);
+    float3 q = normalize(float3(d.xz * up + d.y * shift.xz, shift.y * d.y).xzy);
+    return clouds.sample(linearClamp, hemiEncode(q), level(0.0));
+}
+
+fragment float4 sky_fs(SkyOut in [[stage_in]],
+                       constant FrameUniforms &frame [[buffer(1)]],
+                       constant SkyDrawUniforms &s [[buffer(6)]],
+                       texture2d<float> sky [[texture(3)]],
+                       texture2d<float> air [[texture(10)]],
+                       texture2d<float> cloudsA [[texture(11)]],
+                       texture2d<float> cloudsB [[texture(12)]]) {
+    float4 w = frame.invViewProj * float4(in.ndc, 0.5, 1.0);
+    float3 d = normalize(w.xyz / w.w - frame.cameraPos);
+    float3 eye = frame.cameraPos;
+    float3 haze = hazeLight(d, frame);
+    float3 c;
+    float2 at; float slope;
+    float land = s.look.w > 0.5 ? farLand(eye, d, frame, s, at, slope) : -1.0;
+    if (land > 0.0) {
+        float3 albedo = farCountry(at, land, max(-d.y, 0.02));
+        if (slope != 0.0) albedo = mix(albedo, float3(0.050, 0.060, 0.030), 0.6);
+        float3 toward = frame.skySun.xyz;
+        float3 n = normalize(float3(0.0, 1.0, 0.0) + float3(-d.z, 0.0, d.x) * -slope);
+        float cloud = cloudShade(float3(at.x, s.look.z, at.y), frame);
+        float3 up = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient;
+        c = albedo * (frame.sunColor * saturate(dot(n, toward)) * cloud / M_PI_F + up);
+        // By night the lights of towns.
+        if (frame.weather.z > 0.5) {
+            float2 lp = at / 46.0; int2 li = int2(floor(lp));
+            float town = smoothstep(0.52, 0.66, 0.7 * skyNoise(at / 2300.0, 92u) + 0.3 * skyNoise(at / 420.0, 93u));
+            c += s.glow.rgb * (0.12 + 5.0 * town * step(0.72, skyHash(li, 151u)) * saturate(9000.0 / land));
+        }
+        c = applyFog(c, eye + d * land, land, frame);
+    } else if (d.y < 0.0) {
+        c = haze;
+    } else {
+        c = air.sample(linearClamp, hemiEncode(d), level(0.0)).rgb;
+        if (s.look.y > 0.0) c += starField(d) * s.look.y;
+        if (frame.skySun.w > 0.0) {
+            if (frame.skyDisc.w > 0.5) {
+                c += moonDisc(d, frame.skySun.xyz, frame.skyDisc.rgb, frame.skySun.w);
+            } else {
+                // The sun: its disc, darker toward its edge, and the light close round it.
+                float3 off = d - frame.skySun.xyz;
+                float r = length(off) / 0.0054;
+                float e = max(fwidth(r), 0.02);
+                float disc = 1.0 - smoothstep(1.0 - e, 1.0 + e, r);
+                float limb = 0.45 + 0.55 * sqrt(max(1.0 - min(r, 1.0) * min(r, 1.0), 0.0));
+                c += frame.skyDisc.rgb * frame.skySun.w * (disc * limb + 0.012 / (1.0 + r * r * 0.35));
+            }
+        }
+        float4 cl = cloudsAlong(d, s.shiftA, eye.y, cloudsA);
+        if (s.look.x > 0.0) cl = mix(cl, cloudsAlong(d, s.shiftB, eye.y, cloudsB), s.look.x);
+        // Lightning: the whole cloud lit from inside, brightest toward the strike (`frame.sunDir` while it flashes).
+        if (frame.weather.w > 0.0) {
+            float toward = saturate(dot(d, frame.sunDir));
+            cl.rgb += (cl.rgb * 4.0 + float3(0.10, 0.11, 0.14) * (1.0 - cl.a)) * frame.weather.w * (0.3 + 1.7 * toward * toward * toward);
+        }
+        c = c * cl.a + cl.rgb;
+        // The haze over the land, thinning up the sky: all there is of it right at the horizon.
+        float depth = s.glow.w / max(d.y, 1e-3) * (frame.heightFog.z > 0.5 ? exp(-frame.heightFog.y * eye.y) : 1.0);
+        float3 T = hazeThrough(depth, frame);
+        c = c * T + haze * (1.0 - T);
+    }
+    // A grain finer than the eye sees, so a smooth sky doesn't break into bands on an 8-bit screen.
+    float grain = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715)))) - 0.5;
+    c *= 1.0 + grain * 0.014;
+    return float4(c, 1.0);
+}

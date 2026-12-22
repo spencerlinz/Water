@@ -3,8 +3,8 @@ import Metal
 import simd
 
 /// The anti-mech suit's drawn parts (`Tools/build_suit_kit.py`, read with `Assets/human/suit.json`): armour pieces each
-/// carried by a joint of the body, made to fit each character; the thruster pack's nozzles; and the two guns. Anything
-/// not made yet is left out (the guns stand in with the SMG and the heavy pistol), so the game runs before the art.
+/// carried by a joint of the body, made to fit each character; the thruster pack's nozzles; and the rocket pistol. Anything
+/// not made yet is left out (the rocket pistol stands in with the heavy pistol), so the game runs before the art.
 struct SuitLook {
     /// One piece of armour: its model, the joint that carries it, and where it sits in the body's bind space.
     struct Piece {
@@ -34,7 +34,6 @@ struct SuitLook {
     var pieces: [String: [Piece]] = [:]
     var nozzles: [String: [Nozzle]] = [:]
     var hides: [String: Set<String>] = [:]
-    var uzi: Gun
     var rocketPistol: Gun
     /// The rocket pistol's rocket in flight, nose along +X, and how high its axis is above its base as loaded.
     var rocket: (model: Model, axis: Float, scale: Float)?
@@ -59,7 +58,7 @@ struct SuitLook {
             let w = WeaponDef.def(k)
             return Gun(model: weaponModels[k.rawValue], align: w.align, muzzle: w.muzzle, hold: w.grip.right)
         }
-        var look = SuitLook(uzi: standIn(.smg), rocketPistol: standIn(.heavyPistol))
+        var look = SuitLook(rocketPistol: standIn(.heavyPistol))
         let file = root.appendingPathComponent("human/suit.json")
         let json = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         loadGuns(&look, json, models)
@@ -109,8 +108,6 @@ struct SuitLook {
             return Gun(model: models.model(key), align: float4x4(translation: -grip), muzzle: muzzle,
                        hold: WeaponDef.Hold(center: .zero, fingers: normalize(float3(up.y, -up.x, -0.06)), thumb: up, shape: shape))
         }
-        look.uzi = gun("uzi", standIn: look.uzi, grip: float3(-0.03, 0.0975, 0), axis: float3(0.1146, 0.9934, 0),
-                       muzzle: float3(0.151, 0.1735, 0), shape: .onGrip)
         look.rocketPistol = gun("rocket_pistol", standIn: look.rocketPistol, grip: float3(-0.188, 0.071, 0), axis: float3(0.2346, 0.9721, 0),
                                 muzzle: float3(0.239, 0.265, 0), shape: .onThickGrip)
         // The rocket pistol's four-round drum turns a quarter round each shot, about its axis along +X.
@@ -174,26 +171,34 @@ extension Presenter {
 
     // MARK: the pose
 
-    /// Both arms out with a gun each, the way they aim: the uzi in the left fist, the rocket pistol in the right, both
+    /// Both arms out with a gun each, the way they aim: their sidearm in the left fist, the rocket pistol in the right, both
     /// guns along the view and toed in a little so their lines meet ahead. Each gun is placed where the hand holding it
     /// ends up with the wrist straight, the forearm on the line the hand gives it and the elbow bent a little out and
-    /// down, so nothing has to bend at the wrist to reach it. `kick` is how far into each gun's kick it is (the uzi's,
-    /// the rocket pistol's). Gives back each gun's frame, weapon space to the body's own space.
-    func holdSuitGuns(pitch: Float, kick kicks: (left: Float, right: Float), pose: inout Pose, globals g: inout [float4x4]) -> (left: float4x4, right: float4x4) {
+    /// down, so nothing has to bend at the wrist to reach it. `kick` is how far into each gun's kick it is (the sidearm's,
+    /// the rocket pistol's); a gun being loaded or drawn is dipped down out of the way. Gives back each gun's frame, weapon space to the body's own space.
+    func holdSuitGuns(_ s: Soldier, kick kicks: (left: Float, right: Float), pose: inout Pose, globals g: inout [float4x4]) -> (left: float4x4, right: float4x4) {
         let a = rig
-        let look = suitLook
+        let sidearm = WeaponDef.def(s.sidearm).grip.right, rocketPistol = suitLook.rocketPistol.hold
+        // Loading: down over the first fifth of it and up over the last; drawn, up from below.
+        func dipped(_ left: Float, of whole: Float) -> Float {
+            guard left > 0, whole > 0 else { return 0 }
+            let t = 1 - saturate(left / whole)
+            return smoothstep(0, 0.2, t) * (1 - smoothstep(0.8, 1, t))
+        }
+        let raise = s.drawT > 0 ? saturate(s.drawT / Swift.max(s.weapon.drawTime, 0.01)) : 0
+        let dips = (left: Swift.max(dipped(s.reloadT, of: s.reloadTime), raise), right: Swift.max(dipped(s.suitGuns.rocketReload, of: Suit.rocketReload), raise))
         var frames = (left: float4x4.identity, right: float4x4.identity)
         for left in [false, true] {
-            let gun = left ? look.uzi : look.rocketPistol
+            let grip = left ? sidearm : rocketPistol
             let (upper, lower, hand, middle, index, pinky) = left ? (a.lArm, a.lFore, a.lHand, a.lMiddle, a.lIndex, a.lPinky)
                                                                   : (a.rArm, a.rFore, a.rHand, a.rMiddle, a.rIndex, a.rPinky)
             // Mirrored for the left hand: the same grip from the other side.
             let mirror = float3(1, 1, left ? -1 : 1)
-            let hold = WeaponDef.Hold(center: gun.hold.center * mirror, fingers: gun.hold.fingers * mirror, thumb: gun.hold.thumb, shape: gun.hold.shape)
-            // The gun's turn: along the aim, square (not toed in), and kicked up a moment after it fires (the uzi's is
-            // small and quick).
-            let kick = left ? kicks.left * 0.05 : kicks.right * 0.3
-            let turn = float4x4(rotationZ: pitch + kick)
+            let hold = WeaponDef.Hold(center: grip.center * mirror, fingers: grip.fingers * mirror, thumb: grip.thumb * mirror, shape: grip.shape)
+            // The gun's turn: along the aim, square (not toed in), and kicked up a moment after it fires (the sidearm's is
+            // the smaller).
+            let kick = left ? kicks.left * 0.14 : kicks.right * 0.3
+            let turn = float4x4(rotationZ: s.pitch + kick - (left ? dips.left : dips.right) * Presenter.suitDip)
             let fingers = turn.transformDir(hold.fingers), thumb = turn.transformDir(hold.thumb)
             let forearm = a.straightForearm(hand: hand, middle: middle, index: index, pinky: pinky, fingers: fingers, thumbSide: thumb)
             let shoulder = g[upper].translation
@@ -207,15 +212,18 @@ extension Presenter {
             bend = length(bend) > 1e-4 ? normalize(bend) : float3(0, -1, 0)
             // (A touch below the aim, so the guns sit under the middle of the view rather than across it.)
             let under = turn.transformDir(float3(0, 1, 0))
-            let reachDir = ahead * cos(Presenter.suitArmsDown) - under * sin(Presenter.suitArmsDown)
+            // The sidearm, a much smaller gun, is held up higher, or its wearer would see no more than its muzzle; crouched,
+            // when their eyes come forward over it, higher still.
+            let down = left ? -lerp(Presenter.suitSidearmUp.standing, Presenter.suitSidearmUp.crouched, s.crouch) : Presenter.suitArmsDown
+            let reachDir = ahead * cos(down) - under * sin(down)
             var wrist = shoulder + reachDir * ((upperLength + foreLength) * Presenter.suitReach)
             // A shot pushes the hand back along the arm.
-            wrist -= ahead * (left ? kicks.left * 0.012 : kicks.right * 0.05)
+            wrist -= ahead * (left ? kicks.left * 0.025 : kicks.right * 0.05)
             _ = forearm
             let frame = float4x4(translation: wrist - turn.transformDir(hold.wrist(leftHand: left))) * turn
             a.solveTwoBone(upper: upper, lower: lower, end: hand, target: wrist, pole: bend, pose: &pose, globals: &g)
             a.orientHand(hand: hand, middle: middle, index: index, pinky: pinky, fingers: fingers, thumbSide: thumb, pose: &pose, globals: &g)
-            for f in (left ? suitHands.left : suitHands.right) { pose.q[f.joint] = f.q }
+            for f in (left ? closedHand(hold.shape) : suitFist) { pose.q[f.joint] = f.q }
             a.globals(from: pose, into: &g)
             if left { frames.left = frame } else { frames.right = frame }
         }
@@ -224,8 +232,12 @@ extension Presenter {
 
     /// How far out the hands are held, of the arm's whole length: just short of locked.
     static let suitReach: Float = 0.95
-    /// How far below the aim the arms point, in radians.
+    /// How far below the aim the arm with the rocket pistol points, in radians.
     static let suitArmsDown: Float = 0.12
+    /// How far above the aim the arm with the sidearm points, in radians.
+    static let suitSidearmUp: (standing: Float, crouched: Float) = (0.05, 0.16)
+    /// How far down a gun being loaded or drawn is dipped, in radians.
+    static let suitDip: Float = 0.7
 
     // MARK: its picture
 
@@ -235,8 +247,7 @@ extension Presenter {
     func suitShowcase(turn: Float) -> (items: [DrawItem], skins: [SkinItem]) {
         let me = game.player
         let s = Soldier(id: me?.id ?? 0, name: "", team: me?.team ?? .attackers, isPlayer: false)
-        s.give(WeaponDef.teamRifle(s.team))
-        s.slot = 0
+        s.give(me.flatMap { $0.hasSidearm ? $0.sidearm : nil } ?? .pistol)
         s.drawT = 0
         s.kit.suit = true
         s.suitGuns = SuitGuns()
@@ -292,7 +303,8 @@ extension Presenter {
 
     // MARK: drawing
 
-    /// The suit on a soldier: its armour, both guns and their flashes, the thrusters, and the grapple's rope.
+    /// The suit on a soldier: its armour, the pair or the katana, the thrusters, and the grapple's rope. (Any other gun is
+    /// drawn as on anyone.)
     /// Suits standing empty (`Game.emptySuits`), each as a figure in the suit with nobody in it: down on one knee where it
     /// was left, powered down, its guns lowered. Kept from frame to frame so they settle into the pose once.
     func emptySuitStands() -> [Soldier] {
@@ -309,6 +321,7 @@ extension Presenter {
             s.kit.suit = true
             s.suitGuns = e.guns
             s.crouch = 1
+            s.slot = 1
             kept[e.id] = s
         }
         suitStands = kept
@@ -335,12 +348,22 @@ extension Presenter {
             item.glow = 0.04 + 0.96 * charge
             f.items.append(item)
         }
-        // The katana in both hands, with the guns put away; or the guns, out in the hands, unless the body is falling
-        // in a skydive or knocked down.
+        // The katana in both hands, with the guns put away; or the pair, out in the hands, unless the body is falling
+        // in a skydive or knocked down. (An empty suit has only its own rocket pistol.)
         if s.alive && s.anim.katana != nil {
             addKatana(f, s, root: root, baked: baked, isViewer: isViewer)
-        } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
-            for (gun, frame, flash, size) in [(look.uzi, s.anim.suitGunL, s.anim.muzzleFlash, Float(0.12)), (look.rocketPistol, s.anim.suitGunR, s.anim.rocketFlash, 0.2)] {
+        } else if s.alive && s.suitPair && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
+            let w = WeaponDef.def(s.sidearm), mods = game.mods(of: s, firing: w), side = inHand(s, w)
+            let sidearm = SuitLook.Gun(model: fitted(side.model, w, mods), align: side.align, muzzle: w.muzzle, hold: w.grip.right)
+            let empty = s.id >= Presenter.emptySuitIDBase
+            if !empty {
+                let at = root * s.anim.suitGunL
+                if let optic = opticItem(w, mods, at: at, baked: baked) { f.items.append(optic) }
+                f.items += attachmentItems(w, mods, at: at, baked: baked)
+                addGunLights(f, w, mods, at: at, eye: s.eye, aim: s.forward, firstPerson: false)
+            }
+            let pair = [(sidearm, s.anim.suitGunL, s.anim.muzzleFlash, Float(0.12)), (look.rocketPistol, s.anim.suitGunR, s.anim.rocketFlash, 0.2)]
+            for (gun, frame, flash, size) in empty ? Array(pair.dropFirst()) : pair {
                 let at = root * frame
                 f.items.append(DrawItem(model: gun.model, matrix: at * gun.align, baked: baked, visibleInScene: !isViewer))
                 if size > 0.15, let drum = look.drum {
@@ -387,6 +410,30 @@ extension Presenter {
             let from = (root * g[rig.rFore]).transformPoint(float3.zero) * 0.35 + (root * g[rig.rHand]).transformPoint(float3.zero) * 0.65
             addRope(f, from: from, to: hook, baked: baked, slack: s.motion.hook == .flying)
         }
+    }
+
+    /// The suit on the first-person arms, holding any gun but the pair: its dark metal over them, and its gauntlets.
+    func addSuitArms(_ f: RenderFrame, _ s: Soldier, skin: inout SkinItem, root: float4x4, globals g: [float4x4], rightOnly: Bool, baked: float4) {
+        let fit = suitLook.fitting(characterID(of: s)), charge = Presenter.suitGlow(s)
+        skin.suit = true
+        skin.suitHides = suitLook.hides[fit] ?? []
+        skin.suitGlow = charge
+        for p in suitLook.pieces[fit] ?? [] where p.joint == rig.rFore || (p.joint == rig.lFore && !rightOnly) {
+            var item = DrawItem(model: p.model, matrix: root * (g[p.joint] * rig.invBind[p.joint]) * p.place, baked: baked, castsShadow: false)
+            item.glow = 0.04 + 0.96 * charge
+            f.vmItems.append(item)
+        }
+    }
+
+    /// Between the pair (seen through the drawn body's eyes) and any other gun (the usual first person), the eye is not
+    /// quite in the same place: it eases from the one to the other rather than jumping.
+    func easeSuitEye(_ v: Soldier, eye: inout float3, dt: Float) {
+        let at = eye - v.pos
+        if let last = suitEye, last.id == v.id, last.held != v.suitHeld, length(last.at - at) < 1 { suitEyeShift += last.at - at }
+        if suitEye?.id != v.id { suitEyeShift = .zero }
+        suitEye = (v.id, v.suitHeld, at)
+        suitEyeShift *= exp(-14 * dt)
+        eye += suitEyeShift
     }
 
     /// Where the thrusters are when the pack has no nozzles of its own yet: two on the upper back, firing down and back.

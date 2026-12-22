@@ -781,33 +781,33 @@ enum KitOffice: DecorKit {
     /// Open-plan floor: desk banks against the wall, rows of desk pods (bench seating with a low screen down the middle)
     /// across the middle, filing, copier, water cooler and plants along the other wall, and a meeting area at the end of
     /// big floors. Walkways of 1.2 m or more round every row. Falls back to a private office under about 5 × 3.6 m.
-    static func furnishOpenOffice(_ room: DecorRoom, _ ctx: DecorContext) { openPlan(room, ctx, cubicles: false) }
+    static func furnishOpenOffice(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .office); openPlan(room, ctx, cubicles: false) }
 
     /// Same floor plan with cubicle islands (fabric partitions 1.45 m high: lots of cover) in place of desk pods.
-    static func furnishCubicleFarm(_ room: DecorRoom, _ ctx: DecorContext) { openPlan(room, ctx, cubicles: true) }
+    static func furnishCubicleFarm(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .office); openPlan(room, ctx, cubicles: true) }
 
     /// A boardroom or meeting room: a table with chairs sized to the room (a grid of tables in a hall), a whiteboard and
     /// screen on blank wall, a credenza and plants. Small rooms get a round table.
-    static func furnishMeetingRoom(_ room: DecorRoom, _ ctx: DecorContext) { meetingRoom(room, ctx) }
+    static func furnishMeetingRoom(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .office); meetingRoom(room, ctx) }
 
     /// Racks of servers in hot and cold aisles (rows of up to six racks, 1.2 m aisles), cabinets on the end walls. A small
     /// closet gets one row along its wall.
-    static func furnishServerRoom(_ room: DecorRoom, _ ctx: DecorContext) { serverRoom(room, ctx) }
+    static func furnishServerRoom(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .office); serverRoom(room, ctx) }
 
     /// A lobby: the reception desk facing the door (a freestanding island with a logo wall in a deep room), waiting
     /// benches along the sides, plants beside the entrance, and chest-high planters to fight around in a big hall.
-    static func furnishReception(_ room: DecorRoom, _ ctx: DecorContext) { reception(room, ctx) }
+    static func furnishReception(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .lobby); reception(room, ctx) }
 
     /// A break room: counter with coffee machine, vending machines, water cooler and bins along a wall, round tables with
     /// chairs in a grid in the rest. A small room gets a counter and one table.
-    static func furnishBreakroom(_ room: DecorRoom, _ ctx: DecorContext) { breakroom(room, ctx) }
+    static func furnishBreakroom(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .office); breakroom(room, ctx) }
 
     /// One person's office (3 × 3 m to about 7 × 6 m): executive desk or workstation with guest chairs, cabinets, a credenza,
     /// a plant, a small round meeting table in a roomy one. Bigger rooms get a second desk zone.
-    static func furnishPrivateOffice(_ room: DecorRoom, _ ctx: DecorContext) { privateOffice(room, ctx) }
+    static func furnishPrivateOffice(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .office); privateOffice(room, ctx) }
 
     /// A records room: back-to-back banks of filing cabinets (cover) with 1.3 m aisles, a copier and cabinets on the walls.
-    static func furnishFileRoom(_ room: DecorRoom, _ ctx: DecorContext) { fileRoom(room, ctx) }
+    static func furnishFileRoom(_ room: DecorRoom, _ ctx: DecorContext) { room.record.use(room, .office); fileRoom(room, ctx) }
 
     // MARK: furnisher tools
 

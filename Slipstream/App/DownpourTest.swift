@@ -2,10 +2,12 @@ import Foundation
 import simd
 
 /// `--downpour-test`: Downpour without a window, on downtown Austin (`Downpour.swift`, `DownpourShop.swift`). The map and
-/// the mode; two sides on foot at their own ends with a sidearm (the P9 or the HOWDAH, never the Deagle), a dozen hired
-/// guns each waiting off the map till stations are paid to send them out (three a side at most); who is an enemy of whom; the quick legs; kills paying and lives lost; seven stations a side, the other
-/// side's refused; a gun, its gunsmith's work, a plate and grenades bought and kept through a death; coming back in at
-/// the side's station nearest the fight but clear of it; mobile stations at twice the last one's price, planted as the
+/// the mode; three stations a side; the player held out at the start till they pick a station of their side's (not
+/// the other side's) and in at once there, the bots on foot at their own ends with a sidearm (the P9 or the HOWDAH,
+/// never the Deagle); a dozen hired guns a side waiting off the map till stations are paid to send them out (three a
+/// side at most); who is an enemy of whom; the quick legs; kills paying and lives lost; the other side's stations
+/// refused; a gun, its gunsmith's work, a plate and grenades bought and kept through a death; coming back in, left to
+/// the host, at the side's station nearest the fight but clear of it, and at the one picked when one is, through two deaths; mobile stations at twice the last one's price, planted as the
 /// side's; a station's shield (no harm across it either way, enemies kept out, always clear to come back in at); the garage: a kind picked, upgraded while it stands nowhere, and called down for its price, out of the sky:
 /// held over the skyline in a hidden bubble of 100,000 that a shot shows and enough breaks, then falling at 200 mph,
 /// crushing the other side's under it and sparing its own, and called out; the time up, the river, someone making it and
@@ -58,7 +60,7 @@ enum DownpourTest {
         check("it is on at once, no loot, the storm's ground as the ring",
               game.downpourMode && r.phase == .live && r.loot.isEmpty && r.killstreak == nil && r.hexes == nil
                 && r.radius == Downpour.radius && r.center == Downpour.center && r.damage > 0 && d.phase == .fight)
-        check("seven stations a side, each in its own half", r.stations.count == 14 && game.sideStations(0).count == 7 && game.sideStations(1).count == 7
+        check("three stations a side to start, each in its own half", r.stations.count == 6 && game.sideStations(0).count == 3 && game.sideStations(1).count == 3
               && game.sideStations(0).allSatisfy { $0.pos.x < -40 } && game.sideStations(1).allSatisfy { $0.pos.x > 40 },
               "\(r.stations.count): \(r.stations.map { String(format: "%.0f", $0.pos.x) }.joined(separator: " "))")
         check("eight pilots in two sides of four", people.count == 8 && r.squadCount == 2 && (0..<2).allSatisfy { sq in people.filter { $0.squad == sq }.count == 4 })
@@ -68,8 +70,20 @@ enum DownpourTest {
               grunts.count == 2 * Downpour.gruntsPerSide
               && (0..<2).allSatisfy { sq in grunts.filter { $0.squad == sq }.count == Downpour.gruntsPerSide }
               && game.soldiers.firstIndex { $0.npc } == people.count && grunts.allSatisfy { !$0.alive && game.gruntBenched($0) })
-        check("everyone on foot at their own end, MIDLAND west, BRAZOS east",
-              people.allSatisfy { $0.alive && $0.mechID == nil && !$0.kit.aboard && ($0.squad == 0 ? $0.pos.x < -150 : $0.pos.x > 150) },
+        // The player picks where they come in; the bots are in already.
+        check("the player waits at the start to pick where they come in, for \(Int(Downpour.startWait)) s at most", !me.alive && d.starting == [me.id]
+              && d.back[me.id] == Downpour.startWait && game.downpourWaiting(me) && game.downpourPerson(me) && game.downpourPicked(me) == -1)
+        let mineAtStart = game.downpourPickable(side: 0), theirsAtStart = game.downpourPickable(side: 1)
+        check("the picker's stations are their own side's three", mineAtStart.count == 3 && mineAtStart.allSatisfy { r.stations[$0].pos.x < 0 } && theirsAtStart.count == 3)
+        check("one of the other side's can't be picked", !game.buy(Game.downpourPickCode(theirsAtStart[0])) && d.spawnAt[me.id] == nil && !me.alive)
+        let forwardPick = mineAtStart.max { r.stations[$0].pos.x < r.stations[$1].pos.x }!
+        check("a station picked", game.buy(Game.downpourPickCode(forwardPick)) && d.spawnAt[me.id] == forwardPick && game.downpourPicked(me) == forwardPick)
+        game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: 0))
+        let atPick = length(float2(me.pos.x - r.stations[forwardPick].pos.x, me.pos.z - r.stations[forwardPick].pos.z))
+        check("and at the start that brings them in at once, there", me.alive && atPick < 14 && d.starting.isEmpty && d.back[me.id] == nil && !game.downpourWaiting(me),
+              String(format: "%.1f m from it", atPick))
+        check("the bots on foot at their own end, MIDLAND west, BRAZOS east",
+              people.allSatisfy { $0 === me || ($0.alive && $0.mechID == nil && !$0.kit.aboard && ($0.squad == 0 ? $0.pos.x < -150 : $0.pos.x > 150)) },
               people.map { String(format: "%.0f", $0.pos.x) }.joined(separator: " "))
         check("standing on the ground, not in a wall or the air", people.allSatisfy { abs($0.pos.y - game.world.groundHeight(at: $0.pos + float3(0, 1, 0), radius: 0.2)) < 0.6 })
         check("a sidearm and nothing else: the P9 or the HOWDAH, never the Deagle, and its rounds",
@@ -161,14 +175,14 @@ enum DownpourTest {
         check("then \(Downpour.gruntsPerSpawner) of each, one every \(Downpour.spawnerEvery) s, on the street from the station that sent them",
               (0..<2).allSatisfy { sq in grunts.filter { $0.alive && $0.squad == sq }.count == Downpour.gruntsPerSpawner } && sentFrom.allSatisfy { $0 < 32 },
               sentFrom.map { String(format: "%.0f", $0) }.joined(separator: " ") + " m from it")
-        let others3 = game.sideStations(0).filter { $0.pos != endA.pos }.prefix(3)
+        let others2 = game.sideStations(0).filter { $0.pos != endA.pos }
         me.money += 3 * Downpour.spawnerPrice
         var hired = 0
-        for st in others3 {
+        for st in others2 {
             standHere(me, st)
             if game.royaleBuy(RoyaleShopItem.gruntSpawner.rawValue, me) { hired += 1 }
         }
-        check("\(Downpour.spawnersPerSide) of a side's stations at most: as many as its hired guns go round", hired == 2 && game.spawnerCount(d, side: 0) == 3)
+        check("the side's other two hire too", hired == 2 && game.spawnerCount(d, side: 0) == 3)
         me.pos = myPlace
         me.vel = .zero
 
@@ -226,6 +240,40 @@ enum DownpourTest {
         check("the gunsmith's bigger magazine on it", game.buy(Game.modCode(slot: 0, part: .magazine, value: 1)) && me.mods[0].magazine == 1)
         check("two plates and two frags", game.buy(RoyaleShopItem.betterPlate.rawValue) && game.buy(RoyaleShopItem.betterPlate.rawValue)
               && game.buy(RoyaleShopItem.frag.rawValue) && game.buy(RoyaleShopItem.frag.rawValue) && me.kit.plate == 2 && me.kit.bag.count(.frag) == 2)
+        // Kills hand out rounds: a box for each gun, up to six; the .50, which comes with its twelve, two of its own.
+        let main = AmmoType.of(.carbine)
+        func mainRounds() -> Int { me.kit.bag.count(main.item) }
+        me.kit.bag.remove(main.item, mainRounds())
+        let gruntToShoot = grunts.first { $0.squad == 1 && $0.alive }!
+        game.kill(gruntToShoot, by: me, weapon: "Rifle", headshot: false)
+        check("a hired gun down hands over a box of rounds", mainRounds() == main.perBox, "\(mainRounds())")
+        let theirPilot = people.first { $0.squad == 1 && $0 !== foe && $0.alive }!
+        game.kill(theirPilot, by: me, weapon: "Rifle", headshot: false)
+        check("a pilot down, another", mainRounds() == 2 * main.perBox, "\(mainRounds())")
+        let ownGrunt = grunts.first { $0.squad == 0 && $0.alive }!
+        game.kill(ownGrunt, by: me, weapon: "Rifle", headshot: false)
+        check("one of their own, none", mainRounds() == 2 * main.perBox, "\(mainRounds())")
+        for _ in 0..<10 { game.downpourResupply(me) }
+        check("and \(Downpour.killBoxesMost) boxes at most", mainRounds() == Downpour.killBoxesMost * main.perBox, "\(mainRounds())")
+        // (By hand, on someone else, so the player's carbine is still theirs.)
+        let gunner = mate
+        let gunnerAt = gunner.pos, gunnerPrimary = gunner.primary
+        standHere(gunner, home)
+        gunner.money = 60_000
+        check("the .50 bought here has its twelve: five in it, seven to load", game.royaleBuy(Downpour.gunCode + WeaponKind.fifty.rawValue, gunner)
+              && gunner.primary == .fifty && gunner.mag[0] == 5 && gunner.reserve[0] == 7, "\(gunner.mag[0])/\(gunner.reserve[0])")
+        gunner.reserve[0] = 0
+        game.downpourResupply(gunner)
+        check("a kill with it: two to load", gunner.reserve[0] == FiftyCal.perKill, "\(gunner.reserve[0])")
+        for _ in 0..<6 { game.downpourResupply(gunner) }
+        check("and seven at most", gunner.reserve[0] == 7, "\(gunner.reserve[0])")
+        gunner.reserve[0] = 1
+        game.downpourSpawn(gunner, d)
+        check("come back with, it has its twelve again", gunner.primary == .fifty && gunner.mag[0] == 5 && gunner.reserve[0] == 7, "\(gunner.mag[0])/\(gunner.reserve[0])")
+        d.kits[gunner.id]?.primary = gunnerPrimary
+        gunner.pos = gunnerAt
+        d.lives = [80, 79]
+
         // A buy station: then another at twice the price, once the first is planted.
         wallet = me.money
         check("a buy station for $\(Downpour.stationPrice)", game.buy(RoyaleShopItem.mobileStation.rawValue) && me.kit.mobileStation && me.money == wallet - Downpour.stationPrice)
@@ -240,7 +288,11 @@ enum DownpourTest {
             planted = game.plantSpot(for: me) != nil && game.buy(RoyaleShopItem.plantStation.rawValue)
         }
         check("planted, it is MIDLAND's: a station and a place to come back in", planted && r.stations.count == before + 1
-              && game.stationSide(r.stations.last!) == 0 && game.sideStations(0).count == 8)
+              && game.stationSide(r.stations.last!) == 0 && game.sideStations(0).count == 4 && game.downpourPickable(side: 0).contains(r.stations.count - 1))
+        standAt(r.stations.last!)
+        check("\(Downpour.spawnersPerSide) of a side's stations at most hire: as many as its hired guns go round",
+              game.royaleShop(for: me).first { $0.item == .gruntSpawner }?.available == false && !game.royaleBuy(RoyaleShopItem.gruntSpawner.rawValue, me)
+                && game.spawnerCount(d, side: 0) == 3)
         standAt(home)
         check("the next costs twice as much", game.royaleShop(for: me).first { $0.item == .mobileStation }?.price == 2 * Downpour.stationPrice)
 
@@ -262,6 +314,7 @@ enum DownpourTest {
             }
         }
         game.mechs.removeAll()
+        check("nearest the fight picked again: left to the host", game.buy(Game.downpourPickCode(-1)) && d.spawnAt[me.id] == nil && game.downpourPicked(me) == -1)
         let fight = float2(60, -45)
         gather([fight])
         game.kill(me, by: foe, weapon: "Rifle", headshot: false)
@@ -278,10 +331,10 @@ enum DownpourTest {
                 && me.kit.bag.count(.frag) == 2 && me.kit.bag.count(AmmoType.of(.carbine).item) > 0)
         check("and its garage: SYLVARA, Mk II", game.downpourGarage(me)?.kind == .sylvara && game.downpourGarage(me)?.mark(.cannon) == 2)
         let nearest = theirPilots.filter(\.alive).map { length(float2($0.pos.x, $0.pos.z) - float2(me.pos.x, me.pos.z)) }.min() ?? 0
-        check("at their station nearest the fight, up the middle, not at their far end", me.pos.x > -115 && game.sideStations(0).contains { length($0.pos - me.pos) < 14 }
+        check("at their station nearest the fight, up the middle, not at their far end", me.pos.x > -150 && game.sideStations(0).contains { length($0.pos - me.pos) < 14 }
               && nearest >= Downpour.spawnClear - 5, String(format: "x %.0f, %.0f m from the nearest enemy", me.pos.x, nearest))
         // The fight on top of those: the next one back, clear of it.
-        let crowded = game.sideStations(0).filter { abs($0.pos.x + 70) < 25 }.map { float2($0.pos.x + 8, $0.pos.z) }
+        let crowded = game.sideStations(0).filter { abs($0.pos.x) < 180 }.map { float2($0.pos.x + 8, $0.pos.z) }
         gather(crowded.isEmpty ? [fight] : crowded)
         game.kill(me, by: foe, weapon: "Rifle", headshot: false)
         waited = 0
@@ -291,11 +344,29 @@ enum DownpourTest {
             waited += dt
         }
         let clear = theirPilots.filter(\.alive).map { length(float2($0.pos.x, $0.pos.z) - float2(me.pos.x, me.pos.z)) }.min() ?? 0
-        check("with the enemy on the stations up the middle: the next back, clear of them", me.alive && clear >= Downpour.spawnClear - 5 && me.pos.x < -110,
+        check("with the enemy on the stations up the middle: the next back, clear of them", me.alive && clear >= Downpour.spawnClear - 5 && me.pos.x < -180,
               String(format: "x %.0f, %.0f m from the nearest enemy", me.pos.x, clear))
+        // Picked: there, enemy or no, and again after.
+        let northPick = game.downpourPickable(side: 0).filter { k in abs(r.stations[k].pos.x) < 180 }.min { r.stations[$0].pos.z < r.stations[$1].pos.z }!
+        check("a station picked while standing", game.buy(Game.downpourPickCode(northPick)) && d.spawnAt[me.id] == northPick)
+        for death in 0..<2 {
+            game.kill(me, by: foe, weapon: "Rifle", headshot: false)
+            check(death == 0 ? "down, they're shown it, and the wait" : "down again: still picked", game.downpourWaiting(me) && game.downpourPicked(me) == northPick
+                  && abs((d.back[me.id] ?? 0) - Downpour.respawnTime) < 0.01)
+            waited = 0
+            while !me.alive && waited < 8 {
+                gather(crowded.isEmpty ? [fight] : crowded)
+                game.update(dt: dt, playerCmd: still)
+                waited += dt
+            }
+            let off = length(float2(me.pos.x - r.stations[northPick].pos.x, me.pos.z - r.stations[northPick].pos.z))
+            check(death == 0 ? "back at the one they picked, though the enemy is at it" : "and there again", me.alive && off < 14 && abs(waited - Downpour.respawnTime) < 0.3,
+                  String(format: "%.1f m from it, %.1f s", off, waited))
+        }
+        game.buy(Game.downpourPickCode(-1))
 
         // A shield over a station: nothing harms across it, no enemy gets in, and it is always clear to come back in at.
-        let shielded = game.sideStations(0).filter { abs($0.pos.x + 150) < 5 }.min { abs($0.pos.z + 45) < abs($1.pos.z + 45) }!
+        let shielded = game.sideStations(0).min { $0.pos.x < $1.pos.x }!
         standAt(shielded)
         me.money = 20_000
         wallet = me.money
@@ -405,6 +476,8 @@ enum DownpourTest {
 
         // The snapshot's part, there and back.
         d.escaped = [foe.id]
+        d.starting = [mate.id]
+        d.spawnAt[me.id] = forwardPick
         let net = game.downpourNet(d)
         guard let whole = game.royaleNet() else {
             check("the royale's snapshot part", false)
@@ -423,7 +496,10 @@ enum DownpourTest {
         check("and gives a client the same lives, garages, stations bought, shields, hired guns and river", other.lives == d.lives && other.livesStart == d.livesStart && other.tally == d.tally
               && other.escaped == d.escaped && other.picks[me.id] == .sylvara && other.bought[me.id]?[.sylvara] == d.bought[me.id]?[.sylvara]
               && other.stationsBought[me.id] == 1 && other.shields == d.shields && !d.shields.isEmpty && other.spawners == d.spawners && d.spawners.count == 4)
+        check("and who is in yet, and each one's station picked", other.starting == [mate.id] && other.spawnAt[me.id] == forwardPick && other.spawnAt[mate.id] == nil)
         d.escaped = []
+        d.starting = []
+        d.spawnAt[me.id] = nil
 
         // The time up, MIDLAND ahead: the river for BRAZOS.
         d.lives = [50, 30]

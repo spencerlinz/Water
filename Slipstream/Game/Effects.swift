@@ -374,6 +374,11 @@ final class Effects {
         tracers.append(Tracer(a: a, b: b, life: 0.05))
     }
 
+    /// The marks within `r` of a point go (a door's, as it swings away from under them).
+    func removeDecals(near p: float3, _ r: Float) {
+        decals.removeAll { $0.barrel < 0 && length_squared($0.center - p) < r * r }
+    }
+
     func addDecal(at p: float3, normal: float3, size: Float, color: float4, barrel: Int = -1, mark: Mark = .bruise, hot: Float = 0, cools: Float = 1) {
         if decals.count >= maxDecals { decals.removeFirst() }
         var t = abs(normal.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), normal))

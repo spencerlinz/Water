@@ -22,18 +22,19 @@ final class WeatherFX {
                lampLit: (Int) -> Bool = { _ in true }) {
         clock += dt
         if world !== roofWorld {
-            roofs.removeAll(keepingCapacity: true)
+            for i in roofKeys.indices { roofKeys[i] = SIMD2(Int32.max, 0) }
             roofWorld = world
+            roofsLeft = true
         }
-        roofBudget = 500
-        sheltered = roofTop(eye.x, eye.z, eye: eye) > eye.y + 0.5
+        roofCity = city
+        sheltered = findRoof(roofCell(eye.x, eye.z), eye: eye) > eye.y + 0.5
         if e.lightning {
             stepLightning(f, e, eye: eye, dt: dt)
         } else {
             strike = nil
         }
         if e.rain > 0 {
-            addRain(f, e, world: world, eye: eye)
+            addRain(f, e, eye: eye)
         }
         if e.cityLights >= 0.5, let lights = city?.structure?.lights {
             addLamps(f, lights.all, eye: eye, strength: e.cityLights, lampLit: lampLit)
@@ -42,101 +43,73 @@ final class WeatherFX {
 
     // MARK: the rain
 
-    /// The highest thing over each square metre near the eye: rain stops there. Found as it is wanted, a few hundred a
-    /// frame, and kept while the map is.
-    private var roofs: [SIMD2<Int32>: Float] = [:]
+    /// The highest thing over each half metre round the eye (the ground, a roof, the water): rain stops there. Found as
+    /// it is wanted, a few hundred squares a frame, nearest the eye first, and kept while the eye stays near.
+    private var roofs = [Float](repeating: -1e9, count: RainField.cells * RainField.cells)
+    private var roofKeys = [SIMD2<Int32>](repeating: SIMD2(Int32.max, 0), count: RainField.cells * RainField.cells)
     private weak var roofWorld: World?
-    private var roofBudget = 0
+    private weak var roofCity: CityModel?
+    private var roofCentre = SIMD2<Int32>(Int32.max, 0)
+    private var roofsLeft = true
+    /// The squares round the eye's own, nearest first.
+    private static let roofOrder: [SIMD2<Int32>] = {
+        let h = Int32(RainField.cells / 2)
+        var all: [SIMD2<Int32>] = []
+        for j in -h..<h { for i in -h..<h { all.append(SIMD2(i, j)) } }
+        return all.sorted { ($0.x * $0.x + $0.y * $0.y) < ($1.x * $1.x + $1.y * $1.y) }
+    }()
 
-    private func roofTop(_ x: Float, _ z: Float, eye: float3) -> Float {
-        let key = SIMD2<Int32>(Int32(floor(x)), Int32(floor(z)))
-        if let h = roofs[key] { return h }
-        guard roofBudget > 0, let w = roofWorld else { return -.infinity }
-        roofBudget -= 1
-        let h = w.groundHeight(at: float3(Float(key.x) + 0.5, Swift.max(eye.y + 80, 400), Float(key.y) + 0.5))
-        roofs[key] = h
-        if roofs.count > 60000 { roofs.removeAll(keepingCapacity: true) }
+    private func roofCell(_ x: Float, _ z: Float) -> SIMD2<Int32> {
+        SIMD2(Int32(floor(x / RainField.cell)), Int32(floor(z / RainField.cell)))
+    }
+
+    private func roofIndex(_ k: SIMD2<Int32>) -> Int {
+        let m = Int32(RainField.cells - 1)
+        return Int(k.y & m) * RainField.cells + Int(k.x & m)
+    }
+
+    private func findRoof(_ k: SIMD2<Int32>, eye: float3) -> Float {
+        let i = roofIndex(k)
+        if roofKeys[i] == k { return roofs[i] }
+        guard let w = roofWorld else { return -1e9 }
+        let x = (Float(k.x) + 0.5) * RainField.cell, z = (Float(k.y) + 0.5) * RainField.cell
+        var h = w.groundHeight(at: float3(x, Swift.max(eye.y + 80, 400), z))
+        if let s = roofCity?.water?.surface(x, z) { h = Swift.max(h, s) }
+        roofs[i] = h
+        roofKeys[i] = k
         return h
     }
 
-    private static let rainReach: Float = 18
-    private static let rainAbove: Float = 14, rainBelow: Float = 9
-
-    private func addRain(_ f: RenderFrame, _ e: MapEnvironment, world: World, eye: float3) {
-        let R = WeatherFX.rainReach, span = WeatherFX.rainAbove + WeatherFX.rainBelow
-        let count = Int(5600 * e.rain)
-        let wind = e.lightning ? float3(2.6, 0, 1.2) : float3(0.9, 0, 0.4)
-        let flash = f.lightning.w
-        // The drops catch the sky's light: grey, a little blue; brighter in a flash.
-        let lit = (e.fogColor * 1.6 + float3(0.12, 0.13, 0.15)) * e.ambient * (1 + flash * 2.5)
-        let forward = viewForward(f)
-        var p = WeatherRandom(state: 0x5EED_0F_4A1)
-        for _ in 0..<count {
-            let hx = p.float(), hz = p.float(), hy = p.float(), hv = p.float()
-            let speed = 8.2 + 2.2 * hv
-            let vel = float3(wind.x, -speed, wind.z)
-            // Each drop keeps its place in a grid that wraps round the eye, falling through its column over and over.
-            let fall = (clock * speed + hy * span).truncatingRemainder(dividingBy: span)
-            let y = eye.y + WeatherFX.rainAbove - fall
-            let drift = wind * (fall / speed)
-            var x = hx * 2 * R + drift.x, z = hz * 2 * R + drift.z
-            x = eye.x + wrap(x - eye.x, 2 * R)
-            z = eye.z + wrap(z - eye.z, 2 * R)
-            let head = float3(x, y, z)
-            let toward = head - eye
-            let d = length(toward)
-            // Behind the eye or right on it: not seen.
-            if d < 0.35 || dot(toward, forward) < -0.2 * d { continue }
-            if y < roofTop(x, z, eye: eye) { continue }
-            let tail = head - vel * 0.05
-            // A streak a pixel or so wide however far: wider and fainter further off, fading out at the edge.
-            let width = Swift.max(0.007, d * 0.0011)
-            let fade = (1 - smoothstep(R * 0.55, R, d)) * Swift.min(1, d / 1.2)
-            let a = 0.24 * fade * (0.007 / width).squareRoot() * (0.55 + 0.45 * hv)
-            if a < 0.004 { continue }
-            streak(f, tail, head, eye: eye, width: width, color: float4(lit * a, a))
-        }
-        // Splashes where it lands: a little burst of spray, a frame each, all round near the eye.
-        let splashes = Int(260 * e.rain)
-        for _ in 0..<splashes {
-            let ang = rng.range(0, 2 * .pi), r = 11 * rng.float().squareRoot()
-            let x = eye.x + cos(ang) * r, z = eye.z + sin(ang) * r
-            let top = roofTop(x, z, eye: eye)
-            guard top.isFinite, top < eye.y + 1 else { continue }
-            let at = float3(x, top + 0.02, z)
-            let toEye = eye - at
-            if dot(-toEye, forward) < 0 { continue }
-            let s = rng.range(0.025, 0.06)
-            let a = 0.13 * (1 - r / 11)
-            let c = lit * 1.2
-            // A little crown of spray out and up from where it hit.
-            let out = rng.range(0, 2 * .pi)
-            for k in 0..<3 {
-                let o = out + Float(k) * 2.1
-                let tip = at + float3(cos(o) * s * 0.8, s, sin(o) * s * 0.8)
-                streak(f, at, tip, eye: eye, width: 0.005, color: float4(c * a, a))
+    private func findRoofs(eye: float3) {
+        let c = roofCell(eye.x, eye.z)
+        guard roofsLeft || c != roofCentre else { return }
+        roofCentre = c
+        roofsLeft = false
+        var budget = 500
+        for o in WeatherFX.roofOrder {
+            let k = c &+ o
+            let i = roofIndex(k)
+            if roofKeys[i] == k { continue }
+            if budget == 0 {
+                // What was here before is far off now: not known until its turn comes.
+                roofs[i] = -1e9
+                roofKeys[i] = SIMD2(Int32.max, 0)
+                roofsLeft = true
+                continue
             }
+            budget -= 1
+            _ = findRoof(k, eye: eye)
         }
     }
 
-    private func wrap(_ v: Float, _ m: Float) -> Float { v - m * (v / m).rounded() }
-
-    private func viewForward(_ f: RenderFrame) -> float3 { Slipstream.viewForward(yaw: f.yaw, pitch: f.pitch) }
-
-    /// A streak from `a` to `b` facing the eye (`Effects.build`'s tracers' way): the particle shader's streak mask.
-    private func streak(_ f: RenderFrame, _ a: float3, _ b: float3, eye: float3, width: Float, color: float4) {
-        let dir = b - a
-        let len = length(dir)
-        guard len > 1e-4 else { return }
-        var side = cross(dir / len, eye - a)
-        let sl = length(side)
-        guard sl > 1e-5 else { return }
-        side = side / sl * width
-        let p0 = a + side, p1 = b + side, p2 = b - side, p3 = a - side
-        func v(_ p: float3, _ u: Float, _ w: Float) -> ParticleVertex {
-            ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: w, mode: 1, r: color.x, g: color.y, b: color.z, a: color.w)
-        }
-        f.particles.append(contentsOf: [v(p0, 0, 0), v(p1, 1, 0), v(p2, 1, 1), v(p0, 0, 0), v(p2, 1, 1), v(p3, 0, 1)])
+    /// The rain round the eye, for the renderer to draw (`RainPass`).
+    private func addRain(_ f: RenderFrame, _ e: MapEnvironment, eye: float3) {
+        findRoofs(eye: eye)
+        let flash = f.lightning.w
+        // The drops catch the sky's light: grey, a little blue; brighter in a flash.
+        let lit = (e.fogColor * 1.9 + float3(0.10, 0.11, 0.13)) * e.ambient * (1 + flash * 2.5)
+        f.rain = RainField(amount: e.rain, clock: clock, wind: e.lightning ? float3(2.6, 0, 1.2) : float3(0.9, 0, 0.4), light: lit,
+                           roofs: roofs, eyeCell: roofCell(eye.x, eye.z))
     }
 
     // MARK: lightning

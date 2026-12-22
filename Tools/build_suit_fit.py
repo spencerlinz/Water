@@ -24,6 +24,7 @@ import os
 
 import numpy as np
 
+import human_bin
 from suitlib import Mesh, bake, box, lathe, layout, obox, prism, taper, unit, write_gltf, write_model
 
 # Every made character (a CharacterLook) is fitted as the made characters' own base body is (Assets/human/custom.bin).
@@ -32,10 +33,10 @@ CUSTOM = "custom"
 # What the suit replaces, by character: gear that would stand out through it. The game should not draw these parts of
 # the outfit while the suit is worn; everything else is inside the suit.
 HIDE = {
-    "rook": ["Soldier.pack"],
-    "hale": ["Soldier.antenna", "Soldier.radio"],
-    "mina": ["Soldier.brim", "Soldier.ponytail01"],
-    "osei": ["Soldier.brim", "Soldier.scarf"],
+    **{cid: ["pack", "packhard"] for cid in ("rook", "kade", "hale", "varga", "reyes")},
+    "sable": ["pack", "packhard", "hair", "wrap"],
+    "mina": ["pack", "packhard", "hair", "brim"],
+    "osei": ["pack", "packhard", "brim", "wrap"],
     CUSTOM: ["hair_afro01", "hair_long01", "hair_ponytail01", "helmet", "headset"],
 }
 
@@ -71,9 +72,7 @@ def load_bodies(root, d):
     out = []
 
     def read(path, n, ni):
-        raw = np.fromfile(path, dtype=np.float32, count=n * 20)
-        v, sk = raw[:n * 12].reshape(n, 12), raw[n * 12:].reshape(n, 8)
-        idx = np.fromfile(path, dtype=np.uint32, offset=n * 80, count=ni)
+        v, sk, idx = human_bin.read(path, n, ni)
         lead = sk[np.arange(n), np.argmax(sk[:, 4:], axis=1)].astype(int)
         return v[:, :3].astype(np.float64), lead, idx
 

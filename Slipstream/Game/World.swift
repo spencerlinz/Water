@@ -14,7 +14,7 @@ enum Mat: Int, CaseIterable {
 
     var file: String {
         switch self {
-        case .sootbrick: return "sootbrick"
+        case .sootbrick: return "map_sootbrick"
         case .forest: return "forest"
         case .gravel: return "gravel"
         case .dirt: return "dirt"
@@ -26,28 +26,28 @@ enum Mat: Int, CaseIterable {
         case .flagstone: return "flagstone"
         case .dressed: return "dressed"
         case .shade: return "shade"
-        case .limewash: return "limewash"
+        case .limewash: return "map_limewash"
         case .linen: return "linen"
         case .lawn: return "lawn"
         case .ground: return "ground"
         case .pavers: return "pavers"
-        case .plaster: return "plaster"
-        case .white: return "white"
-        case .sandstone: return "sandstone"
-        case .concrete: return "concrete"
+        case .plaster: return "map_plaster"
+        case .white: return "map_limewash"
+        case .sandstone: return "map_sandstone"
+        case .concrete: return "map_concrete"
         case .floor: return "floor"
         case .iron: return "iron"
         case .metal: return "metal"
         case .roof: return "roof"
         case .wood: return "wood"
-        case .brick: return "brick"
+        case .brick: return "map_brick"
         }
     }
 
     /// Metres covered by one repeat of the texture.
     var uvScale: Float {
         switch self {
-        case .sootbrick: return 2.2
+        case .sootbrick, .brick: return 2.4384
         case .forest: return 3.2
         case .gravel: return 3
         case .dirt: return 3.6
@@ -59,20 +59,18 @@ enum Mat: Int, CaseIterable {
         case .flagstone: return 3.5
         case .dressed: return 3
         case .shade: return 2
-        case .limewash: return 2.4
+        case .limewash, .white: return 3.2
         case .linen: return 1
         case .lawn: return 5
         case .ground: return 4
         case .pavers: return 3
-        case .plaster, .white: return 3
+        case .plaster, .concrete: return 4.8
         case .sandstone: return 4
-        case .concrete: return 4
         case .floor: return 3
         case .iron: return 2.5
         case .metal: return 2
         case .roof: return 3
         case .wood: return 2.5
-        case .brick: return 2.5
         }
     }
 
@@ -153,6 +151,9 @@ struct RayHit {
     var isMetal: Bool
     /// One of Mech Royale's hex walls (`World.fence`).
     var fence = false
+    /// One of the city's doors (`DoorField`), and which leaf of it (-1 its frame).
+    var door: Int32 = -1
+    var leaf = -1
 }
 
 /// A solid that isn't an axis-aligned box: an outline seen from above, convex, standing straight up from `y0` to `y1`.
@@ -473,6 +474,8 @@ final class World {
 
     /// What has been destroyed (holes in walls, wrecked cars): what bullets and the renderer look at as well as this.
     let damage = CityDamage()
+    /// The city's doors: nothing but rays meets them (`GameDoors.swift`).
+    var doors: DoorField?
     /// Each solid damage has changed, as it was, and how many there were before any was added.
     private var carvedFrom: [Int: AABB] = [:]
     private var carveBase: Int?
@@ -786,9 +789,15 @@ final class World {
     /// buildings as they were then (a shot the shooter fired at a wall still standing on their screen: `GameCollapse`).
     func shotCast(origin: float3, dir: float3, maxT: Float, damage past: CityDamage.State? = nil) -> RayHit? {
         if fence != nil, let wall = fenceHit(origin, dir, maxT) {
-            return shotCastCity(origin: origin, dir: dir, maxT: wall.t, past: past) ?? wall
+            return shotCastDoors(origin: origin, dir: dir, maxT: wall.t, past: past) ?? wall
         }
-        return shotCastCity(origin: origin, dir: dir, maxT: maxT, past: past)
+        return shotCastDoors(origin: origin, dir: dir, maxT: maxT, past: past)
+    }
+
+    private func shotCastDoors(origin: float3, dir: float3, maxT: Float, past: CityDamage.State?) -> RayHit? {
+        let hit = shotCastCity(origin: origin, dir: dir, maxT: maxT, past: past)
+        guard let f = doors, let s = f.cast(origin: origin, dir: dir, maxT: hit?.t ?? maxT, world: self) else { return hit }
+        return RayHit(t: s.t, position: origin + dir * s.t, normal: s.normal, isMetal: f.doors[Int(s.door)].style.metal, door: s.door, leaf: s.leaf)
     }
 
     private func shotCastCity(origin: float3, dir: float3, maxT: Float, past: CityDamage.State? = nil) -> RayHit? {

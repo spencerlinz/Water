@@ -12,6 +12,7 @@ enum StreetLightShots {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let map = GameMap(id: .austinKillstreak)
+        if let w = Weather.forced { map.setWeather(w) }   // (`--weather night`: a lamp goes out as it falls.)
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         let game = Game(map: map)
         simRandom.state = 8

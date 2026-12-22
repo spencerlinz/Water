@@ -31,6 +31,8 @@ extension Downpour {
     static let keptGrenades = 3
     /// Boxes of rounds for each gun at each life.
     static let ammoBoxes = 3
+    /// A kill's box of rounds is handed over while they carry fewer than this many: twice what a main gun comes with.
+    static let killBoxesMost = 2 * ammoBoxes
 
     /// A few words on each gun, for its tile.
     static func gunNote(_ k: WeaponKind) -> String {
@@ -43,7 +45,7 @@ extension Downpour {
         case .machineGun: return "100-round belt. Slow to walk with and to reload."
         case .pumpShotgun: return "Every pellet lands: one shot."
         case .autoShotgun: return "Automatic 12-gauge, four shots a second."
-        case .fifty: return "One hit kills. Twelve rounds, all it will ever have."
+        case .fifty: return "One hit kills. Twelve rounds; two back a kill."
         case .pistol: return "Sidearm. Twelve rounds, quick and steady."
         case .pistolShotgun: return "Sidearm. Two shells of 12-gauge, close."
         case .heavyPistol: return "Sidearm. Huge damage, big kick."
@@ -163,6 +165,21 @@ extension Game {
         return true
     }
 
+    /// A kill, a pilot or an enemy hired gun, hands the killer a box of rounds for each gun they carry, up to
+    /// `Downpour.killBoxesMost` boxes; the .50, two of its own. No rockets: those are bought. On the host.
+    func downpourResupply(_ s: Soldier) {
+        guard role != .client, s.alive, !s.npc else { return }
+        if s.primary?.ownRounds == true { s.refillFifty(slot: 0) }
+        var given: [AmmoType] = []
+        for g in [s.primary, s.hasSidearm ? s.sidearm : nil].compactMap({ $0 }) where !g.ownRounds {
+            let a = AmmoType.of(g)
+            guard !given.contains(a) else { continue }
+            given.append(a)
+            let room = a.perBox * Downpour.killBoxesMost - s.kit.bag.count(a.item)
+            if room > 0 { s.kit.bag.add(a.item, Swift.min(a.perBox, room)) }
+        }
+    }
+
     // MARK: what is kept
 
     /// What `s` has bought, taken from them as they fall (their guns and the work on them, their plate, the suit), to
@@ -195,17 +212,14 @@ extension Game {
         s.equip(k.sidearm, mag: WeaponDef.def(k.sidearm).magazine, reserve: 0, mods: k.sidearmMods)
         let side = AmmoType.of(k.sidearm)
         s.kit.bag.add(side.item, side.perBox * 2)
-        // In the suit, its own guns are all there is.
-        if k.suit {
-            k.primary = nil
-            k.launcher = false
-        }
         if k.launcher {
             s.equip(.rocketLauncher, mag: 1, reserve: 0)
             s.kit.bag.add(.rockets, 2)
         }
         if let g = k.primary {
-            s.equip(g, mag: Game.moddedMagazine(WeaponDef.def(g).magazine, level: k.primaryMods.magazine), reserve: 0, mods: k.primaryMods)
+            // (The .50 with its own seven to load.)
+            s.equip(g, mag: Game.moddedMagazine(WeaponDef.def(g).magazine, level: k.primaryMods.magazine),
+                    reserve: g.ownRounds ? WeaponDef.def(g).reserve : 0, mods: k.primaryMods)
             if !g.ownRounds {
                 let a = AmmoType.of(g)
                 s.kit.bag.add(a.item, a.perBox * Downpour.ammoBoxes)
@@ -221,7 +235,10 @@ extension Game {
             s.kit.plate = k.plate
             s.kit.shield = s.kit.maxShield
         }
-        if k.suit { wearSuit(s) }
+        if k.suit {
+            wearSuit(s)
+            s.slot = s.primary != nil ? 0 : 1
+        }
     }
 
     /// A grenade bought: one more to come back with each time, up to `keptGrenades` of a kind. On the host.
@@ -257,20 +274,19 @@ extension Game {
         let bag = s.kit.bag
         func fits(_ i: BagItem, _ n: Int = 1) -> Bool { bag.room(for: i) >= n }
         let full = "No room in your inventory: drop something first."
-        let suited = s.kit.suit
         // Weapons.
         for g in Downpour.guns {
             let d = WeaponDef.def(g)
             let owned = d.isHandgun ? s.hasSidearm && s.sidearm == g : s.primary == g
             let swap = d.isHandgun ? (s.hasSidearm ? "In place of your \(WeaponDef.def(s.sidearm).name). " : "")
                 : (s.primary.map { "In place of your \(WeaponDef.def($0).name). " } ?? "")
-            add(.gun, d.name, d.price, suited ? "The suit's guns are all it carries." : owned ? "You have it." : swap + Downpour.gunNote(g),
-                !owned && !suited, code: Downpour.gunCode + g.rawValue)
+            add(.gun, d.name, d.price, owned ? "You have it." : swap + Downpour.gunNote(g),
+                !owned, code: Downpour.gunCode + g.rawValue)
         }
         let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
         add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
             s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets each life.",
-            s.launcher != .rocketLauncher && !suited)
+            s.launcher != .rocketLauncher)
         add(.rockets, "ROCKETS x2", 500, fits(.rockets, 2) ? "Four to a space. \(rockets) carried." : full, fits(.rockets, 2))
         if let g = s.ammoGun, !g.ownRounds {
             let a = AmmoType.of(g)
@@ -290,9 +306,9 @@ extension Game {
         add(.flash, "FLASHBANG", 250, fits(.flash) ? "Blinds all who see it. Yours each life, up to \(Downpour.keptGrenades)." : full, fits(.flash))
         add(.smoke, "SMOKE GRENADE", 250, fits(.smoke) ? "A cloud nobody sees through. Yours each life, up to \(Downpour.keptGrenades)." : full, fits(.smoke))
         add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
-            suited ? "You're wearing it, and come back in it." : "1.5x speed, 3x jump. Grapple onto a mech to take it. Yours each life, its battery full.",
+            s.kit.suit ? "You're wearing it, and come back in it." : "1.5x speed, 3x jump. Grapple onto a mech to take it. Yours each life, its battery full.",
             canBuySuit(s))
-        if suited {
+        if s.kit.suit {
             add(.suitCharge, "SUIT BATTERY", suitChargePrice(s), canChargeSuit(s) ? "Its battery full again." : "Its battery is full.", canChargeSuit(s))
         }
         add(.mobileStation, "BUY STATION", downpourStationPrice(s),
@@ -336,9 +352,9 @@ extension Game {
     func downpourBuy(_ code: Int, _ s: Soldier, _ row: RoyaleShopRow) -> Bool? {
         switch row.item {
         case .gun:
-            guard let k = WeaponKind(rawValue: code - Downpour.gunCode), !s.kit.suit else { return false }
+            guard let k = WeaponKind(rawValue: code - Downpour.gunCode) else { return false }
             let d = WeaponDef.def(k)
-            s.equip(k, mag: d.magazine, reserve: 0)
+            s.equip(k, mag: d.magazine, reserve: k.ownRounds ? d.reserve : 0)
             s.drawT = d.drawTime
             if !k.ownRounds {
                 let a = AmmoType.of(k)

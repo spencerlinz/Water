@@ -315,7 +315,8 @@ final class GrassField {
                 if !visible(mid, 3.6) { continue }
                 let seen = d * zoom
                 let thin = Swift.min(1, pow(near / Swift.max(seen, 0.01), 1.5))
-                let count = Int((full * T * T * thin / Float(GrassField.blockBlades)).rounded(.up))
+                let far01 = simd_clamp((seen - 5) / 9, 0, 1), fewer: Float = step < 3 ? 1 - 0.35 * far01 * far01 * (3 - 2 * far01) : 1   // as in `blade_vs`
+                let count = Int((full * T * T * thin * fewer / Float(GrassField.blockBlades)).rounded(.up))
                 let lod = step >= 3 ? (seen < 1.5 ? 0 : seen < 8 ? 1 : seen < 22 ? 2 : 3) : (seen < 2 ? 1 : seen < 9 ? 2 : 3)
                 let id = UInt32(i) | UInt32(j) << 16
                 for b in 0..<count { blocks[lod].append(SIMD2(id, UInt32(b))) }

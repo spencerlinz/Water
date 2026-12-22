@@ -146,7 +146,9 @@ vertex BladeOut blade_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     if (dist > bf.reach.y || dist < 0.12) return o;
     // How many of the tile's blades are drawn at this distance; the last quarter of them are on their way out.
     float thin = min(1.0, pow(bf.density.y / max(seen, 0.01), 1.5));
-    float n = bf.density.x * 16.0 * thin;
+    // On the lower steps fewer still past the first metres, and wider by as much: they hide the same.
+    float fewer = frame.gfx.x < 3.0 ? mix(1.0, 0.65, smoothstep(5.0, 14.0, seen)) : 1.0;
+    float n = bf.density.x * 16.0 * thin * fewer;
     float keep = saturate((n - float(rank)) / (0.25 * n));
     if (keep <= 0.0) return o;
     if (hexRuin(root, frame) > 0.5) return o;
@@ -199,7 +201,7 @@ vertex BladeOut blade_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     H *= m * smoothstep(0.0, 1.0, keep) * smoothstep(bf.reach.y, bf.reach.x, dist);
     if (H < 0.012) return o;
     // Fewer and wider with distance, and never thinner than the picture can hold.
-    float grow = max(1.0, seen / bf.density.y);
+    float grow = max(1.0, seen / bf.density.y) / fewer;
     W = max(W * bf.density.z * grow * mix(0.75, 1.25, q.z), bf.density.w * seen * 1.7);
     W = min(W, H * 0.9);
     float afar = smoothstep(6.0, 26.0, seen);

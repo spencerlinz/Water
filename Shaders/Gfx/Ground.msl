@@ -427,9 +427,9 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
         if (l == GL_TURF || l == GL_DRY) taps[k].rough = 1.0;
         if (l == GL_TURF) {
             taps[k].c *= city.turf;
-            if (fixed == 255u) taps[k].c = grassFloor(mown ? 12u : 0u, p.xz, taps[k].c);    // the blades' own colour
+            if (fixed == 255u) taps[k].c = grassFloor(mown ? 12u : 0u, p.xz, taps[k].c, !low && camDist < 150.0);    // the blades' own colour
         } else if (l == GL_DRY && fixed == 255u) {
-            taps[k].c = grassFloor(1u, p.xz, taps[k].c * city.dry);
+            taps[k].c = grassFloor(1u, p.xz, taps[k].c * city.dry, !low && camDist < 150.0);
         } else if (l == GL_DRY) {
             // Straw, and green still at the root in the hollows.
             taps[k].c *= city.dry * mix(float3(0.88, 0.90, 0.84), float3(0.71, 0.76, 0.60), smoothstep(0.42, 0.70, mid.b * 0.6 + near.g * 0.4));

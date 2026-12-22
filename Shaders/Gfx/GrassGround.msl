@@ -8,11 +8,12 @@ struct GrassTone {
     float dry;
 };
 
-static GrassTone grassTone(float2 xz, uint type, float shade) {
+// (`fine` false leaves out the smallest patches, for ground on the slider's lower steps.)
+static GrassTone grassTone(float2 xz, uint type, float shade, bool fine = true) {
     // Patches some twenty metres across, a few metres and an arm's length: no two lawns alike, nothing that repeats.
     float a = weatherNoise(xz * 0.041 + 3.7);
     float b = weatherNoise(float2(xz.x * 0.8 + xz.y * 0.6, xz.y * 0.8 - xz.x * 0.6) * 0.19 + 11.3);
-    float c = weatherNoise(xz * 0.93 + 41.0);
+    float c = fine ? weatherNoise(xz * 0.93 + 41.0) : 0.5;
     float t = a * 0.46 + b * 0.36 + c * 0.18;
     GrassTone g;
     if (type == 1u) {
@@ -38,9 +39,9 @@ static GrassTone grassTone(float2 xz, uint type, float shade) {
 }
 
 // The ground's own colour where it is grass: the grass's, with the light and dark of its picture (`c`, tinted) laid on it.
-static float3 grassFloor(uint type, float2 xz, float3 c) {
+static float3 grassFloor(uint type, float2 xz, float3 c, bool fine) {
     float l = dot(c, float3(0.3, 0.6, 0.1)) / (type == 1u ? 0.335 : 0.137);
-    return grassTone(xz, type, 0.0).color * clamp(mix(1.0, l, 0.75), 0.35, 1.8);
+    return grassTone(xz, type, 0.0, fine).color * clamp(mix(1.0, l, 0.75), 0.35, 1.8);
 }
 
 // Under the grass that is drawn blade by blade (and only there): the thatch and soil between the blades, in their shade.
@@ -54,10 +55,11 @@ static void grassUnder(thread float3 &albedo, thread float3 &arm, float wild, fl
     if (f.r <= 0.0) return;
     float dist = length(frame.cameraPos - world);
     float near = 1.0 - smoothstep(12.0, 46.0, dist);
+    bool low = frame.gfx.x < 3.0;
     // Leaves come down under the trees: brown, in drifts.
     float l = dot(albedo, float3(0.3, 0.6, 0.1));
     if (f.a > 0.01) {
-        float drift = smoothstep(0.75, 0.25, weatherNoise(world.xz * 0.7) * 0.6 + weatherNoise(world.xz * 2.9) * 0.4) * 0.6 + 0.4;
+        float drift = low ? 0.7 : smoothstep(0.75, 0.25, weatherNoise(world.xz * 0.7) * 0.6 + weatherNoise(world.xz * 2.9) * 0.4) * 0.6 + 0.4;
         float litter = saturate(f.a * 1.1) * drift;
         albedo = mix(albedo, float3(0.098, 0.070, 0.044) * clamp(0.45 + l * 5.0, 0.6, 1.5), litter * 0.72 * f.r);
     }
@@ -67,7 +69,7 @@ static void grassUnder(thread float3 &albedo, thread float3 &arm, float wild, fl
     // Wildflowers in drifts: bluebonnets one way, warm ones the other. Seen as a haze of colour where they are not drawn.
     float bloom = (f.b - 0.502) * 2.0;
     if (abs(bloom) < 0.01) return;
-    float speck = smoothstep(0.26, 0.62, weatherNoise(world.xz * 1.7 + 3.0) * 0.55 + weatherNoise(world.xz * 0.45) * 0.45);
+    float speck = smoothstep(0.26, 0.62, (low ? 0.5 : weatherNoise(world.xz * 1.7 + 3.0)) * 0.55 + weatherNoise(world.xz * 0.45) * 0.45);
     float haze = saturate(abs(bloom)) * f.r * speck * mix(0.26, 0.50, smoothstep(14.0, 50.0, dist));
     albedo = mix(albedo, bloom > 0.0 ? float3(0.075, 0.085, 0.31) : float3(0.40, 0.17, 0.055), haze);
 }

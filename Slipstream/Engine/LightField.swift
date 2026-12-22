@@ -12,6 +12,9 @@ final class LightField {
 
     // The sky.
     private weak var skySeen: MTLTexture?
+    /// Which of the skies made in that picture (`SkyDome.made`) it holds now, and which was read.
+    var skyMade = 0
+    private var skyRead = -1
     private var harmonics = [float4](repeating: .zero, count: 9)
     private var skyPacked = [float4](repeating: .zero, count: 7)
     /// How bright the sky's light is on flat ground.
@@ -76,8 +79,9 @@ final class LightField {
 
     /// Works out the sky's harmonics when it is a new one (once a map or a weather: it waits for the answer).
     private func look(at sky: MTLTexture) {
-        if sky === skySeen { return }
+        if sky === skySeen, skyMade == skyRead { return }
         skySeen = sky
+        skyRead = skyMade
         fresh = true
         var size = SIMD2<UInt32>(64, 32)
         guard let p = pHarmonics, let out = device.makeBuffer(length: 9 * 16, options: .storageModeShared),

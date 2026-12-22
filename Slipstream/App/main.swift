@@ -111,6 +111,9 @@ if let i = arguments.firstIndex(of: "--mech-gait"), i + 1 < arguments.count {
 if arguments.contains("--street-light-test") {
     exit(StreetLightTest.run() ? 0 : 1)
 }
+if arguments.contains("--door-test") {
+    exit(DoorTest.run() ? 0 : 1)
+}
 if let i = arguments.firstIndex(of: "--street-light-shots") {
     // (Without a folder it would go on to open the game.)
     guard i + 1 < arguments.count else {
@@ -396,6 +399,10 @@ if let i = arguments.firstIndex(of: "--anim-shots"), i + 1 < arguments.count {
     Headless.animShots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--pose-shots"), i + 1 < arguments.count {
+    PoseShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--skin-shots"), i + 1 < arguments.count {
     Headless.skinShots(directory: arguments[i + 1])
     exit(0)
@@ -630,6 +637,10 @@ if let i = arguments.firstIndex(of: "--facade-shots"), i + 1 < arguments.count {
     FacadeShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--motion-shots"), i + 1 < arguments.count {
+    MotionShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--weather-shots"), i + 1 < arguments.count {
     WeatherShots.run(directory: arguments[i + 1])
     exit(0)
@@ -641,6 +652,22 @@ if let i = arguments.firstIndex(of: "--austin-shots"), i + 1 < arguments.count {
     FrameBench.shots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--mech-gfx") {
+    guard i + 1 < arguments.count else {
+        print("usage: --mech-gfx <dir>")
+        exit(1)
+    }
+    MechGfxShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--fx-shots") {
+    guard i + 1 < arguments.count else {
+        print("usage: --fx-shots <dir>")
+        exit(1)
+    }
+    EffectShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--gfx-shots") {
     // (Without a folder it would go on to open the game.)
     guard i + 1 < arguments.count else {
@@ -648,6 +675,14 @@ if let i = arguments.firstIndex(of: "--gfx-shots") {
         exit(1)
     }
     GfxShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--room-shots") {
+    guard i + 1 < arguments.count else {
+        print("usage: --room-shots <dir> [gpu]")
+        exit(1)
+    }
+    RoomShots.run(directory: arguments[i + 1], timing: arguments.contains("gpu"))
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--hill-shots"), i + 1 < arguments.count {

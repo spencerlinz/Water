@@ -141,6 +141,8 @@ enum GameSound {
     /// A street light giving way to a mech (`GameStreetLights.swift`): its pole creaking as it bends, breaking, and
     /// hitting the ground; `size` 0 to 1 by how tall it is.
     case streetLight(float3, StreetLightSound, size: Float)
+    /// A door swinging open, its latch and the shove; or shut, into its frame (`GameDoors.swift`).
+    case door(float3, open: Bool, metal: Bool)
     /// The cleric's bubble going up (its shield breaking into it: a deep swell and a shimmer of bells), or coming down
     /// (`MechCleric.swift`).
     case clericBubble(float3, up: Bool)
@@ -203,6 +205,8 @@ final class Game {
     var collapse = CollapseState()
     /// Street lights bent by mechs or lying where they fell (`GameStreetLights.swift`).
     var streetLights = StreetLightState()
+    /// The city's doors that aren't simply shut (`GameDoors.swift`).
+    var doors = DoorState()
     /// Rubble landed or a building's parts gone in this box: what bots find their way round has changed.
     var rubbleChanged: ((AABB) -> Void)?
     /// For `--destruction-test`, which looks at holes in walls on their own: blasts and blows don't hurt the parts of
@@ -738,6 +742,17 @@ final class Game {
                 }
                 return pickDownpourMech(p, kind)
             }
+            // Where they come in, from anywhere at any time (`DownpourPick.swift`).
+            if item >= Downpour.pickCode, item < Downpour.pickCode + 1 + Downpour.pickStations {
+                let k = item - Downpour.pickCode - 1
+                if role == .client {
+                    d.pendingSpawn = k
+                    d.pendingSpawnSentAt = time
+                    pendingBuy = item
+                    return true
+                }
+                return pickDownpourStation(p, k)
+            }
             if item >= Downpour.sidearmCode, item < Downpour.sidearmCode + Downpour.sidearms.count {
                 if role == .client {
                     pendingBuy = item
@@ -1159,14 +1174,13 @@ final class Game {
         applyViewKick(s, dt: dt)
         // The drop key steps out of the anti-mech suit, on the host (`Suit.swift`).
         if s.kit.suit && given.drop && role != .client { leaveSuit(s) }
-        // The anti-mech suit's two guns, in place of anything in hand.
+        var cmd = given
+        // In the anti-mech suit, the katana in place of the knife; else what is in hand works as it does out of it, but
+        // for the rocket pistol beside the sidearm (`Suit.swift`).
         if s.kit.suit {
             suitShieldTick(s, dt: dt)
-            // The katana in hand (or going back), or both guns (`Katana.swift`).
-            if !katanaLogic(s, cmd: given, dt: dt) { suitWeapons(s, cmd: given, dt: dt) }
-            return
+            if suitHands(s, cmd: &cmd, dt: dt) { return }
         }
-        var cmd = given
         // The charge in hand: the trigger plants it (`objective`), and there is no gun to reload or aim.
         if s.chargeInHand {
             cmd.reload = false
@@ -1287,6 +1301,8 @@ final class Game {
             return
         }
 
+        // In the suit with the sidearm out, that key fires the rocket pistol beside it (`Suit.swift`).
+        suitPairAim(s, cmd: &cmd)
         // Aim down the sights (or through the scope). Asked for while reloading, the sights come up when it's done.
         if cmd.scopeToggle { s.scoped.toggle() }
         // The underbarrel launcher and the light (`Attachments.swift`).
@@ -1396,7 +1412,6 @@ final class Game {
 
     func currentSpread(_ s: Soldier) -> Float {
         if Game.perfectAim { return 0 }
-        if s.kit.suit { return suitSpread(s) }
         let w = s.weapon
         // Aimed, the sights tighten the scatter as they come up: the scope all at once, once it's at the eye.
         let a = w.hasScope ? (s.scoped && s.adsT >= 1 ? 1 : 0) : s.adsT
@@ -1411,6 +1426,7 @@ final class Game {
         if s.crouch > 0.5 { spread *= aim.crouch }
         // A laser on the gun puts its dot where the shots go: from the hip they bunch tighter round it (`Attachments.swift`).
         if mods(of: s, firing: w).hasLaser(on: w) { spread *= lerp(Attachments.laserHipSpread, 1, a) }
+        if s.suitPair { spread *= Suit.pairSpread }
         return spread
     }
 
@@ -1465,7 +1481,7 @@ final class Game {
         onSound?(.shot(w.kind, s.pos, own: s === player))
         noiseEvents.append((s.pos, s.team, 0))
         // The bullet goes from the eye, as the sights see it; its tracer from the muzzle.
-        let muzzle = s === player && !playerAutopilot
+        let muzzle = s.suitPair ? suitMuzzle(s, right: false) : s === player && !playerAutopilot
             ? origin + viewForward(yaw: s.yaw, pitch: s.pitch) * 0.6 + float3(0, -0.08, 0)
             : s.eye + float3(0, -0.2, 0) + viewForward(yaw: s.yaw, pitch: s.pitch) * 0.8
         if role == .client {
@@ -1523,11 +1539,11 @@ final class Game {
     }
 
     /// `barrel` is the barrel work on the gun the bullet came from, when it may not be the one in hand now.
-    func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3, barrel: Int? = nil) {
+    func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3, barrel: Int? = nil, keeps: Float = 1) {
         // A royale has its own numbers: fights there are against health and a shield, and last longer.
         let royaleStats = mode == .royale ? w.royale : nil
         var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[barrel ?? mods(of: s, firing: w).barrel] * Game.rangeScale(w, distance: distance)
-            * classDamage(s, firing: w)
+            * classDamage(s, firing: w) * keeps
         switch zone {
         case 0: dmg *= royaleStats?.head ?? w.headMultiplier
         case 2: dmg *= 0.75
@@ -1632,7 +1648,10 @@ final class Game {
                 zombieDown(v, by: s)
             } else if let s, !s.npc, mode == .royale, downpourMode {
                 // Downpour: the other side's hired guns pay; its own, nothing.
-                if isEnemy(s, v) { pay(s, Downpour.gruntPay, .kill) }
+                if isEnemy(s, v) {
+                    pay(s, Downpour.gruntPay, .kill)
+                    downpourResupply(s)
+                }
             } else if let s, !s.npc, mode == .royale {
                 pay(s, Game.npcPay * (mechRoyale ? HexRules.wreckScale : 1), .local)
             }
@@ -1646,6 +1665,8 @@ final class Game {
                 earn(s, Game.killPoints)
                 resupply(s)
             }
+            // Downpour's kills hand out rounds too (`DownpourShop.swift`).
+            if isEnemy(s, v) && downpourMode { downpourResupply(s) }
             if isEnemy(s, v) {
                 award(s, .kill)
                 if headshot { award(s, .headshot) }

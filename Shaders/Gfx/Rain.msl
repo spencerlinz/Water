@@ -1,0 +1,187 @@
+// Out in the wet (`frame.weather`: x how wet everything in the open is, y how hard it rains): what rain does to walls and
+// ground, where it stands in puddles, and what those show of the sky. `wet_fs` (Gfx/WetGround.msl) then lays the
+// street's own reflections over the flat of it on the better graphics steps, and goes by the same puddles.
+
+// Rings spreading where drops land in standing water: the slope they give its surface, across x and z.
+static float2 rainRipples(float2 p, float t) {
+    const float cell = 0.3;
+    float2 g = floor(p / cell);
+    float2 slope = 0.0;
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            float2 c = g + float2(i, j);
+            float h = weatherHash(c), h2 = weatherHash(c + 31.7);
+            float beat = t * 1.7 + h * 9.0;
+            float life = fract(beat);
+            // Somewhere new in its square each time.
+            float turn = floor(beat) * 0.618;
+            float2 d = p - (c + fract(float2(h, h2) + float2(turn, turn * 1.7))) * cell;
+            float r2 = dot(d, d);
+            if (r2 > 0.09) continue;
+            float r = sqrt(r2);
+            float x = (r - life * 0.24) / 0.018;
+            float wave = sin(x * 2.2) * exp(-x * x * 0.3) * (1.0 - life) * (1.0 - life);
+            slope += d / max(r, 1e-3) * wave;
+        }
+    }
+    return slope;
+}
+
+// How the rain pits standing water at a point: near, rings; far, nothing (they are finer than a pixel).
+static float2 rainPits(float2 p, float camDist, constant FrameUniforms &frame) {
+    float reach = 34.0;
+    if (frame.weather.y <= 0.0 || camDist > reach) return float2(0.0);
+    float fade = 1.0 - camDist / reach;
+    float2 s = rainRipples(p, frame.time);
+    if (frame.gfx.x > 2.5) s += rainRipples(p * 1.37 + 17.3, frame.time * 1.13 + 0.4) * 0.8;
+    return s * 0.15 * frame.weather.y * fade;
+}
+
+// How far above the waterline the ground's hollows put a point (under nought it is dry): in hollows a few metres across, with ragged edges, and along the ruts wheels
+// have worn. Fewer and smaller the drier it is; `soak` ground (grass, soil) holds less than paving.
+static float puddleField(float2 p, float wet, bool soak, constant FrameUniforms &frame) {
+    float n = weatherNoise(p * 0.19 + 3.7) * 0.52 + weatherNoise(p * 0.74 + 11.3) * 0.3 + weatherNoise(p * 2.7) * 0.18;
+    if (frame.gfx.x > 1.5) {
+        float a = weatherNoise(float2(p.x * 1.05, p.y * 0.06) + 5.0), b = weatherNoise(float2(p.x * 0.06, p.y * 1.05) + 41.0);
+        n += smoothstep(0.6, 0.85, max(a, b)) * 0.085 + (weatherNoise(p * 9.0) - 0.5) * 0.035;
+    }
+    float line = mix(0.80, 0.56, saturate(wet)) + (soak ? 0.09 : 0.0);
+    return n - line;
+}
+
+// Where water stands on the flat, 0 to 1.
+static float puddleAt(float2 p, float wet, bool soak, constant FrameUniforms &frame) {
+    return smoothstep(0.0, 0.03, puddleField(p, wet, soak, frame));
+}
+
+// The roughness of wet paving between its puddles, which the reflections laid over it go by too.
+constant float WET_FILM = 0.19;
+
+// Ground that drinks the rain (grass, soil, gravel) tells `rainSurface` so by its roughness, 2 more than it is.
+static float soaksRain(float rough, bool soaks, constant FrameUniforms &frame) {
+    return frame.weather.x > 0.0 && soaks ? rough + 2.0 : rough;
+}
+
+// What stands in the picture's alpha, for ground `wet_fs` should lay reflections on: below 0, -1 for paving open to the sky,
+// -0.45 for soil or grass. Everything else keeps its `share` there, how much of its light is ambient (LightAmbient.msl).
+static float wetMirror(float3 geomN, float skyVis, bool soaks, float share, constant FrameUniforms &frame) {
+    if (frame.weather.x <= 0.0) return share;
+    float open = smoothstep(0.3, 0.7, skyVis) * smoothstep(0.9, 0.97, geomN.y);
+    return open > 0.03 ? -open * (soaks ? 0.45 : 1.0) : share;
+}
+
+// Out in the rain: darker (what is porous) and shinier, the bumps of its texture filled in; walls soaked in streaks with
+// water running down them; on the flat (`puddles`) standing water, near black and mirror-smooth, pitted by the rain; on a
+// slope a film of it running down.
+static void rainSurface(thread float3 &albedo, thread float &rough, thread float &specular, thread float3 &N,
+                        float3 geomN, float3 world, float skyVis, float camDist, bool puddles, constant FrameUniforms &frame) {
+    bool soak = rough > 1.5;
+    if (soak) rough -= 2.0;
+    float open = smoothstep(0.3, 0.7, skyVis);
+    float wet = frame.weather.x * open;
+    if (wet <= 0.001) return;
+    float up = saturate(geomN.y);
+    float porous = smoothstep(0.25, 0.75, rough);
+    if (up < 0.6) {
+        // A wall: soaked from the top in broad streaks, the more the harder it rains on it.
+        float along = dot(world.xz, float2(geomN.z, -geomN.x));
+        float run = weatherNoise(float2(along * 1.7, world.y * 0.13)) * 0.6 + weatherNoise(float2(along * 6.1, world.y * 0.3)) * 0.4;
+        float w = wet * mix(0.45, 1.0, smoothstep(0.32, 0.62, run));
+        albedo *= mix(1.0, 0.5, w * porous);
+        rough = mix(rough, min(rough, 0.36), w);
+        specular = mix(specular, max(specular, 1.0), w);
+        N = normalize(mix(N, geomN, w * 0.35));
+        if (frame.weather.y > 0.0 && camDist < 22.0 && frame.gfx.x > 1.5) {
+            // Rivulets: narrow tracks that wander, each with beads of water sliding down it.
+            float near = 1.0 - smoothstep(12.0, 22.0, camDist);
+            float x = along * 8.0;
+            float lane = floor(x), h = weatherHash(float2(lane, 3.1));
+            float wander = (weatherNoise(float2(lane * 7.3, world.y * 1.9)) - 0.5) * 0.7;
+            float off = fract(x) - 0.5 - wander * 0.6;
+            float slide = fract(world.y * 0.45 + frame.time * (0.35 + 0.8 * h) + h * 17.0);
+            float bead = exp(-slide * 5.0);
+            float width = 0.05 + 0.09 * bead;
+            float track = smoothstep(width, width * 0.4, abs(off)) * step(0.45, h) * near * wet * frame.weather.y;
+            albedo *= 1.0 - 0.35 * track * porous;
+            rough = mix(rough, 0.07, track);
+            float3 side = float3(geomN.z, 0.0, -geomN.x);
+            N = normalize(mix(N, geomN + side * clamp(off / width, -1.0, 1.0) * 0.55, track));
+        }
+        return;
+    }
+    if (soak) {
+        albedo *= mix(1.0, 0.55, wet * porous);
+        rough = mix(rough, min(rough, 0.5), wet);
+        specular = mix(specular, max(specular, 0.6), wet);
+    } else {
+        albedo *= mix(1.0, mix(0.85, 0.52, porous), wet);
+        rough = mix(rough, WET_FILM, saturate(wet * 1.4));
+        specular = mix(specular, 1.0, wet);
+        N = normalize(mix(N, geomN, wet * 0.72));
+        if (up < 0.997 && frame.weather.y > 0.0 && camDist < 40.0 && frame.gfx.x > 1.5) {
+            // Water running down a slope, in threads.
+            float2 down = normalize(geomN.xz + 1e-5);
+            float across = dot(world.xz, float2(-down.y, down.x)), along = dot(world.xz, down);
+            float2 q = float2(across * 5.0, along * 0.9 - frame.time * 2.2);
+            float a = weatherNoise(q), b = weatherNoise(q + float2(0.35, 0.0)), c = weatherNoise(q + float2(0.0, 0.5));
+            float2 s = float2(b - a, c - a) * 0.22 * smoothstep(1.0, 0.97, up) * (1.0 - camDist / 40.0) * wet;
+            N = normalize(N + float3(-down.y * s.x + down.x * s.y, 0.0, down.x * s.x + down.y * s.y));
+        }
+    }
+    if (!puddles || up < 0.97) return;
+    float level = puddleField(world.xz, wet, soak, frame), flat = smoothstep(0.97, 0.985, up);
+    // Round each a margin still damp, where it has shrunk back or splashed: what is left of the rain on a drying street.
+    float damp = smoothstep(-0.10, 0.0, level) * flat * (1.0 - saturate(wet * 1.4));
+    albedo *= 1.0 - 0.42 * damp * porous;
+    rough = mix(rough, min(rough, 0.42), damp);
+    float puddle = smoothstep(0.0, 0.03, level) * flat;
+    if (puddle <= 0.0) return;
+    albedo = mix(albedo, albedo * (soak ? 0.6 : 0.55) + float3(0.006, 0.0055, 0.005), puddle);
+    rough = mix(rough, 0.03, puddle);
+    specular = mix(specular, 1.0, puddle);
+    float2 pits = rainPits(world.xz, camDist, frame);
+    N = normalize(mix(N, normalize(geomN + float3(pits.x, 0.0, pits.y)), puddle));
+}
+
+// What wet flat ground mirrors low down isn't the sky: it is what stands round it, a dark line of buildings and trees.
+// (`env` is the sky's reflection, already picked; `wet_fs` puts the real thing there where it is on screen.)
+static float3 wetHorizon(float3 env, float3 R, float3 geomN, constant FrameUniforms &frame) {
+    float flat = smoothstep(0.85, 0.97, geomN.y) * saturate(frame.weather.x * 2.0);
+    if (flat <= 0.0) return env;
+    float az = atan2(R.x, R.z) * 4.0;
+    float i = floor(az), f = fract(az);
+    float top = 0.12 + 0.3 * mix(weatherHash(float2(i, 7.0)), weatherHash(float2(i + 1.0, 7.0)), f * f * (3.0 - 2.0 * f));
+    float low = 1.0 - smoothstep(top * 0.55, top * 1.25, R.y);
+    return mix(env, env * 0.34 + frame.fogColor * 0.1, low * flat);
+}
+
+// Rain on a window near by: beads that sit where they landed and drops that run down it, wandering, leaving a wet track.
+// Bends the glass's normal and returns how much light the beads gather (they turn the sky upside down: bright below).
+static float rainOnGlass(thread float3 &N, float3 Ng, float3 world, float skyVis, float camDist, constant FrameUniforms &frame) {
+    float near = (1.0 - smoothstep(9.0, 16.0, camDist)) * frame.weather.y * smoothstep(0.2, 0.5, skyVis);
+    if (near <= 0.0 || frame.gfx.x < 1.5) return 0.0;
+    float3 right = normalize(float3(Ng.z, 0.0, -Ng.x));
+    float2 p = float2(dot(world, right), world.y);
+    float2 bend = 0.0;
+    float light = 0.0;
+    // Beads.
+    float2 g = p / 0.021, c = floor(g);
+    float h = weatherHash(c), h2 = weatherHash(c + 19.7);
+    float2 d = fract(g) - 0.5 - (float2(h, h2) - 0.5) * 0.5;
+    float r = 0.10 + 0.24 * h2 * h2;
+    float in = smoothstep(r, r * 0.6, length(d)) * step(0.35, h);
+    bend += d / r * in;
+    light += in * smoothstep(0.3, -0.9, d.y / r);
+    // Runs.
+    float lane = floor(p.x / 0.055), k = weatherHash(float2(lane, 5.3));
+    float wander = (weatherNoise(float2(lane * 3.7, p.y * 5.0)) - 0.5) * 0.5;
+    float off = (fract(p.x / 0.055) - 0.5 - wander) * 0.055;
+    float slide = fract(p.y * 0.8 + frame.time * (0.12 + 0.5 * k * k) + k * 23.0);
+    float head = smoothstep(0.0, 0.012, slide) * exp(-slide * 9.0);
+    float wide = 0.0025 + 0.0055 * head;
+    float track = smoothstep(wide, wide * 0.5, abs(off)) * step(0.4, k) * exp(-slide * 2.0);
+    bend = mix(bend, float2(off / wide, 0.0), track);
+    light = mix(light, 0.25 + 0.75 * head, track);
+    N = normalize(N + (right * bend.x + float3(0.0, 1.0, 0.0) * bend.y) * 0.55 * near);
+    return light * near;
+}

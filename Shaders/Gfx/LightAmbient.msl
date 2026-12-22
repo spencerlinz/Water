@@ -67,20 +67,30 @@ static float specularVisibility(float NoV, float ao, float rough) {
     return saturate(pow(NoV + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao);
 }
 
+// Of what stands in a mirror's way, how much a surface shows: x of `F0`, y besides (split-sum, worked out).
+static float2 mirrorShare(float rough, float NoV) {
+    float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    return float2(-1.04, 1.04) * a004 + r.zw;
+}
+
+static float3 wetHorizon(float3 env, float3 R, float3 geomN, constant FrameUniforms &frame);   // Rain.msl
+
 // All the light on a surface that isn't the sun's or a lamp's: diffuse, and the sky and the ground mirrored in it.
 // `grey`: how much of the sky's blue its reflection loses, for want of any scenery in it. `warm`: a colour the light on it
-// is drawn toward (rgb) and how far (a), for skin and for the gun in hand. `glass`: a building's glass, whose own shader
-// (`facadeSurface`) takes the plain sky's reflection off again to put the street in: it gets just that.
+// is drawn toward (rgb) and how far (a), for skin, cloth and the gun in hand, and `gain` how much more they get. `glass`: a
+// building's glass, whose own shader takes the plain sky's reflection off again to put the street in: it gets just that.
+// `street`: standing in the open, so what is wet and flat mirrors the street's skyline. `light`: the diffuse light, given back.
 static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
-                            float3 V, float NoV, float3 world, float grey, float4 warm, constant FrameUniforms &frame, texture2d<float> sky,
-                            bool glass = false) {
+                            float3 V, float NoV, float3 world, float grey, float4 warm, float gain, bool glass, bool street,
+                            constant FrameUniforms &frame, texture2d<float> sky, thread float3 &light) {
     Bounce b = bounceAt(world, geomN, frame);
     float reaches = skyReaches(b, N, skyVis);
-    float3 light = skyLight(N, frame) * (frame.ambient * reaches) + bounceLight(b, N, skyVis, frame);
+    light = skyLight(N, frame) * (frame.ambient * reaches) + bounceLight(b, N, skyVis, frame);
     // Where the sky is shut out, walls and ground hand on what they have of it: no direction left, and little of the blue.
     float3 all = float3(frame.skySH[0].w, frame.skySH[1].w, frame.skySH[2].w);
     light += mix(all, float3(dot(all, float3(0.3, 0.6, 0.1))), 0.6) * float3(1.04, 1.0, 0.94) * (frame.ambient * (0.85 - 0.35 * saturate(N.y) + 0.2 * saturate(-N.y)) * saturate(1.0 - reaches));
-    light = mix(light, dot(light, float3(0.3, 0.6, 0.1)) * warm.rgb, warm.a);
+    light = mix(light, dot(light, float3(0.3, 0.6, 0.1)) * warm.rgb, warm.a) * gain;
     if (frame.lightInfo.z > 0.5) {
         if (frame.lightInfo.z < 1.5) return float3(reaches * 0.5);
         if (frame.lightInfo.z < 2.5) return bounceLight(b, N, skyVis, frame);
@@ -91,6 +101,7 @@ static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float ro
     float3 R = reflect(-V, N);
     float3 up = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb * frame.ambient;
     up = mix(up, float3(dot(up, float3(0.3, 0.6, 0.1))), grey);
+    if (street && frame.weather.x > 0.0) up = wetHorizon(up / max(frame.ambient, 1e-4), R, geomN, frame) * frame.ambient;
     float3 down = skyLight(float3(0.0, -1.0, 0.0), frame) * (frame.ambient * max(skyVis, 0.3)) + bounceLight(b, R, skyVis, frame);
     float below = smoothstep(0.04 + rough * 0.25, -0.12 - rough * 0.4, R.y);
     float vis = specularVisibility(NoV, saturate(min(skyReaches(b, normalize(N + R), skyVis), 1.0) * occl), rough);
@@ -103,9 +114,7 @@ static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float ro
         below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
         env = mix(up, skyAmbient(float3(0.0, -1.0, 0.0), sky) * (0.55 * frame.ambient), below) * (max(skyVis, 0.35) * occl);
     }
-    float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
-    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
-    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    float2 ab = mirrorShare(rough, NoV);
     return color + env * (F0 * ab.x + ab.y * spec);
 }
 

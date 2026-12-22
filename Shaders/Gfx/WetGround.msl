@@ -1,0 +1,73 @@
+// Wet streets (Engine/RainPass.swift): once the scene is drawn, the flat ground that said it is out in the wet
+// (`wetMirror`, in the picture's alpha) gets what is on screen round it mirrored in it: sharp in its puddles, pitted by
+// the rain, and drawn out in long soft columns on the wet paving between them. What the ground already shows is the sky's
+// reflection (`shadeWorld`), so where something stands in front of the sky that is taken away again.
+fragment float4 wet_fs(SkyOut in [[stage_in]],
+                       constant FrameUniforms &frame [[buffer(1)]],
+                       texture2d<float> sky [[texture(3)]],
+                       texture2d<float> sceneColor [[texture(5)]],
+                       depth2d<float> sceneDepth [[texture(6)]]) {
+    uint2 px = uint2(in.position.xy);
+    float4 c = sceneColor.read(px);
+    float mark = max(-c.a, 0.0);
+    if (mark < 0.03) discard_fragment();
+    float d = sceneDepth.read(px);
+    // (The derivatives below want every pixel of a square: those left out go on to the end.)
+    float4 w = frame.invViewProj * float4(in.ndc, max(d, 1e-7), 1.0);
+    float3 P = w.xyz / w.w;
+    float3 n = cross(dfdy(P), dfdx(P));
+    n = normalize(n.y < 0.0 ? -n : n);
+    if (!(n.y > 0.93)) n = float3(0.0, 1.0, 0.0);
+    if (mark < 0.03 || d <= 0.0) return c;
+
+    bool soak = mark < 0.5;
+    float open = saturate(soak ? mark / 0.45 : mark);
+    float wet = frame.weather.x * open;
+    float3 toCam = frame.cameraPos - P;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float puddle = puddleAt(P.xz, wet, soak, frame) * smoothstep(0.97, 0.985, n.y);
+    float film = soak ? 0.0 : saturate(wet * 1.4);
+    if (puddle < 0.01 && film < 0.05) return c;
+    float rough = mix(WET_FILM, 0.03, puddle);
+
+    float2 pits = rainPits(P.xz, camDist, frame) * puddle;
+    // Wet paving is never quite flat: its broad unevenness bends what it shows.
+    float2 uneven = float2(weatherNoise(P.xz * 1.9), weatherNoise(P.xz * 1.9 + 31.0)) - 0.5;
+    pits += uneven * 0.03 * (1.0 - puddle);
+    float3 N = normalize(n + float3(pits.x, 0.0, pits.y));
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);
+    float3 R = reflect(-V, N);
+    R = normalize(float3(R.x, max(R.y, 0.004), R.z));
+
+    // How much it mirrors: as `shadeWorld` reckons it.
+    float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    float F = (0.04 * ab.x + ab.y) * mix(film, 1.0, puddle);
+    if (F < 0.004) return c;
+
+    float jitter = screenNoise(in.position.xy);
+    bool best = frame.gfx.x > 3.5;
+    ScreenHit hit = traceScreen(P + n * (0.01 + camDist * 0.0004), R, 420.0, best ? 30 : 20, 0.6, frame, sceneDepth);
+    float3 color = c.rgb;
+    float keep = 1.0 - fogAmount(P, camDist, frame);
+    if (hit.sure > 0.0) {
+        // Drawn out by the paving's roughness, more the further off what it mirrors stands from it.
+        float spread = mix(0.13, 0.004, puddle) * hit.t / (hit.t + camDist);
+        float3 seen = smearedScene(sceneColor, hit.uv, spread, puddle > 0.95 ? 1 : (best ? 7 : 5), jitter);
+        float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
+        env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.6);
+        env = wetHorizon(env, R, n, frame) * frame.ambient;
+        color += (seen - env) * (F * hit.sure * keep);
+        // What it mirrors may be dark, never black: the paving under the water still shows, the more the steeper it is seen.
+        color = max(color, c.rgb * mix(0.62, 0.3, saturate(F * 3.5)));
+    }
+    // Rain breaking on it: a low haze of spray, drifting.
+    if (frame.weather.y > 0.0) {
+        float drift = weatherNoise(P.xz * 0.17 - frame.time * float2(0.5, 0.25)) * weatherNoise(P.xz * 0.6 - frame.time * float2(1.1, 0.5));
+        float haze = frame.weather.y * drift * smoothstep(3.0, 30.0, camDist) * open * 0.2 * keep;
+        color = mix(color, frame.fogColor * 1.25, haze);
+    }
+    return float4(color, c.a);
+}

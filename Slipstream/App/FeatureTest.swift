@@ -2501,7 +2501,10 @@ enum FeatureTest {
                   && p.mag[0] == 5 && p.reserve[0] == 7 && p.magazineSize(of: 0) == 5, "\(p.mag[0])/\(p.reserve[0])")
             p.reserve[0] = 3
             t.resupply(p)
-            check("and a kill hands it no more rounds", p.reserve[0] == 3, "\(p.reserve[0])")
+            check("and a kill hands it two more", p.reserve[0] == 5, "\(p.reserve[0])")
+            t.resupply(p)
+            t.resupply(p)
+            check("never past the seven it comes with", p.reserve[0] == 7, "\(p.reserve[0])")
             check("choices past the seven aren't classes", !t.buy(9) && !t.buy(0))
             check("back to the M62", t.buy(6) && p.primary == .marksman)
             for s in t.soldiers { s.brain = nil }

@@ -250,7 +250,8 @@ extension Presenter {
         // The inside: what stays put, and the instrument desk, which hangs from the canopy and swings up with it.
         addPiece(look, m, "cockpit", p.torso, put)
         addPiece(look, m, "dash", canopy, put)
-        if glassHidden != m.id, let glass = look.parts["canopy_glass"] { put(glass.model, glass.matrix(canopy)) }
+        // (Looked out through, `dressMech` takes it out again.)
+        if let glass = look.parts["canopy_glass"] { put(glass.model, glass.matrix(canopy)) }
         guard let mount = look.parts["grab_mount"], let link = look.parts["grab_link"], let palm = look.parts["grab"],
               let finger = look.parts["grab_finger"] else { return }
         // On the right fist as drawn (kicked back as it fires).

@@ -6,6 +6,14 @@
 // The street lights nearest the eye that light the city at night (Game/Weather.swift, `Renderer.cityLamps`).
 #define CITY_LAMPS 24
 #define TORCHES 4
+// Every light of the city's night, and the grid that says which reach where (Engine/NightLights.swift, Shaders/Gfx/Night.msl).
+// Buffers named by their address on the GPU, so that any shader handed the frame's uniforms can light by them.
+#ifdef __METAL_VERSION__
+#define NIGHT_LIST(T) constant T *
+#else
+#define NIGHT_LIST(T) uint64_t
+#endif
+#define NIGHT_WALLS 128
 #define HAIR_SEGMENTS 6
 
 typedef struct {
@@ -45,6 +53,54 @@ typedef struct {
     vector_float4 base[7];
     vector_float4 time;
 } HexRuinUniforms;
+
+// One light of the night: a street lamp, a shop's window, a car's headlights, a signal.
+typedef struct {
+    vector_float4 pos;     // xyz where; w how far it reaches, metres
+    vector_float4 color;   // rgb how bright; w how much of it is on now, 0..1
+    vector_float4 dir;     // xyz the way it shines; w the cosine of its edge
+    vector_float4 shape;   // x the cosine inside which it is whole; y the share that goes every other way; z its row in
+                           // `nightWalls`, or -1; w how soft it is close up, square metres
+    vector_float4 look;    // x the ground under it (well below that, nothing of it); y its kind (`NightLights.Kind`); z a
+                           // signal's state (0 red, 1 yellow, 2 green), else a number of its own; w its lens's radius
+} NightLightGPU;
+
+// The insides of buildings (Engine/InteriorField.swift, read by Shaders/Gfx/Interiors.msl): what a point in a room needs to
+// know to be lit and finished as part of it. Heights and widths in metres; "local" is a along the building, b across it.
+typedef struct {
+    vector_float4 inner;    // the floor inside the outer walls: x0, z0, x1, z1
+    vector_float4 height;   // the ground floor, floor to floor, the top of the top floor's ceiling slab, storeys
+    vector_float4 window;   // spacing, width, sill, head
+    vector_float4 divider;  // the wall down the middle, local: its b, where it starts and ends, 1 if there is one
+    vector_float4 stairs;   // the stairwell, local: a0, a1, b0, b1 (a1 < a0 without one)
+    vector_float4 flight;   // a flight: where it starts along a, how long a tread, how high a step, 1 if against the b1 wall
+    vector_float4 doors;    // each wall's door (north, south, west, east): where along it, -1e6 for none
+    vector_float4 rows;     // windows either side of the middle one, in the north and south walls, then west and east (-1: no
+                            // windows); how much of the building has come down; how many floors have windows
+    vector_uint4 info;      // its first floor's place in the list; its dice; 1 if a runs along x; unused
+} RoomBuilding;
+
+typedef struct {
+    uint32_t cells;         // its first cell
+    uint32_t grid;          // cells along a, and across b << 16
+    uint32_t lamps;         // lamps along a, across b << 8, and which are on << 16: by day in the first half (b under the
+                            // divider's) and the second, then by night (a bit each)
+    uint32_t kind;          // `RoomKind`
+} RoomFloor;
+
+// About a square metre of a floor. Square roots, 0..255: how much of the light outside comes in to it by the windows of
+// each wall; what comes back off the room; the lamps of each half of the floor; and the sky down the stairwell.
+typedef struct { uint8_t north, south, west, east, bounce, lampsA, lampsB, well; } RoomCell;
+// The buildings over a square of the map, each one's place in the list and 1, 0 for none.
+typedef struct { uint16_t a, b, c, d; } RoomSquare;
+
+#ifdef __METAL_VERSION__
+#define ROOM_LIST(T) device const T *
+#define ROOM_PICTURES metal::texture2d_array<float>
+#else
+#define ROOM_LIST(T) uint64_t
+#define ROOM_PICTURES uint64_t
+#endif
 
 typedef struct {
     matrix_float4x4 viewProj;
@@ -112,6 +168,38 @@ typedef struct {
     uint64_t bounceTint;
     uint64_t skyOpen;
 #endif
+    // The sky and the air (Engine/SkyDome.swift, Shaders/Gfx/Haze.msl). skySun: xyz toward the sun (by night the moon) as
+    // it stands in the sky, whatever lightning does to `sunDir`; w how bright its disc is. skyDisc: rgb the disc's colour,
+    // w 1 for a moon.
+    vector_float4 skySun;
+    vector_float4 skyDisc;
+    // The light the haze gives: hazeAway rgb looking away from the sun, w how much sooner blue is lost than red; hazeSun rgb
+    // what is added toward the sun, w how tightly round it.
+    vector_float4 hazeAway;
+    vector_float4 hazeSun;
+    // The clouds over the land: x, z how far the wind has carried them (metres), y the height of their bases, w how much of
+    // the sun one takes (0: none do); cloudCover x where the noise turns to cloud, y how softly, z its size (metres), w seed.
+    vector_float4 cloudWind;
+    vector_float4 cloudCover;
+    // The city's night (`NightLights.swift`): every light; for each square of the grid where its list starts and how many
+    // are in it (start << 8 | count); the lists; and how far each light gets, 128 ways round it, before a wall.
+    NIGHT_LIST(NightLightGPU) nightLights;
+    NIGHT_LIST(uint) nightCells;
+    NIGHT_LIST(ushort) nightIndex;
+    NIGHT_LIST(ushort) nightWalls;
+    vector_float4 nightGrid;   // x, y its corner (world x, z), z 1 / a square's side, w squares a side (0: no grid)
+    vector_float4 nightInfo;   // x how much of the street lights is on, y of the rest (windows, signs, cars), z how much
+                               // light the air scatters, w the most lights a point is lit by
+    vector_float4 nightArt;    // the wall art lit from behind (signs), first to last, and from below (billboards)
+    // The insides of buildings (Shaders/Gfx/Interiors.msl): x how many squares of the map across, 0 for none; y one over a
+    // square's size; z the map's corner; w unused.
+    vector_float4 rooms;
+    ROOM_LIST(RoomSquare) roomSquares;
+    ROOM_LIST(RoomBuilding) roomBuildings;
+    ROOM_LIST(RoomFloor) roomFloors;
+    ROOM_LIST(RoomCell) roomCells;
+    ROOM_PICTURES roomColour;   // the finishes (Assets/textures/rooms), and their slope and roughness
+    ROOM_PICTURES roomRelief;
 } FrameUniforms;
 
 // What works out that volume (Shaders/Gfx/LightBounce.msl).
@@ -133,6 +221,46 @@ typedef struct {
     vector_float4 sun;        // toward the sun as the eye sees it; w how strong contact shadows are
     vector_float4 look;       // x slices, y steps, z how far occlusion reaches (m), w how strong it is
 } LightPassUniforms;
+
+// What a sky is made from (Shaders/Gfx/SkyBake.msl), once when a match's light is set and then a tile at a time as the
+// clouds drift.
+typedef struct {
+    vector_float4 sunDir;       // xyz toward the sun or moon, w the ground's albedo
+    vector_float4 sunLight;     // rgb its light above the air, w unused
+    vector_float4 air;          // x Rayleigh, y Mie, z how forward the Mie scatters, w ozone: 1 for a clean day's
+    vector_float4 airGlow;      // rgb the air's own light at night, w unused
+    vector_float4 cityGlow;     // rgb the city's light on the haze from below, w how fast it falls going up the sky
+    vector_float4 layer;        // the clouds: x their base and y their top (metres), z how thick (per metre), w 0 a sheet to 1 heaps
+    vector_float4 cover;        // as FrameUniforms.cloudCover
+    vector_float4 shape;        // x metres to a repeat of the billows, y of the fine detail, z how much that eats, w cirrus
+    vector_float4 origin;       // xz where it is seen from (metres), with the wind's drift taken off; y how far they have changed; w how much
+                                // brighter the dome is than the sky seen (0 as it is)
+    vector_float4 cloudSky;     // rgb the sky's light on their tops, w how fast it is lost going down into them
+    vector_float4 cloudGround;  // rgb the light on their undersides, w how much of the sun's light they pass about inside
+    vector_float4 hazeAway;     // as FrameUniforms
+    vector_float4 hazeSun;
+    vector_float4 far;          // x how much of a cloud's light the air takes per metre, y curl of the cirrus, z how far to the clear sky's instead, w a mackerel sky
+    vector_uint4 tile;          // x, y the corner of the tile being made, z texels across the whole, w steps along a ray
+    vector_float4 overhead;     // rgb what the dome is straight up, which lights the level ground; w how far it goes over to that
+} SkyBakeParams;
+
+// What the sky's own pass is given besides (`sky_fs`): the two pictures of the clouds, each made a while ago from a place a
+// way off, and how far it has gone from the one to the other.
+typedef struct {
+    vector_float4 shiftA;       // xz how far the eye has gone from where picture A was made, the drift taken off; y the clouds' height
+    vector_float4 shiftB;
+    vector_float4 look;         // x how much of B, y stars, z the far land's height (metres), w 1 where there is far land
+    vector_float4 hills;        // x how high the far hills are (metres), yz the map's middle, w how far from it the land drawn ends
+    vector_float4 glow;         // rgb the light of far towns at night, w how deep the haze is looking straight up through it
+} SkyDrawUniforms;
+
+// What the passes that draw light in the air need besides the frame's (Shaders/Gfx/NightAir.msl).
+typedef struct {
+    vector_float4 size;     // the picture's width and height, and one over them
+    vector_float4 lens;     // x the near plane, y half the picture's height over the tangent of half its field, z how much the
+                            // air scatters, w how large the haloes are
+    vector_float4 forward;  // xyz the way the eye looks; w rain, 0..1
+} NightAirUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)
 
@@ -243,6 +371,10 @@ typedef struct {
     vector_uint4 zombieCut;   // x, y the joints left off it, a bit each (a missing hand or arm); z, w unused
     vector_float4 cloak;      // PHASM cloaked (`cloak_fs`): x how hidden, 0..1; y 1 if whoever looks is on its side (a
                               // ghost of it shows); z, w unused
+    vector_float4 mech;       // a part of a mech (Shaders/Gfx/Mech.msl, `Presenter.dressMech`): x which one's livery, from
+                              // 1 (0 for anything else); y its own seed, 0..1; z how hurt it is, 0..1; w how muddy it gets
+    vector_float4 mechSoot;   // where something hot blows out of it, in the model's own frame; w how far its soot reaches,
+                              // metres (0 for none)
 } DrawUniforms;
 
 // A smoke grenade's cloud as the picture draws it (Shaders/Smoke.msl, Game/Smoke.swift `SmokeCloud`), the same shape the
@@ -268,10 +400,7 @@ typedef struct {
     matrix_float4x4 vmProj;      // the first-person gun's projection, to find its pixels' positions for AO
     matrix_float4x4 vmInvProj;
     vector_float2 texel;
-    float exposure;
-    float vignette;
     vector_float4 flash; // rgb colour, a amount (full-screen tint)
-    float bloomStrength;
     float aoStrength;
     float damage;  // red edge amount
     float voidLook; // seen from a RAIJIN's void (Game/MechRaijin.swift): 0 not, 1 wholly
@@ -280,4 +409,38 @@ typedef struct {
     vector_float4 sightA;
     vector_float4 sightB;
     vector_float4 sight;
+    // The picture's own chain (`PostChain`, Shaders/Gfx/Post.msl). `reproject`: from a point on the picture and its depth
+    // to where it was in the last frame. `jitter`: xy how far this frame is shifted, pixels right and down; z the least
+    // share of it in the gathered picture; w 1 if there is a last frame. `lens`: x which of `pictureLooks` it is taken
+    // with, y the seed of this frame's dither, z, w unused.
+    matrix_float4x4 reproject;
+    vector_float4 jitter;
+    vector_float4 lens;
 } PostUniforms;
+
+// ---------------------------------------------------------------- effects (Shaders/Gfx/Effects.msl, EffectsRenderer.swift)
+
+// One card of an effect: a puff of smoke, a fireball, a flame, a spark, a flash.
+typedef struct {
+    vector_float4 pos;     // xyz where (a spark's head, a flame's foot); w half its size, metres
+    vector_float4 axis;    // a card: x how far it is turned, y its height over its width, z 1 if it keeps upright;
+                           // a spark or a jet: xyz from its tail to its head; a ring: xyz the way it faces
+    vector_float4 color;   // smoke: rgb what it scatters, a how thick; light: rgb
+    vector_float4 look;    // x what it is (FX_...), y how far through its life 0..1, z how hot its fire is, w its seed 0..1
+} EffectSprite;
+
+// A solid bit of something: rubble, a splinter, a shard, a spent case.
+typedef struct {
+    vector_float4 pos;     // xyz
+    vector_float4 size;    // xyz half its size each way; w how it shines
+    vector_float4 turn;    // a quaternion
+    vector_float4 color;   // rgb; a how hot it still is
+} EffectChip;
+
+// A mark on a surface.
+typedef struct {
+    vector_float4 center;  // xyz; w what it is (MARK_...)
+    vector_float4 right;   // xyz to its right edge; w its seed
+    vector_float4 up;      // xyz to its top edge; w how hot it still is
+    vector_float4 color;   // rgb the inside of what it is in; a how dark
+} EffectMark;

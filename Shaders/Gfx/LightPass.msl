@@ -171,7 +171,8 @@ fragment float4 light_apply_fs(SkyOut in [[stage_in]],
     float clear = 1.0 - smoke.sample(linearClamp, uv).r;
     float ao = mix(1.0, l.x, lp.look.w * clear);
     float contact = mix(1.0, l.y, clear);
-    float share = saturate(dst.a);
+    // (Wet ground has its mark there instead, below 0: most of its light is the sky's, straight or mirrored.)
+    float share = dst.a < 0.0 ? 0.85 : saturate(dst.a);
     if (contact < 0.999 && d <= 0.55) {
         // What isn't ambient is the sun's and the haze's in front of it, and the haze has no shadow on it here.
         const float3 l3 = float3(0.3, 0.6, 0.1);

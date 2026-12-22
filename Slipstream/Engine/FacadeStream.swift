@@ -98,7 +98,7 @@ final class FacadeKit {
                     mod.glassRect = SIMD4(r[0].floatValue, r[1].floatValue, r[2].floatValue, r[3].floatValue)
                 }
                 if let n1 = byName[m.node + ".lod1"], let mesh1 = n1["mesh"] as? Int { mod.lods[1] = parts(mesh1).frame } else { mod.lods[1] = frame }
-            } else {
+            } else if m.windowUnit == nil {
                 print("facade kit: no piece \(m.node)")
             }
             modules.append(mod)
@@ -243,10 +243,10 @@ struct FacadeMesher {
                 if lod == 1 && p.flags & FacadePiece.nearOnly != 0 { continue }
                 if cell >= 0 && FacadeMesher.cell(city, chunk, p.origin.x, p.origin.z) != cell { continue }
                 if down.has(box: p.part) { continue }
-                emit(piece: p, lod: lod, into: &d)
+                if p.module.windowUnit != nil { WindowKit.emit(p, lod: lod, seed: seed(WindowKit.dicePoint(p)), into: &d) } else { emit(piece: p, lod: lod, into: &d) }
             }
             for b in set.boxes[set.boxRanges[chunk]] {
-                if lod == 1 && b.nearOnly { continue }
+                if !b.drawn || (lod == 1 && b.nearOnly) { continue }
                 if cell >= 0 && FacadeMesher.cell(city, chunk, (b.min.x + b.max.x) * 0.5, (b.min.z + b.max.z) * 0.5) != cell { continue }
                 if down.has(box: b.part) { continue }
                 emit(box: b, into: &d)
@@ -254,7 +254,9 @@ struct FacadeMesher {
         case .glass:
             let zones = down.isEmpty ? [] : downZones(chunk)
             func gone(_ p: float3) -> Bool { zones.contains { $0.contains(p) } }
-            for p in set.pieces[set.pieceRanges[chunk]] where !down.has(box: p.part) { emitGlass(piece: p, into: &d) }
+            for p in set.pieces[set.pieceRanges[chunk]] where !down.has(box: p.part) {
+                if p.module.windowUnit != nil { WindowKit.emitGlass(p, seed: seed(WindowKit.dicePoint(p)), into: &d) } else { emitGlass(piece: p, into: &d) }
+            }
             for p in set.panes[set.paneRanges[chunk]] where !gone(p.origin + float3(0, p.height * 0.5, 0)) { emit(pane: p, into: &d) }
             for decal in set.decals[set.decalRanges[chunk]] where !gone(decal.origin + decal.face.right * (decal.width * 0.5) + float3(0, decal.height * 0.5, 0)) {
                 emit(decal: decal, into: &d)
@@ -485,6 +487,7 @@ final class FacadeStream {
     private var holeBuffer: MTLBuffer?
     private var holeBounds: [AABB] = []
     private var uniforms: MTLBuffer!
+    private var signs: MTLTexture?
 
     /// Per chunk: [unused, far, glass]; near meshes are per cell, in `cellMeshes`.
     private var meshes: [[Mesh?]]
@@ -585,6 +588,7 @@ final class FacadeStream {
             pShadowHoles = try? device.makeRenderPipelineState(descriptor: d)
         }
         writeUniforms()
+        signs = WindowKit.signs(device, cq)
     }
 
     /// The near cells being built again because a wall came down, which were built (and empty) before.
@@ -849,6 +853,7 @@ final class FacadeStream {
         enc.setFragmentTexture(kit.albedo, index: 8)
         enc.setFragmentTexture(kit.normal, index: 9)
         enc.setFragmentTexture(kit.arm, index: 10)
+        enc.setFragmentTexture(signs, index: 11)
         var holed = false
         for d in opaqueDraws {
             if let hs = d.holes, let p = pOpaqueHoles, let hb = holeBuffer {
@@ -874,6 +879,7 @@ final class FacadeStream {
         guard !glassDraws.isEmpty else { return }
         enc.setRenderPipelineState(pGlass)
         enc.setCullMode(.none)
+        enc.setFragmentTexture(signs, index: 11)
         enc.setFragmentBuffer(cityUniforms, offset: 0, index: 3)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 6)
         var holed = false

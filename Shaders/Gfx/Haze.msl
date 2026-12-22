@@ -1,0 +1,94 @@
+// The air between the eye and what it sees (Engine/SkyDome.swift sets it): how much of a thing the haze takes with distance,
+// the light the haze gives in its place, which is the sky's own at the horizon that way (blue away from the sun, warm toward
+// it, so the land melts into the sky), and the clouds' shadows drifting over the land.
+
+static float skyHash(int2 p, uint seed) {
+    uint h = uint(p.x) * 0x9E3779B1u ^ uint(p.y) * 0x85EBCA77u ^ seed * 0xC2B2AE3Du;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return float(h >> 8) * (1.0 / 16777216.0);
+}
+
+static float skyNoise(float2 p, uint seed) {
+    float2 fl = floor(p), f = p - fl;
+    int2 i = int2(fl);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(mix(skyHash(i, seed), skyHash(i + int2(1, 0), seed), f.x),
+               mix(skyHash(i + int2(0, 1), seed), skyHash(i + int2(1, 1), seed), f.x), f.y);
+}
+
+// Where there is cloud, seen from straight above: more over the threshold. The clouds are built on this (SkyBake.msl) and
+// their shadows fall by it, so a shadow on the land is under the cloud that casts it.
+static float cloudField(float2 p, float4 cover) {
+    float2 q = p / cover.z;
+    uint s = uint(cover.w);
+    float n = 0.60 * skyNoise(q, s);
+    n += 0.27 * skyNoise(float2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 2.3 + 11.7, s + 1u);
+    n += 0.13 * skyNoise(float2(q.x * 0.28 + q.y * 0.96, -q.x * 0.96 + q.y * 0.28) * 5.6 + 3.1, s + 2u);
+    return n;
+}
+
+// How much of the sun the clouds let down to a point, 1 all of it. Only at the top two graphics steps.
+static float cloudShade(float3 world, constant FrameUniforms &frame) {
+    if (frame.cloudWind.w <= 0.0 || frame.gfx.x < 2.5) return 1.0;
+    float2 p = world.xz + frame.skySun.xz / max(frame.skySun.y, 0.12) * (frame.cloudWind.y - world.y) - frame.cloudWind.xz;
+    float n = cloudField(p, frame.cloudCover);
+    return 1.0 - frame.cloudWind.w * smoothstep(frame.cloudCover.x, frame.cloudCover.x + frame.cloudCover.y, n);
+}
+
+// A length of air as the haze counts it. The first 300 metres count in full, as they always have: what hides somebody does not
+// change. Past that the haze thins (`heightFog.w`), so that a far ridge still stands out from the one behind it.
+static float hazeReach(float d, float thin) {
+    float over = max(d - 300.0, 0.0);
+    return min(d, 300.0) + thin * over + (1.0 - thin) * 300.0 * (1.0 - exp(-over / 300.0));
+}
+
+static float hazeDepth(float3 world, float camDist, constant FrameUniforms &frame) {
+    float d = hazeReach(camDist, frame.heightFog.w);
+    if (frame.heightFog.z > 0.5) {
+        // On the big map it thins with height, so the city below the dropship isn't lost in it.
+        float k = frame.heightFog.y;
+        float y0 = frame.cameraPos.y, y1 = world.y;
+        float dy = y1 - y0;
+        float e0 = exp(-k * y0);
+        float avg = abs(dy) > 0.5 ? (e0 - exp(-k * y1)) / (k * dy) : e0;
+        return d * frame.heightFog.x * max(avg, 0.0);
+    }
+    return d * frame.fogDensity;
+}
+
+static float fogAmount(float3 world, float camDist, constant FrameUniforms &frame) {
+    return 1.0 - exp(-hazeDepth(world, camDist, frame));
+}
+
+// How much brighter the haze is toward the sun, 1 straight at it: a broad lift over that half of the sky and a tight glow.
+static float hazeLobe(float c, float g) {
+    float broad = saturate(c * 0.5 + 0.5);
+    float x = (1.0 - g) * (1.0 - g) / (1.0 + g * g - 2.0 * g * c);
+    return 0.4 * broad * broad * broad + 0.6 * x * sqrt(x);
+}
+
+// The light of the haze looking along `dir`: what the sky is at the horizon that way.
+static float3 hazeLight(float3 dir, constant FrameUniforms &frame) {
+    return frame.hazeAway.rgb + frame.hazeSun.rgb * hazeLobe(dot(dir, frame.skySun.xyz), frame.hazeSun.w);
+}
+
+// How much of each colour comes through: blue is lost soonest, red last. Green goes as `fogAmount` says.
+static float3 hazeThrough(float depth, constant FrameUniforms &frame) {
+    float b = frame.hazeAway.w;
+    return exp(-depth * float3(1.0 - 0.22 * b, 1.0, 1.0 + 0.35 * b));
+}
+
+// The light of the haze between the eye and a thing `dist` off along `dir`. For 300 metres it is the map's own fog, as bright
+// as that whichever way one looks and only a little tinted as the sky is: with the depth above, what veils somebody within a
+// rifle's range is what always did, on every map and every graphics step. Past that it goes over to the sky's own light.
+static float3 hazeAt(float3 dir, float dist, constant FrameUniforms &frame) {
+    float3 light = hazeLight(dir, frame);
+    const float3 lum = float3(0.3, 0.6, 0.1);
+    float3 tint = light * (dot(frame.fogColor, lum) / max(dot(light, lum), 1e-4));
+    return mix(mix(frame.fogColor, tint, 0.25), light, smoothstep(300.0, 1000.0, dist));
+}
+
+static float3 applyFog(float3 color, float3 world, float camDist, constant FrameUniforms &frame) {
+    float3 T = hazeThrough(hazeDepth(world, camDist, frame), frame);
+    return color * T + hazeAt((world - frame.cameraPos) / max(camDist, 1e-3), camDist, frame) * (1.0 - T);
+}

@@ -36,6 +36,22 @@ enum PropTools {
                 let eye = target + fwd * d + side * d * 0.35 + float3(0, max(0.6, r * 0.5), 0)
                 views.append((name, eye, target))
             }
+            // The models that stand in for box-built pieces: the middle one of each, from in front of it.
+            for (m, name) in city.dressModels.enumerated() where wanted.isEmpty || wanted.contains(name) {
+                let open = city.dress.filter { Int($0.model) == m && !$0.interior }
+                let all = open.isEmpty ? city.dress.filter { Int($0.model) == m } : open
+                guard !all.isEmpty else { continue }
+                for (tag, d) in [("", all[all.count / 2]), ("_b", all[all.count / 5])] {
+                    let boxes = city.boxes.filter { $0.dress == d.group && $0.flags & CityBox.hidden == 0 }
+                    guard let first = boxes.first else { continue }
+                    var lo = first.min, hi = first.max
+                    for b in boxes { lo = simd_min(lo, b.min); hi = simd_max(hi, b.max) }
+                    let c = (lo + hi) * 0.5, r = max(0.35, length(hi - lo) * 0.5)
+                    let z = simd_normalize(float3(d.matrix.columns.2.x, 0, d.matrix.columns.2.z)), x = float3(z.z, 0, -z.x)
+                    let away = max(1.6, r * 2.1)
+                    views.append((name + tag, c + z * away + x * away * 0.55 + float3(0, max(0.45, r * 0.45), 0), c))
+                }
+            }
             let text = views.map { "\($0.0) \($0.1.x) \($0.1.y) \($0.1.z) \($0.2.x) \($0.2.y) \($0.2.z)" }.joined(separator: "\n")
             try? text.write(toFile: "\(dir)/views.txt", atomically: true, encoding: .utf8)
         }

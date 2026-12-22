@@ -94,6 +94,7 @@ extension Presenter {
             }
         }
         if bare, let part = look.parts[name] { put(part.model, part.matrix(frame)) }
+        if bare, let kit = look.kits[name] { put(kit.model, kit.matrix(frame)) }
     }
 }
 

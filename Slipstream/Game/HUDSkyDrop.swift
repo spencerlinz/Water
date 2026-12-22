@@ -36,7 +36,7 @@ extension HUD {
         let title = "\(c.kind.spec.name) ENTERS THE BATTLEFIELD"
         let who = game.soldier(c.owner).map { c.owner == p.id ? "YOURS" : (c.enemy ? "ENEMY" : "FRIENDLY") + "  -  " + $0.name.uppercased() }
             ?? (c.enemy ? "ENEMY" : "FRIENDLY")
-        let y: Float = downpour ? 122 : 92
+        let y: Float = downpour ? 196 : 92
         let size: Float = 30 + 6 * saturate(1 - age * 3)
         let w = ui.measure(title, size: size) + 60
         ui.rect(W * 0.5 - w * 0.5, y, w, 66, float4(0, 0, 0, 0.55 * a))

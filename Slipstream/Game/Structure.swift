@@ -554,6 +554,8 @@ final class CityStructure {
             var kind: UInt8
             var index: Int32
             var part: UInt32
+            /// Goes with the part it was given, whatever it touches.
+            var fixed = false
         }
         func up(_ b: AABB) -> Bool? { upByBuilding(b, city: city) }
         // (And whatever was given a part, up or not: a counter in the street in front of a wall holds up what is on it.
@@ -579,7 +581,11 @@ final class CityStructure {
         }
         if let set {
             for (i, p) in set.pieces.enumerated() {
-                if let box = FacadeShapes.placed(p), up(box) == true { found.append(Loose(box: box, kind: 2, index: Int32(i), part: p.part)) }
+                guard let box = FacadeShapes.placed(p), let u = up(box) else { continue }
+                // (A shop front comes down to the pavement and is let into its wall all the same: what hangs on it, a sign
+                // or a menu board, goes with that wall.)
+                let front = !u && p.part != 0 && p.module.windowUnit != nil
+                if u || front { found.append(Loose(box: box, kind: 2, index: Int32(i), part: p.part, fixed: front)) }
             }
             for (i, b) in set.boxes.enumerated() {
                 let box = AABB(min: b.min, max: b.max)
@@ -668,7 +674,7 @@ final class CityStructure {
         var why = [UInt16](repeating: 0, count: loose.count)
         for k in loose.indices {
             let l = loose[k]
-            if (l.kind == 2 || l.kind == 3) && l.part != 0 && (onPart[k] == l.part || byPart[k] == l.part) {
+            if l.fixed || (l.kind == 2 || l.kind == 3) && l.part != 0 && (onPart[k] == l.part || byPart[k] == l.part) {
                 anchor[k] = l.part
                 why[k] = 1
             } else if onPart[k] != 0 {

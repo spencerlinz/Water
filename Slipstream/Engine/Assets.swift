@@ -26,6 +26,8 @@ final class Material {
     /// Light of its own (glTF's emissive texture, times its strength): a visor slit, light lines. Nil for none.
     var emissive: MTLTexture?
     var emissiveStrength: Float = 0
+    /// What it is made of, if it belongs to a person (`PeopleMaterial`): skin, cloth, a gun's metal. 0 for all else.
+    var people: Float = 0
     /// The files the colour and the shine came from, for a model that has them: a skin stands its own in for these.
     var albedoFile: URL?
     var armFile: URL?
@@ -184,6 +186,7 @@ enum GLTFLoader {
                 armFile = u
             }
             let mat = Material(albedo: albedo, normal: normal, arm: arm)
+            mat.people = PeopleMaterial.model(name)
             mat.albedoFile = albedoFile
             mat.armFile = armFile
             mat.metallic = (pbr["metallicFactor"] as? NSNumber)?.floatValue ?? 1
@@ -465,6 +468,7 @@ final class ModelLibrary {
             now.normalStrength = was.normalStrength
             now.specular = was.specular
             now.subsurface = was.subsurface
+            now.people = was.people
             if let colour = standIn(for: was.albedoFile) {
                 now.albedo = textures.load(colour, srgb: true)
                 changed = true

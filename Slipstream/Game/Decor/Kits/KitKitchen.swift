@@ -1383,6 +1383,7 @@ extension KitKitchen {
     /// or more across, a second run opposite, extra runs on the other walls of big rooms, and a dining table with chairs
     /// in whatever floor is left. Tall things and wall cabinets stay off windowed walls; walkways stay at 1 m or more.
     static func furnishKitchen(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .home)
         let f = Plan(room: room, ctx: ctx)
         guard f.W >= 1.9, f.D >= 1.9 else { return }
         let style = ctx.rng.int(styleCount), color = ctx.rng.int(3)
@@ -1495,6 +1496,7 @@ extension KitKitchen {
     /// 6 to 10 seats in big halls), a sideboard and china cabinets on the long walls of rooms 4 m or more across, and in
     /// halls of six or more tables an overturned table or two as cover. Tiny rooms get a bistro pair or a round table.
     static func furnishDiningRoom(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .home)
         let f = Plan(room: room, ctx: ctx)
         guard f.W >= 2.0, f.D >= 2.0 else { return }
         let wd = ctx.rng.int(5), cw = ctx.rng.chance(0.6) ? wd : ctx.rng.int(5)
@@ -1549,6 +1551,7 @@ extension KitKitchen {
     /// tables (bistro fours or dining fours) on a grid in the middle. Booths and tables stay off windows only in height
     /// (booth backs are 1.0 m, under any sill).
     static func furnishRestaurant(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .bar)
         let f = Plan(room: room, ctx: ctx)
         guard f.W >= 2.4, f.D >= 2.4 else { return }
         let cushionIndex = [0, 0, 1, 5, 3][ctx.rng.int(5)]
@@ -1593,6 +1596,7 @@ extension KitKitchen {
     /// dish pit, wire shelving, bins, and in rooms 10 x 8 m or more an expo pass. Wide aisles (1.0 m or more) between
     /// everything; only the cooler, shelving and hood go above 1.5 m, and none of them on windowed walls.
     static func furnishRestaurantKitchen(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .kitchen)
         let f = Plan(room: room, ctx: ctx)
         guard f.W >= 2.4, f.D >= 2.4 else { return }
         let ceiling = ceilingOf(room)
@@ -1661,6 +1665,7 @@ extension KitKitchen {
     /// with benches (2.4 m, or 3.6 m in wide rooms) on a grid with 1.2 m aisles, bins and a cart by the line, and the
     /// odd tipped table in big rooms for cover.
     static func furnishCafeteria(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .lobby)
         let f = Plan(room: room, ctx: ctx)
         guard f.W >= 3.0, f.D >= 3.0 else { return }
         let walls = f.ranked()

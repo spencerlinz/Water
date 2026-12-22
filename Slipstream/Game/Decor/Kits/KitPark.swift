@@ -610,18 +610,20 @@ enum KitPark: DecorKit {
     @discardableResult
     static func foodCart(_ p: Placer, body: UInt8 = toyOrange, umbrella: UInt8 = toyYellow) -> Bool {
         guard p.reserve(-1.2, 1.2, 0, 1.5) else { return false }
-        p.box(-0.75, 0.75, 0.2, 0.95, 0.3, 0.95, .white, tint: body)
-        p.box(-0.8, 0.8, 0.15, 1.0, 0.95, 1.0, .white, tint: pale)
-        p.box(-0.7, 0.7, 0.2, 0.95, 0.12, 0.3, .white, tint: black, solid: false)
-        for s: Float in [-1, 1] { wheel(p, u: s * 0.8, v: 0.55, y: 0.3, r: 0.3, thick: 0.1, axisV: false) }
-        p.beam(float3(-0.4, 0.3, 0.95), float3(-0.4, 0.12, 1.45), radius: 0.025, .white, tint: steelGrey)
-        p.box(-0.5, 0.5, 0.955, 0.975, 0.45, 0.88, .white, tint: pale, solid: false)
-        p.box(-0.35, 0.35, 0.975, 0.985, 0.62, 0.74, .white, tint: toyOrange, solid: false)
-        p.box(0.4, 0.62, 0.3, 0.5, 1.0, 1.55, .white, tint: black, shape: .cylinder)
-        p.box(-0.55, -0.3, 0.45, 0.62, 1.0, 1.12, .white, tint: CityTint.siding(4), solid: false)
-        p.box(-0.3, -0.12, 0.45, 0.62, 1.0, 1.1, .white, tint: toyYellow, solid: false)
-        p.beam(float3(0, 1.0, 0.55), float3(0, 2.1, 0.55), radius: 0.025, .white, tint: pale)
-        p.box(-1.15, 1.15, -0.6, 1.5, 2.0, 2.55, .linen, tint: umbrella, solid: false, shape: .pyramid)
+        p.dressed(Dressing("dr_food_cart", paint: p.pick(DressPaint.carts))) {
+            p.box(-0.75, 0.75, 0.2, 0.95, 0.3, 0.95, .white, tint: body)
+            p.box(-0.8, 0.8, 0.15, 1.0, 0.95, 1.0, .white, tint: pale)
+            p.box(-0.7, 0.7, 0.2, 0.95, 0.12, 0.3, .white, tint: black, solid: false)
+            for s: Float in [-1, 1] { wheel(p, u: s * 0.8, v: 0.55, y: 0.3, r: 0.3, thick: 0.1, axisV: false) }
+            p.beam(float3(-0.4, 0.3, 0.95), float3(-0.4, 0.12, 1.45), radius: 0.025, .white, tint: steelGrey)
+            p.box(-0.5, 0.5, 0.955, 0.975, 0.45, 0.88, .white, tint: pale, solid: false)
+            p.box(-0.35, 0.35, 0.975, 0.985, 0.62, 0.74, .white, tint: toyOrange, solid: false)
+            p.box(0.4, 0.62, 0.3, 0.5, 1.0, 1.55, .white, tint: black, shape: .cylinder)
+            p.box(-0.55, -0.3, 0.45, 0.62, 1.0, 1.12, .white, tint: CityTint.siding(4), solid: false)
+            p.box(-0.3, -0.12, 0.45, 0.62, 1.0, 1.1, .white, tint: toyYellow, solid: false)
+            p.beam(float3(0, 1.0, 0.55), float3(0, 2.1, 0.55), radius: 0.025, .white, tint: pale)
+            p.box(-1.15, 1.15, -0.6, 1.5, 2.0, 2.55, .linen, tint: umbrella, solid: false, shape: .pyramid)
+        }
         return true
     }
 
@@ -828,13 +830,15 @@ enum KitPark: DecorKit {
     @discardableResult
     static func litterBins(_ p: Placer, tint: UInt8 = stain) -> Bool {
         guard p.reserve(-0.85, 0.85, 0, 0.8, gap: 0.3) else { return false }
-        p.box(-0.8, 0.8, 0, 0.07, 0, 1.1, .wood, tint: tint)
-        for s: Float in [-1, 1] { p.box(s * 0.8 - 0.04, s * 0.8 + 0.04, 0.07, 0.75, 0, 1.1, .wood, tint: tint) }
-        p.box(-0.88, 0.88, -0.04, 0.8, 1.1, 1.18, .wood, tint: tint)
-        p.box(-0.7, -0.05, 0.14, 0.7, 0, 0.9, .white, tint: toyBlue)
-        p.box(0.05, 0.7, 0.14, 0.7, 0, 0.9, .white, tint: black)
-        p.box(-0.64, -0.11, 0.7, 0.74, 0.5, 0.7, .white, tint: pale, solid: false)
-        p.box(0.11, 0.64, 0.7, 0.74, 0.5, 0.7, .white, tint: toyYellow, solid: false)
+        p.dressed(Dressing("dr_park_bins")) {
+            p.box(-0.8, 0.8, 0, 0.07, 0, 1.1, .wood, tint: tint)
+            for s: Float in [-1, 1] { p.box(s * 0.8 - 0.04, s * 0.8 + 0.04, 0.07, 0.75, 0, 1.1, .wood, tint: tint) }
+            p.box(-0.88, 0.88, -0.04, 0.8, 1.1, 1.18, .wood, tint: tint)
+            p.box(-0.7, -0.05, 0.14, 0.7, 0, 0.9, .white, tint: toyBlue)
+            p.box(0.05, 0.7, 0.14, 0.7, 0, 0.9, .white, tint: black)
+            p.box(-0.64, -0.11, 0.7, 0.74, 0.5, 0.7, .white, tint: pale, solid: false)
+            p.box(0.11, 0.64, 0.7, 0.74, 0.5, 0.7, .white, tint: toyYellow, solid: false)
+        }
         return true
     }
 

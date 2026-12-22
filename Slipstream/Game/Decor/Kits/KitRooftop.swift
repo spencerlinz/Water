@@ -558,15 +558,17 @@ enum KitRooftop: DecorKit {
     @discardableResult
     static func sunLounger(_ p: Placer, color: Int = 1) -> Bool {
         guard p.reserve(-0.4, 0.4, 0, 1.9, gap: 0.4) else { return false }
-        let f = fabric(color)
-        for (u, v) in [(-0.3, 0.1), (0.3, 0.1), (-0.3, 1.8), (0.3, 1.8)] as [(Float, Float)] {
-            p.box(u - 0.03, u + 0.03, v - 0.03, v + 0.03, 0, 0.28, .limewash, tint: 0)
+        p.dressed(Dressing("dr_lounger", paint: p.pick(DressPaint.cushions))) {
+            let f = fabric(color)
+            for (u, v) in [(-0.3, 0.1), (0.3, 0.1), (-0.3, 1.8), (0.3, 1.8)] as [(Float, Float)] {
+                p.box(u - 0.03, u + 0.03, v - 0.03, v + 0.03, 0, 0.28, .limewash, tint: 0)
+            }
+            p.box(-0.35, 0.35, 0.65, 1.9, 0.28, 0.34, f.0, tint: f.1)
+            p.box(-0.35, 0.35, 0.0, 0.65, 0.28, 0.34, .floor, tint: CityTint.sand)
+            p.box(-0.35, 0.35, 0.0, 0.25, 0.34, 0.66, f.0, tint: f.1)
+            p.box(-0.35, 0.35, 0.25, 0.5, 0.34, 0.5, f.0, tint: f.1)
+            p.box(-0.35, 0.35, 0.5, 0.65, 0.34, 0.38, f.0, tint: f.1)
         }
-        p.box(-0.35, 0.35, 0.65, 1.9, 0.28, 0.34, f.0, tint: f.1)
-        p.box(-0.35, 0.35, 0.0, 0.65, 0.28, 0.34, .floor, tint: CityTint.sand)
-        p.box(-0.35, 0.35, 0.0, 0.25, 0.34, 0.66, f.0, tint: f.1)
-        p.box(-0.35, 0.35, 0.25, 0.5, 0.34, 0.5, f.0, tint: f.1)
-        p.box(-0.35, 0.35, 0.5, 0.65, 0.34, 0.38, f.0, tint: f.1)
         return true
     }
 
@@ -632,9 +634,11 @@ enum KitRooftop: DecorKit {
         guard p.reserve(-0.6, 0.6, 0, 1.2, gap: 0.5) else { return false }
         p.box(-0.42, 0.42, 0.18, 1.02, 0, 0.6, .brick, tint: orange, shape: .cylinder)
         p.box(-0.46, 0.46, 0.14, 1.06, 0.55, 0.64, .brick, tint: orange, shape: .cylinder)
+        let first = p.b.city.boxes.count
         p.box(-0.06, 0.06, 0.54, 0.66, 0.64, 1.7, .floor, tint: CityTint.sand)
         p.box(-0.7, 0.7, -0.1, 1.3, 1.45, 2.4, .lawn, tint: CityTint.oak, solid: false, shape: .dome)
         p.box(-0.45, 0.45, 0.15, 1.05, 2.1, 2.55, .lawn, tint: CityTint.lawn, solid: false, shape: .dome)
+        p.tree(CityBox.potTree, since: first)
         return true
     }
 
@@ -643,8 +647,10 @@ enum KitRooftop: DecorKit {
     static func raisedBed(_ p: Placer, width: Float = 2.4, depth: Float = 1.2) -> Bool {
         let w = max(1.2, min(width, 5)), d = max(0.8, min(depth, 2))
         guard p.reserve(-w / 2, w / 2, 0, d, gap: 0.5) else { return false }
-        p.box(-w / 2, w / 2, 0, d, 0, 0.45, .floor, tint: CityTint.siding(6))
-        p.box(-w / 2 + 0.06, w / 2 - 0.06, 0.06, d - 0.06, 0.45, 0.5, .dirt, solid: false)
+        p.dressed(Dressing("dr_bed", scale: float3(w / 2.4, 1.2, d))) {
+            p.box(-w / 2, w / 2, 0, d, 0, 0.45, .floor, tint: CityTint.siding(6))
+            p.box(-w / 2 + 0.06, w / 2 - 0.06, 0.06, d - 0.06, 0.45, 0.5, .dirt, solid: false)
+        }
         let rows = max(2, Int(d / 0.4))
         for r in 0..<rows {
             let v = 0.06 + (d - 0.12) * (Float(r) + 0.5) / Float(rows)

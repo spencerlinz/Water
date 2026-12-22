@@ -1,0 +1,63 @@
+// The neon signs of the night streets (Engine/NightSigns.swift): glass tubes on boards hung out over the pavement, and names
+// standing on irons along the roofs. By day the tubes are pale glass.
+
+constexpr sampler neonSampler(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(8));
+
+struct NeonVertex {
+    packed_float3 pos;
+    packed_float3 normal;
+    packed_float2 uv;
+    uint info;                       // the light it goes by | what it is << 24 (0 tubes on a board, 1 board, 2 tubes in the open)
+};
+
+struct NeonOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float2 uv;
+    float on [[flat]];
+    uint kind [[flat]];
+};
+
+vertex NeonOut neon_vs(uint vid [[vertex_id]],
+                       device const NeonVertex *verts [[buffer(0)]],
+                       constant FrameUniforms &frame [[buffer(1)]],
+                       device const NightLightGPU *lights [[buffer(3)]]) {
+    device const NeonVertex &v = verts[vid];
+    float on = lights[v.info & 0xFFFFFFu].color.w;
+    NeonOut out;
+    out.world = float3(v.pos);
+    // (Its wall is gone, and so is it.)
+    out.position = on > 0.0 ? frame.viewProj * float4(out.world, 1.0) : float4(0.0, 0.0, -1.0, 1.0);
+    out.normal = float3(v.normal);
+    out.uv = float2(v.uv);
+    out.on = on;
+    out.kind = v.info >> 24;
+    return out;
+}
+
+fragment float4 neon_fs(NeonOut in [[stage_in]],
+                        constant FrameUniforms &frame [[buffer(1)]],
+                        texture2d<float> sheet [[texture(0)]],
+                        texture2d<float> sky [[texture(3)]],
+                        depth2d_array<float> shadowMap [[texture(4)]]) {
+    float3 N = normalize(in.normal);
+    float3 V = normalize(frame.cameraPos - in.world);
+    if (dot(N, V) < 0.0) N = -N;
+    if (in.kind == 1u) {
+        return float4(shadeWorld(float3(0.028, 0.03, 0.034), 0.42, 0.0, 0.6, 1.0, 0.9, N, N, in.world, frame, sky, shadowMap), 1.0);
+    }
+    float3 e = sheet.sample(neonSampler, in.uv).rgb;
+    float top = max(max(e.r, e.g), e.b);
+    float lod = sheet.calculate_unclamped_lod(neonSampler, in.uv);
+    // Nothing between the tubes of one in the open. (Far off they run together, and thin out.)
+    if (in.kind == 2u && top < 0.34 / (1.0 + max(lod, 0.0) * 0.8)) discard_fragment();
+    float glass = smoothstep(0.35, 0.7, top);
+    float3 albedo = in.kind == 2u ? float3(0.42) : mix(float3(0.022, 0.022, 0.026), float3(0.36), glass);
+    float3 c = shadeWorld(albedo, 0.3, 0.0, 0.8, 1.0, 0.9, N, N, in.world, frame, sky, shadowMap);
+    float camDist = length(frame.cameraPos - in.world);
+    float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+    // The brighter the glass the whiter the eye sees it, but the light it gives keeps its colour.
+    c += (e * 0.3 + e * e * 0.7) * (13.0 * in.on * frame.nightInfo.y * keep);
+    return float4(c, 1.0);
+}

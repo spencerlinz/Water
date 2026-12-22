@@ -22,17 +22,29 @@ final class PropField {
         var centerY: Float
         /// Distances (at scale 1) where level 0 gives way to 1, and 1 to 2.
         var switches: [Float]
-        init(name: String, lods: [Model], paint: [[Bool]], alphaCut: [[Float]]) {
+        /// What each level's submeshes are made of, as the shader shades them (`propShade`).
+        var surfaces: [[Surface]]
+        /// Whether its vertices carry their own colour and wear (`PropGLTF`).
+        var packed: Bool
+        /// A vehicle's cabin in its own metres, for what is seen through its glass: its corners, `lo.w` the height of the
+        /// window sills and `hi.w` how many rows of seats.
+        var cabinLo = float4(), cabinHi = float4()
+        init(name: String, lods: [Model], paint: [[Bool]], alphaCut: [[Float]], surfaces: [[Surface]]? = nil, packed: Bool = false) {
             self.name = name
             self.lods = lods
             self.paint = paint
             self.alphaCut = alphaCut
+            self.surfaces = surfaces ?? lods.map { $0.submeshes.map { _ in .plain } }
+            self.packed = packed
             let b = lods[0].bounds
             radius = Swift.max(0.05, length(b.size) * 0.5)
             centerY = b.center.y
             switches = [radius * 9 + 4, radius * 30 + 10]
         }
     }
+
+    /// How a material is shaded over the common light (`kind` in Shaders/Gfx/Props.msl).
+    enum Surface: Float { case plain = 0, bodywork, glass, lamp, wheel }
 
     struct Instance {
         var r0: float4, r1: float4, r2: float4
@@ -41,7 +53,8 @@ final class PropField {
 
     struct Draw {
         var metallic: Float, roughness: Float, normalStrength: Float, alphaCut: Float
-        var specular: Float, paint: Float, pad0: Float = 0, pad1: Float = 0
+        var specular: Float, paint: Float, kind: Float = 0, weather: Float = 1
+        var cabinLo = float4(), cabinHi = float4()
     }
 
     struct Stats {
@@ -82,8 +95,27 @@ final class PropField {
         var burnt = false
         /// Blown off a wall with a hole: not drawn.
         var gone = false
+        /// Drawn in place of boxes (`CityDress`): the chunk they are in, whose full mesh leaves them out, or -1.
+        var dressOf: Int32 = -1
     }
     private var placed: [Placed] = []
+    /// For each model drawn in place of boxes, its place in `placed` and the part of a building the boxes are.
+    private var dressParts: [(placed: Int32, part: UInt32)] = []
+    /// The graphics slider's step: how far off the finer levels are kept, and whether big props cast the wide shadow.
+    var step = GraphicsQuality.top
+    private var rich: Bool { step >= 3 && !PropField.plain }
+    /// `SLIPSTREAM_PLAIN_PROPS=1`: as they were before the clear coat and the dressed pieces, for measuring and comparing.
+    static let plain = ProcessInfo.processInfo.environment["SLIPSTREAM_PLAIN_PROPS"] != nil
+    /// The props that cast into each shadow cascade: 0 the close one, 1 the wide, 2 the middle.
+    private func cast(into cascade: Int) -> [Batch] { cascade == 0 ? shadowBatches : cascade == 1 ? wideBatches : cascade == 2 ? middleBatches : [] }
+    func casts(into cascade: Int) -> Bool { !cast(into: cascade).isEmpty }
+    private var middle: [[[Instance]]] = []
+    private var middleBatches: [Batch] = []
+    private var wide: [[[Instance]]] = []
+    private var wideBatches: [Batch] = []
+    /// How far off props cast into the middle cascade (drawn at the top two steps), and into the wide one past it.
+    static let middleShadow: ClosedRange<Float> = 24...115
+    static let wideShadow: ClosedRange<Float> = 92...190
     /// The props now drawn as wrecks, as they were before.
     private var wrecked: [Int32: Placed] = [:]
 
@@ -91,7 +123,6 @@ final class PropField {
     private var solid: [[[Instance]]] = []
     private var fading: [[[Instance]]] = []
     private var shadow: [[[Instance]]] = []
-    private var middle: [[[Instance]]] = []
     private struct Batch {
         let kind: Int
         let lod: Int
@@ -102,9 +133,6 @@ final class PropField {
     }
     private var sceneBatches: [Batch] = []
     private var shadowBatches: [Batch] = []
-    /// Those that throw a shadow into the middle cascade: anything of a size, out to where it ends.
-    private var middleBatches: [Batch] = []
-    static let middleReach: Float = 115
     private var ring: [MTLBuffer] = []
     private var ringOffset = 0
     private var frame = 0
@@ -115,6 +143,8 @@ final class PropField {
 
     /// The longest any prop is drawn, and how far out props cast shadows (outdoors, indoors).
     static let maxReach: Float = 320
+    /// A model in place of boxes is drawn as far off as their chunk is drawn in full.
+    static let dressReach: Float = 400
     static let shadowReach: Float = 45
     static let shadowReachIndoors: Float = 16
 
@@ -124,13 +154,14 @@ final class PropField {
         cellsPerSide = Int((city.half * 2 / PropField.cellSize).rounded(.up))
         guard buildPipelines(library) else { return nil }
         let t0 = Date()
-        kinds = city.propModels.map { PropField.loadKind($0, device: device, textures: textures, models: models) }
+        kinds = (city.propModels + city.dressModels).map { PropField.loadKind($0, device: device, textures: textures, models: models) }
         for _ in 0..<3 { ring.append(device.makeBuffer(length: ringSize, options: .storageModeShared)!) }
         index()
         solid = kinds.map { k in k.lods.map { _ in [] } }
         fading = solid
         shadow = solid
         middle = solid
+        wide = solid
         let tris = kinds.reduce(0) { $0 + $1.lods.reduce(0) { $0 + $1.submeshes.reduce(0) { $0 + $1.indexCount / 3 } } }
         print(String(format: "props: %d placed, %d models (%d triangles in all levels), loaded in %.2f s",
                      city.props.count, kinds.count, tris, Date().timeIntervalSince(t0)))
@@ -161,7 +192,14 @@ final class PropField {
     static func loadKind(_ name: String, device: MTLDevice, textures: TextureLibrary, models: ModelLibrary) -> Kind {
         let file = AssetPath.root.appendingPathComponent("models/\(name)/\(name).gltf")
         if let lods = PropGLTF.load(file, name: name, device: device, textures: textures), !lods.isEmpty {
-            return Kind(name: name, lods: lods.map { $0.model }, paint: lods.map { $0.paint }, alphaCut: lods.map { $0.alphaCut })
+            let k = Kind(name: name, lods: lods.map { $0.model }, paint: lods.map { $0.paint }, alphaCut: lods.map { $0.alphaCut },
+                         surfaces: lods.map { $0.surfaces }, packed: true)
+            if let g = lods[0].glass {
+                // The cabin behind the glass: down to the floor, up to the roof's lining, and in from the doors.
+                k.cabinLo = float4(g.min.x + 0.03, g.min.y - 0.62, g.min.z + 0.02, g.min.y + 0.03)
+                k.cabinHi = float4(g.max.x - 0.03, g.max.y + 0.03, g.max.z - 0.02, Swift.max(1, ((g.max.z - g.min.z - 1.45) / 0.86).rounded(.down) + 1))
+            }
+            return k
         }
         let m = models.model(name)
         return Kind(name: name, lods: [m], paint: [m.submeshes.map { _ in false }], alphaCut: [m.submeshes.map { _ in 0 }])
@@ -187,9 +225,11 @@ final class PropField {
             let reach = interior ? simd_clamp(r * 60, 16, 90) : simd_clamp(r * 120, 60, PropField.maxReach)
             var bits: UInt32 = 0
             if p.paint > 0 {
-                let c = CityProp.paints[(Int(p.paint) - 1) % CityProp.paints.count]
-                let srgb = simd_clamp(simd_float3(pow(c.x, 1 / 2.2), pow(c.y, 1 / 2.2), pow(c.z, 1 / 2.2)), .zero, .one) * 255
-                bits = UInt32(srgb.x) | UInt32(srgb.y) << 8 | UInt32(srgb.z) << 16 | 255 << 24
+                if k.name.hasPrefix("veh_"), p.paint <= 12 {
+                    bits = PropField.carPaint(at: p.position)
+                } else {
+                    bits = PropField.paintBits(CityProp.paints[(Int(p.paint) - 1) % CityProp.paints.count], metallic: 0)
+                }
             }
             let center = m.transformPoint(float3(0, k.centerY, 0))
             placed.append(Placed(matrix: (float4(m.columns.0.x, m.columns.1.x, m.columns.2.x, m.columns.3.x),
@@ -203,11 +243,41 @@ final class PropField {
             cellOf[i] = elsewhere ? -1 : Int32(cz * cellsPerSide + cx)
             if !elsewhere { counts[Int(cellOf[i]) + 1] += 1 }
         }
+        // The models drawn in place of boxes: each with its boxes' chunk, and the part of a building they are.
+        if !city.dress.isEmpty {
+            var chunkOf = [Int32](repeating: -1, count: Int(city.dressGroups) + 1)
+            var partOf = [UInt32](repeating: 0, count: Int(city.dressGroups) + 1)
+            for (ci, c) in city.chunks.enumerated() {
+                for i in c.boxes where city.boxes[i].dress != 0 {
+                    let g = Int(city.boxes[i].dress)
+                    chunkOf[g] = Int32(ci)
+                    if city.boxes[i].part != 0 { partOf[g] = city.boxes[i].part }
+                }
+            }
+            for d in city.dress where chunkOf[Int(d.group)] >= 0 {
+                let ki = city.propModels.count + Int(d.model)
+                let k = kinds[ki]
+                let m = d.matrix
+                let scale = Swift.max(length(m.columns.0), Swift.max(length(m.columns.1), length(m.columns.2)))
+                let center = m.transformPoint(float3(0, k.centerY, 0))
+                if partOf[Int(d.group)] != 0 { dressParts.append((Int32(placed.count), partOf[Int(d.group)])) }
+                placed.append(Placed(matrix: (float4(m.columns.0.x, m.columns.1.x, m.columns.2.x, m.columns.3.x),
+                                              float4(m.columns.0.y, m.columns.1.y, m.columns.2.y, m.columns.3.y),
+                                              float4(m.columns.0.z, m.columns.1.z, m.columns.2.z, m.columns.3.z)),
+                                     center: center, reach: d.interior ? simd_clamp(k.radius * scale * 80, 28, 100) : PropField.dressReach, scale: scale, kind: Int32(ki),
+                                     skyVis: d.interior ? 0.38 : 0.85, paintBits: Float(bitPattern: d.paint.map { PropField.paintBits($0, metallic: 0) } ?? 0),
+                                     interior: d.interior, onGround: false, burnt: d.burnt, dressOf: chunkOf[Int(d.group)]))
+                let cx = Swift.min(cellsPerSide - 1, Swift.max(0, Int((center.x + half) / PropField.cellSize)))
+                let cz = Swift.min(cellsPerSide - 1, Swift.max(0, Int((center.z + half) / PropField.cellSize)))
+                cellOf.append(Int32(cz * cellsPerSide + cx))
+                counts[cz * cellsPerSide + cx + 1] += 1
+            }
+        }
         for c in 0..<n { counts[c + 1] += counts[c] }
         cellStart = counts
         var fill = counts
         order = [Int32](repeating: 0, count: Int(counts[n]))
-        for i in 0..<city.props.count where cellOf[i] >= 0 {
+        for i in cellOf.indices where cellOf[i] >= 0 {
             let c = Int(cellOf[i])
             order[Int(fill[c])] = Int32(i)
             fill[c] += 1
@@ -225,7 +295,35 @@ final class PropField {
         }
     }
 
+    /// A paint as an instance carries it: sRGB in 8 bits each, and how metallic in the top 8 (1 flat to 255).
+    static func paintBits(_ c: float3, metallic: Float) -> UInt32 {
+        let s = simd_clamp(simd_float3(pow(c.x, 1 / 2.2), pow(c.y, 1 / 2.2), pow(c.z, 1 / 2.2)), .zero, .one) * 255
+        return UInt32(s.x) | UInt32(s.y) << 8 | UInt32(s.z) << 16 | UInt32(1 + simd_clamp(metallic, 0, 1) * 254) << 24
+    }
+
+    /// The colours cars are really bought in, in about the shares they are: mostly white, black, grey and silver, some
+    /// blue and red, and the odd one of anything else. (Linear RGB, how metallic, how many in a hundred.)
+    private static let carPaints: [(float3, Float, Float)] = [
+        (float3(0.72, 0.72, 0.70), 0.0, 19), (float3(0.66, 0.65, 0.61), 0.5, 6), (float3(0.012, 0.012, 0.014), 0.35, 17),
+        (float3(0.085, 0.090, 0.098), 0.9, 11), (float3(0.19, 0.195, 0.20), 0.9, 8), (float3(0.40, 0.41, 0.42), 1.0, 11),
+        (float3(0.012, 0.028, 0.095), 0.8, 5), (float3(0.035, 0.12, 0.30), 0.8, 4), (float3(0.30, 0.012, 0.012), 0.2, 5),
+        (float3(0.115, 0.010, 0.016), 0.8, 4), (float3(0.022, 0.055, 0.035), 0.7, 3), (float3(0.22, 0.17, 0.115), 0.9, 3),
+        (float3(0.055, 0.035, 0.022), 0.9, 2), (float3(0.50, 0.12, 0.012), 0.6, 1), (float3(0.62, 0.40, 0.03), 0.0, 1),
+    ]
+
+    static func carPaint(at p: float3) -> UInt32 {
+        let v = sin(p.x * 91.17 + p.z * 47.93) * 24634.6345
+        var roll = (v - v.rounded(.down)) * carPaints.reduce(0) { $0 + $1.2 }
+        for c in carPaints {
+            roll -= c.2
+            if roll <= 0 { return paintBits(c.0, metallic: c.1) }
+        }
+        return paintBits(carPaints[0].0, metallic: 0)
+    }
+
     // MARK: per frame
+
+    private var chunkFull: [Bool] = []
 
     private func alloc(_ bytes: Int) -> (MTLBuffer, Int)? {
         let aligned = (ringOffset + 255) & ~255
@@ -242,8 +340,12 @@ final class PropField {
     }
 
     /// Picks what to draw from `eye`: the visible props within their ranges at their levels, and the casters near it.
-    func prepare(eye: float3, viewProj: float4x4) {
+    /// `full`: the chunks drawn in full, whose boxes that have models in their place are left to be drawn here.
+    func prepare(eye: float3, viewProj: float4x4, full: [Int] = []) {
         let t0 = CACurrentMediaTime()
+        if chunkFull.count != city.chunks.count { chunkFull = [Bool](repeating: false, count: city.chunks.count) }
+        for c in full { chunkFull[c] = true }
+        defer { for c in full { chunkFull[c] = false } }
         frame += 1
         ringOffset = 0
         for k in kinds.indices {
@@ -252,6 +354,7 @@ final class PropField {
                 fading[k][l].removeAll(keepingCapacity: true)
                 shadow[k][l].removeAll(keepingCapacity: true)
                 middle[k][l].removeAll(keepingCapacity: true)
+                wide[k][l].removeAll(keepingCapacity: true)
             }
         }
         let planes = PropField.planes(viewProj)
@@ -267,7 +370,11 @@ final class PropField {
             return true
         }
         let half = city.half
-        let reach = PropField.maxReach
+        let reach = city.dress.isEmpty ? PropField.maxReach : PropField.dressReach
+        // The finer levels are kept further off at the top steps.
+        let finer: Float = rich ? 1.6 : 1
+        let wideFar: Float = rich ? PropField.wideShadow.upperBound : 0
+        let castFar = Swift.max(PropField.shadowReach, step >= 3 ? PropField.middleShadow.upperBound : 0, wideFar)
         let c0x = Swift.max(0, Int((eye.x - reach + half) / PropField.cellSize)), c1x = Swift.min(cellsPerSide - 1, Int((eye.x + reach + half) / PropField.cellSize))
         let c0z = Swift.max(0, Int((eye.z - reach + half) / PropField.cellSize)), c1z = Swift.min(cellsPerSide - 1, Int((eye.z + reach + half) / PropField.cellSize))
         var count = 0, shadows = 0
@@ -281,7 +388,7 @@ final class PropField {
                     let dc = length(simd_max(simd_max(b.min - eye, eye - b.max), .zero))
                     if dc > cellReach[c] { continue }
                     let inView = visible(b)
-                    if !inView && dc > PropField.middleReach { continue }
+                    if !inView && dc > castFar { continue }
                     for j in s..<e {
                         let p = placed[Int(order[j])]
                         if p.gone { continue }
@@ -290,14 +397,18 @@ final class PropField {
                         let kind = kinds[Int(p.kind)]
                         let r = kind.radius * p.scale
                         let shadowNear = d < (p.interior ? PropField.shadowReachIndoors : PropField.shadowReach)
-                        let seen = inView && visible(p.center, r)
-                        let shadowMiddle = !p.interior && d > 24 && d < PropField.middleReach && r > 0.5
-                        if !seen && !shadowNear && !shadowMiddle { continue }
+                        let seen = inView && visible(p.center, r) && (p.dressOf < 0 || chunkFull[Int(p.dressOf)])
+                        // Bigger ones cast into the middle cascade, and the biggest into the wide one past where that ends,
+                        // or a car past thirty metres hangs in the light. (The wide one draws the chunks' lighter meshes,
+                        // which still have the boxes that models stand in for.)
+                        let shadowMiddle = step >= 3 && !p.interior && r > 0.5 && d > PropField.middleShadow.lowerBound && d < PropField.middleShadow.upperBound
+                        let shadowWide = d < wideFar && d > PropField.wideShadow.lowerBound && r > 0.85 && !p.interior && p.dressOf < 0
+                        if !seen && !shadowNear && !shadowMiddle && !shadowWide { continue }
                         // Level, and how far into a cross-fade band.
                         let lodCount = kind.lods.count
                         var lod = 0, blend: Float = 0
                         let sw = kind.switches
-                        let dd = d / Swift.max(p.scale, 0.05)
+                        let dd = d / (Swift.max(p.scale, 0.05) * finer)
                         for (i, at) in sw.enumerated() where i < lodCount - 1 {
                             let band = at * 0.12
                             if dd >= at + band * 0.5 { lod = i + 1 } else if dd > at - band * 0.5 {
@@ -308,9 +419,9 @@ final class PropField {
                         }
                         // Fading out at the end of the range.
                         let out0 = p.reach * 0.85
-                        let keep: Float = d > out0 ? Swift.max(0.02, 1 - (d - out0) / (p.reach - out0)) : 1
+                        let keep: Float = d > out0 && (p.dressOf < 0 || p.interior) ? Swift.max(0.02, 1 - (d - out0) / (p.reach - out0)) : 1
                         func inst(_ fade: Float) -> Instance {
-                            Instance(r0: p.matrix.0, r1: p.matrix.1, r2: p.matrix.2, extra: float4(fade, p.skyVis, p.paintBits, (p.onGround ? 1 : 0) + (p.burnt ? 2 : 0)))
+                            Instance(r0: p.matrix.0, r1: p.matrix.1, r2: p.matrix.2, extra: float4(fade, p.skyVis, p.paintBits, (p.onGround ? 1 : 0) + (p.burnt ? 2 : 0) + (kind.packed ? 4 : 0)))
                         }
                         let k = Int(p.kind)
                         if seen {
@@ -331,7 +442,14 @@ final class PropField {
                             shadow[k][sl].append(inst(1))
                             shadows += 1
                         }
-                        if shadowMiddle { middle[k][Swift.min(lodCount - 1, Swift.max(lod, 1))].append(inst(1)) }
+                        if shadowMiddle {
+                            middle[k][Swift.min(lodCount - 1, Swift.max(lod, 1))].append(inst(1))
+                            shadows += 1
+                        }
+                        if shadowWide {
+                            wide[k][Swift.min(lodCount - 1, 2)].append(inst(1))
+                            shadows += 1
+                        }
                     }
                 }
             }
@@ -339,12 +457,14 @@ final class PropField {
         sceneBatches.removeAll(keepingCapacity: true)
         shadowBatches.removeAll(keepingCapacity: true)
         middleBatches.removeAll(keepingCapacity: true)
+        wideBatches.removeAll(keepingCapacity: true)
         for k in kinds.indices {
             for l in solid[k].indices {
                 if let (b, o) = upload(solid[k][l]) { sceneBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: solid[k][l].count, fade: false)) }
                 if let (b, o) = upload(fading[k][l]) { sceneBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: fading[k][l].count, fade: true)) }
                 if let (b, o) = upload(middle[k][l]) { middleBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: middle[k][l].count, fade: false)) }
                 if let (b, o) = upload(shadow[k][l]) { shadowBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: shadow[k][l].count, fade: false)) }
+                if let (b, o) = upload(wide[k][l]) { wideBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: wide[k][l].count, fade: false)) }
             }
         }
         stats.instances = count
@@ -378,6 +498,11 @@ final class PropField {
         }
     }
 
+    /// Models in place of boxes go with them when what they are part of comes down (`CityDamage.State.down`).
+    func applyDown(_ down: PartBits) {
+        for d in dressParts { placed[Int(d.placed)].gone = down.has(box: d.part) }
+    }
+
     private static func planes(_ m: float4x4) -> [float4] {
         let r0 = float4(m.columns.0.x, m.columns.1.x, m.columns.2.x, m.columns.3.x)
         let r1 = float4(m.columns.0.y, m.columns.1.y, m.columns.2.y, m.columns.3.y)
@@ -389,18 +514,19 @@ final class PropField {
 
     // MARK: encoding
 
-    private func draw(for sub: Submesh, paint: Bool, cut: Float) -> Draw {
+    private func draw(for sub: Submesh, paint: Bool, cut: Float, kind: Kind? = nil, surface: Surface = .plain) -> Draw {
         Draw(metallic: sub.material.metallic, roughness: sub.material.roughness, normalStrength: sub.material.normalStrength,
-             alphaCut: cut, specular: sub.material.specular, paint: paint ? 1 : 0)
+             alphaCut: cut, specular: sub.material.specular, paint: paint ? 1 : 0, kind: surface.rawValue, weather: PropField.plain ? -1 : 1,
+             cabinLo: kind?.cabinLo ?? float4(), cabinHi: kind?.cabinHi ?? float4())
     }
 
-    /// Into the close shadow cascade (the light's matrix is bound at buffer 1).
-    func encodeShadow(_ enc: MTLRenderCommandEncoder, middle: Bool = false) {
-        if !middle {
+    /// Into a shadow cascade (the light's matrix is bound at buffer 1).
+    func encodeShadow(_ enc: MTLRenderCommandEncoder, cascade: Int) {
+        if cascade == 0 {
             stats.drawCalls = 0
             stats.triangles = 0
         }
-        for batch in middle ? middleBatches : shadowBatches {
+        for batch in cast(into: cascade) {
             let kind = kinds[batch.kind]
             let model = kind.lods[batch.lod]
             enc.setVertexBuffer(model.vertexBuffer, offset: 0, index: 0)
@@ -439,7 +565,7 @@ final class PropField {
                     enc.setRenderPipelineState(p)
                     current = p
                 }
-                var u = draw(for: sub, paint: kind.paint[batch.lod][si], cut: cut)
+                var u = draw(for: sub, paint: kind.paint[batch.lod][si], cut: cut, kind: kind, surface: kind.surfaces[batch.lod][si])
                 enc.setFragmentBytes(&u, length: MemoryLayout<Draw>.stride, index: 2)
                 enc.setFragmentTexture(sub.material.albedo, index: 0)
                 enc.setFragmentTexture(sub.material.normal, index: 1)
@@ -461,6 +587,25 @@ enum PropGLTF {
         let model: Model
         let paint: [Bool]
         let alphaCut: [Float]
+        let surfaces: [PropField.Surface]
+        /// A vehicle's windows, all together.
+        let glass: AABB?
+    }
+
+    /// What part of a vehicle a material is, by its picture's name (`build_props.py` names them after the source's).
+    private static func surface(_ file: String, tall: Bool) -> PropField.Surface {
+        let f = file.lowercased()
+        if f.contains("glass") || f.hasPrefix("flat_") { return tall ? .glass : .lamp }
+        if f.contains("optics") { return .lamp }
+        if f.contains("wheel") || f.contains("wheek") { return .wheel }
+        return .bodywork
+    }
+
+    /// The same for a modelled van (`build_street_props.py`), by its material's name.
+    private static func vanSurface(_ material: String) -> PropField.Surface {
+        if material.hasSuffix("_pane") { return .glass }
+        if material.hasSuffix("_glass") { return .lamp }
+        return material.hasSuffix("_paint") ? .bodywork : .plain
     }
 
     static func load(_ file: URL, name: String, device: MTLDevice, textures: TextureLibrary) -> [Level]? {
@@ -497,11 +642,12 @@ enum PropGLTF {
             mat.normalStrength = n == nil ? 0 : 1
             mat.albedoFile = a
             mat.armFile = r
-            let paint = a?.lastPathComponent.contains("_paint") ?? false
+            let paint = (a?.lastPathComponent.contains("_paint") ?? false) && (m["extras"] as? [String: Any])?["paint"] as? Bool != false
             let cut: Float = (m["alphaMode"] as? String) == "MASK" ? Float((m["alphaCutoff"] as? NSNumber)?.floatValue ?? 0.5) : 0
             materials.append((mat, paint, cut))
         }
         guard !materials.isEmpty else { return nil }
+        let vehicle = name.hasPrefix("veh_"), van = name.hasPrefix("dr_food_truck")
 
         func floats(_ i: Int, _ comps: Int) -> [Float] {
             let acc = accessors[i], view = views[acc["bufferView"] as! Int]
@@ -527,15 +673,23 @@ enum PropGLTF {
             var subs: [Submesh] = []
             var paint: [Bool] = []
             var cuts: [Float] = []
+            var surfaces: [PropField.Surface] = []
+            var glass: AABB?
             for prim in mesh["primitives"] as? [[String: Any]] ?? [] {
                 guard let attrs = prim["attributes"] as? [String: Int], let pa = attrs["POSITION"], let ia = prim["indices"] as? Int else { continue }
                 let p = floats(pa, 3)
                 let n = attrs["NORMAL"].map { floats($0, 3) } ?? [Float](repeating: 0, count: p.count)
                 let t = attrs["TEXCOORD_0"].map { floats($0, 2) } ?? [Float](repeating: 0, count: p.count / 3 * 2)
+                // Its own colour, and in the alpha how open to the sky (the fraction) and how much of an edge it is (over 63).
+                let c = attrs["COLOR_0"].map { floats($0, 4) }
                 let base = UInt32(verts.count)
+                var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
                 for i in 0..<(p.count / 3) {
                     verts.append(Vertex(px: p[i * 3], py: p[i * 3 + 1], pz: p[i * 3 + 2], nx: n[i * 3], ny: n[i * 3 + 1], nz: n[i * 3 + 2],
-                                        u: t[i * 2], v: t[i * 2 + 1], lr: 0, lg: 0, lb: 0, ao: 1))
+                                        u: t[i * 2], v: t[i * 2 + 1], lr: c?[i * 4] ?? 1, lg: c?[i * 4 + 1] ?? 1, lb: c?[i * 4 + 2] ?? 1,
+                                        ao: c?[i * 4 + 3] ?? 0.999))
+                    lo = simd_min(lo, float3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]))
+                    hi = simd_max(hi, float3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]))
                 }
                 let start = idx.count
                 idx.append(contentsOf: indices(ia).map { $0 + base })
@@ -543,6 +697,10 @@ enum PropGLTF {
                 subs.append(Submesh(indexStart: start, indexCount: idx.count - start, material: materials[mi].0))
                 paint.append(materials[mi].1)
                 cuts.append(materials[mi].2)
+                let s = vehicle ? surface(materials[mi].0.albedoFile?.lastPathComponent ?? "", tall: hi.z - lo.z > 0.8)
+                    : van && mi < materialsJson.count ? vanSurface(materialsJson[mi]["name"] as? String ?? "") : .plain
+                surfaces.append(s)
+                if s == .glass { glass = AABB(min: simd_min(glass?.min ?? lo, lo), max: simd_max(glass?.max ?? hi, hi)) }
             }
             guard !verts.isEmpty, !idx.isEmpty else { continue }
             var mn = float3(repeating: .greatestFiniteMagnitude), mx = -mn
@@ -554,7 +712,7 @@ enum PropGLTF {
             let ib = device.makeBuffer(bytes: idx, length: idx.count * 4, options: .storageModeShared)!
             vb.label = "\(name) lod\(li)"
             levels.append(Level(model: Model(name: name, vertexBuffer: vb, indexBuffer: ib, submeshes: subs, bounds: AABB(min: mn, max: mx)),
-                                paint: paint, alphaCut: cuts))
+                                paint: paint, alphaCut: cuts, surfaces: surfaces, glass: glass))
         }
         return levels
     }

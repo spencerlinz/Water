@@ -23,8 +23,10 @@ import simd
 //     - the shotgun: each shot eight pellets spread over 2.9 degrees from the hip, half that aimed: 500 to a mech when
 //       all of them strike within 20 m, falling to 15% of that by 60 m; a pellet kills someone on foot within 20 m (the
 //       anti-mech suit too), and does less and less past that;
+//       Each pellet is wide enough to strike someone it only just misses, and bursts where it lands (`pelletRound`);
 //     - the pistol: each shot one slug, 60% of that (300), reaching as far as SYLVARA's rifle and falling off as it does
-//       (half by 1,333 m); a little spread from the hip, none aimed.
+//       (half by 1,333 m); a little spread from the hip, none aimed. It is as wide as a dinner plate and its burst
+//       reaches those on foot 3.5 m round (`slugRound`).
 //    Nothing of either gets into an enemy cleric's bubble.
 //  - Its cluster grenades (Grenade), once bought: two, one back every 12 s, 1 s between throws; each splits after
 //    1.5 s, or on whatever it hits, into 24 bomblets that blanket the circle under it, 6 m round, and go off one after
@@ -140,6 +142,10 @@ extension Mech {
     static let slugShare: Float = 0.6
     static let slugRange: Float = sniperRange
     static let slugSpread: Float = 0.012
+    /// How big each is to someone on foot, and its burst: the slug's hurts badly 3.5 m round where it lands (two kill);
+    /// each pellet's less and less far, but eight come down together.
+    static let slugRound = Shell(fat: 0.45, radius: 3.5, damage: 120)
+    static let pelletRound = Shell(fat: 0.25, radius: 1.8, damage: 36)
     /// Seconds to change from one to the other, before it can fire.
     static let gunSwap: Float = 0.4
     // Cluster grenades: carried, seconds for one to come back, seconds between throws, the wind-up; the canister's
@@ -880,12 +886,13 @@ extension Game {
         // A shotgun's load from a revolver: each pellet its own way, doing less the further it goes; one that strikes
         // someone on foot up close kills them (`hurtByMech`'s `lethal`); none gets into an enemy cleric's bubble. Out of
         // the cloak, four times it all.
-        let whole = Mech.pistolVsMech * (sneak ? m.sneakTimes : 1) * m.power(.cannon)
+        let power = (sneak ? m.sneakTimes : 1) * m.power(.cannon), whole = Mech.pistolVsMech * power
         if m.phasm.pistol {
             // The pistol: one slug, as far as SYLVARA's rifle reaches.
             let slug = whole * Mech.slugShare
             traceMechShot(s, m, from: muzzle, dir: phasmShotDir(m, from: muzzle), soldierDamage: slug, mechDamage: slug, weapon: Mech.pistolName,
-                          maxT: Mech.slugRange, head: 1, shotKind: .fifty, falloff: Mech.sniperFalloff)
+                          maxT: Mech.slugRange, head: 1, shotKind: .fifty, falloff: Mech.sniperFalloff,
+                          round: Mech.slugRound, power: power)
             onSound?(.shot(.fifty, muzzle, own: s === player))
             noiseEvents.append((muzzle, s.team, 0))
             return
@@ -893,7 +900,8 @@ extension Game {
         let pellet = whole / Float(Mech.pellets)
         for _ in 0..<Mech.pellets {
             traceMechShot(s, m, from: muzzle, dir: phasmShotDir(m, from: muzzle), soldierDamage: pellet, mechDamage: pellet, weapon: Mech.shotgunName,
-                          maxT: Mech.pistolRange, head: 1, shotKind: .fifty, falloff: Mech.pelletFalloff, lethalWithin: Mech.pelletNear)
+                          maxT: Mech.pistolRange, head: 1, shotKind: .fifty, falloff: Mech.pelletFalloff, lethalWithin: Mech.pelletNear,
+                          round: Mech.pelletRound, power: power)
         }
         onSound?(.shot(.fifty, muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))

@@ -79,11 +79,11 @@ extension Effects {
             frame.fx.marks.append(EffectMark(center: float4(d.center, Float(d.mark.rawValue)), right: float4(d.right * k, d.seed), up: float4(d.up * k, hot), color: d.color))
         }
         for t in tracers {
-            let k = saturate(t.life / 0.05)
+            let k = saturate(t.life / t.whole)
             let d = t.b - t.a
             guard length_squared(d) > 0.01 else { continue }
             // Thin and hot, the light trailing off behind it.
-            frame.fx.sharp.append(EffectSprite(pos: float4(t.b, 0.011), axis: float4(d, 0), color: float4(8.5, 4.6, 1.6, 0) * k,
+            frame.fx.sharp.append(EffectSprite(pos: float4(t.b, t.width), axis: float4(d, 0), color: float4(8.5, 4.6, 1.6, 0) * k,
                                                look: float4(3, 0, 0, 0)))
         }
     }

@@ -72,6 +72,9 @@ final class Effects {
         var a: float3
         var b: float3
         var life: Float
+        /// Half its thickness, and how long it lasts in all.
+        var width: Float = 0.011
+        var whole: Float = 0.05
     }
 
     /// SYLVARA's shot (`MechSylvara.swift`): a bolt of blue-white light from the rifle to where it landed, fading.
@@ -369,9 +372,9 @@ final class Effects {
         }
     }
 
-    func addTracer(from a: float3, to b: float3) {
+    func addTracer(from a: float3, to b: float3, width: Float = 0.011, life: Float = 0.05) {
         if tracers.count > 64 { tracers.removeFirst() }
-        tracers.append(Tracer(a: a, b: b, life: 0.05))
+        tracers.append(Tracer(a: a, b: b, life: life, width: width, whole: life))
     }
 
     /// The marks within `r` of a point go (a door's, as it swings away from under them).
@@ -626,6 +629,17 @@ final class Effects {
         guard surface else { return }
         // (The scorch's rim stays hot a moment.)
         addDecal(at: p, normal: n, size: 0.45, color: float4(0, 0, 0, 0.8), mark: .scorch, hot: 1.1, cools: 0.9)
+    }
+
+    /// A mech's round bursting (`Game.presentMechRound`), `s` 1 for the biggest: a hot flash that lights what is round it,
+    /// sparks thrown all ways and a puff of dust. (Few of each: a cannon lands a dozen a second.)
+    func addRoundBurst(at p: float3, size s: Float) {
+        addLight(p, color: float3(16, 9, 3) * s, radius: 4 + 8 * s, life: 0.12 + 0.1 * s)
+        flash(at: p, size: 0.25 + 0.6 * s, life: 0.05 + 0.03 * s, color: float4(8, 4.2, 1.4, 0))
+        sprayOfSparks(3 + Int(16 * s), at: p, dir: float3(0, 1, 0), wide: 1.3, speed: 4...(8 + 9 * s), life: 0.12...0.42, size: 0.016, color: float4(8, 4.2, 1.4, 0), floor: p.y - 4)
+        for _ in 0..<(1 + Int(3 * s)) {
+            wisp(at: p, vel: spread(float3(0, 1, 0), 0.9) * fx(0.6, 2.4), life: fx(0.5, 1.2), size: 0.2 + 0.35 * s, growth: 0.9, color: float3(0.33, 0.3, 0.26), thick: 0.28, drag: 2.2, gravity: -0.2)
+        }
     }
 
     /// The ANVIL's cannons venting: `amount` puffs of steam (fractions carry over at random) blown out along `dir`, lit

@@ -696,6 +696,36 @@ enum PhasmTest {
         }
         check("50 m off, its pellets only hurt someone on foot", farHurt > 0 && !farKilled,
               String(format: "%.0f of their 100 health from the shot that struck, after %d", farHurt, farShots))
+        // Its rounds are big, for someone on foot: one that only just misses them strikes them all the same, and one
+        // into the ground by them hurts them; a clear miss does nothing. The pistol, and then the shotgun, aimed.
+        func shootBeside(_ at: Float, off: Float, ground: Bool, pistol: Bool) -> Float {
+            place(fieldAt, yaw: fieldYaw)
+            put(foe, fieldAt + fwd(fieldYaw) * at)
+            foe.kit.downed = false
+            (foe.kit.plate, foe.kit.shield, foe.health) = (0, 0, 100)
+            m.phasm.pistol = pistol
+            (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+            let side = float3(cos(fieldYaw), 0, -sin(fieldYaw))
+            let to = (ground ? foe.pos + float3(0, 0.05, 0) : foe.chest) + side * off
+            step(0.3, aimAt(to))
+            foe.health = 100
+            var c = aimAt(to)
+            c.fire = true
+            step(dt, c)
+            step(0.1, aimAt(to))
+            let hurt = foe.alive && !foe.kit.downed ? 100 - foe.health : 100
+            m.phasm.pistol = false
+            return hurt
+        }
+        let sighted = me.scoped
+        if !sighted { step(dt, cmd { $0.scopeToggle = true }) }
+        let graze = shootBeside(40, off: 0.6, ground: false, pistol: true), slugNear = shootBeside(40, off: 1.8, ground: true, pistol: true)
+        let slugWide = shootBeside(40, off: 6, ground: true, pistol: true), loadNear = shootBeside(30, off: 1.2, ground: true, pistol: false)
+        let loadWide = shootBeside(30, off: 7, ground: true, pistol: false)
+        check("the pistol's slug strikes someone it only just misses", graze >= 100, String(format: "%.0f of 100, 0.6 m off", graze))
+        check("and bursts: badly hurt 1.8 m from where it lands, nothing 6 m off", slugNear > 45 && slugNear < 100 && slugWide == 0, String(format: "%.0f, %.0f", slugNear, slugWide))
+        check("the shotgun's load too: hurt 1.2 m from where it is aimed, nothing 7 m off", loadNear > 45 && loadWide == 0, String(format: "%.0f, %.0f", loadNear, loadWide))
+        if !sighted { step(dt, cmd { $0.scopeToggle = true }) }
         game.onNetEvent = nil
         put(foe, fieldAt + fwd(fieldYaw) * 400)
         foe.kit.downed = false

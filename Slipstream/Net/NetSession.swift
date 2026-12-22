@@ -1849,12 +1849,13 @@ extension Game {
         case let .shot(id, weapon, muzzle, end):
             // The player's own mech's cannon is fired on the host: heard here as its rounds come back.
             if Int(id) == you, let s = soldier(id), s.mechID != nil {
+                if let m = mech(piloting: s) { presentMechRound(m, from: muzzle, to: end) }
                 onSound?(mech(piloting: s)?.isPhasm == true ? .shot(.fifty, muzzle, own: true) : .mechCannon(muzzle, own: true))
                 return
             }
             // Someone else's bullet, drawn on its way (`Bullets.swift`); this player's own is drawn as they fire.
             guard Int(id) != you, let s = soldier(id), let kind = WeaponKind(rawValue: Int(weapon)) else { return }
-            showBullet(kind, muzzle: muzzle, toward: end, squad: s.squad)
+            if let m = s.mechID == nil ? nil : mech(piloting: s) { presentMechRound(m, from: muzzle, to: end) } else { showBullet(kind, muzzle: muzzle, toward: end, squad: s.squad) }
             // A mech's cannon has its own sound (`Audio.swift`).
             let pistol = s.mechID != nil && mech(piloting: s)?.isPhasm == true
             onSound?(pistol ? .shot(.fifty, muzzle, own: false) : s.mechID != nil ? .mechCannon(muzzle, own: false) : .shot(kind, s.pos, own: false))

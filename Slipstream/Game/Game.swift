@@ -1521,7 +1521,7 @@ final class Game {
         let p = t.pos
         // Nowhere near them
         let middle = p + float3(0, h * 0.5, 0)
-        guard length(origin + dir * Swift.max(dot(middle - origin, dir), 0) - middle) < 1.6 else { return nil }
+        guard length(origin + dir * Swift.max(dot(middle - origin, dir), 0) - middle) < 1.6 + pad else { return nil }
         var result: (Float, Int)?
         func nearer(_ d: Float?, _ zone: Int) {
             if let d = d, d < (result?.0 ?? maxT) { result = (d, zone) }

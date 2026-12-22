@@ -1514,6 +1514,7 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
 // Gfx/Towers.msl: the windows of the buildings seen from afar.
 static float4 towerWindows(CityOut in, float3 Ng, uint fac, uint mat, constant FrameUniforms &frame, constant CityUniforms &city,
                            texture2d<float> sky, depth2d_array<float> shadowMap, thread float3 &albedo);
+#include "Gfx/Ground.msl"
 
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
@@ -1529,7 +1530,11 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         texture2d<float> sky [[texture(3)]],
                         depth2d_array<float> shadowMap [[texture(4)]],
                         texture2d_array<float> artArr [[texture(7)]],
-                        texture2d<float> waterLevels [[texture(8)]]) {
+                        texture2d<float> waterLevels [[texture(8)]],
+                        texture2d_array<float> groundA [[texture(20)]],
+                        texture2d_array<float> groundB [[texture(21)]],
+                        texture2d<float> groundNoise [[texture(22)]]) {
+    if (groundIsRock(in.info, city)) return groundRockShade(in, frame, city, sky, shadowMap, waterLevels, 0.0, groundA, groundB, groundNoise);
     return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, 0.0);
 }
 
@@ -1747,9 +1752,13 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            texture2d<float> sky [[texture(3)]],
                            depth2d_array<float> shadowMap [[texture(4)]],
                            texture2d<float> cover [[texture(6)]],
-                           texture2d<float> waterLevels [[texture(8)]]) {
+                           texture2d<float> waterLevels [[texture(8)]],
+                           texture2d_array<float> groundA [[texture(20)]],
+                           texture2d_array<float> groundB [[texture(21)]],
+                           texture2d<float> groundNoise [[texture(22)]]) {
     float3 Ng = normalize(in.normal);
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
+    float wild = 0.0;       // how much of this point is natural ground (Gfx/Ground.msl) rather than paved
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
     float2 fl = floor(c);
     float2 f = c - fl;
@@ -1771,7 +1780,16 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         beyond = true;
     }
     GroundSample s;
-    if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
+    if (!groundPaved(ids[0]) && !groundPaved(ids[1]) && !groundPaved(ids[2]) && !groundPaved(ids[3])) {
+        s.albedo = 0.0; s.arm = 0.0; s.ts = float3(0.0, 0.0, 1.0);
+        wild = 1.0;
+        // Well past the edge and far off, all there is to see is the fields' own colours (`farGround`): no grain under them.
+        float2 edge = abs(in.world.xz);
+        if (beyond && max(edge.x, edge.y) + city.coverOrigin.x > 90.0 && distance_squared(frame.cameraPos, in.world) > 900.0 * 900.0) {
+            s.albedo = 0.11; s.arm = float3(1.0, 1.0, 0.0);
+            wild = 0.0;
+        }
+    } else if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
         s = groundSample(ids[0], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
     } else {
         float w[4] = {(1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y};
@@ -1780,16 +1798,35 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         s.albedo = 0.0; s.arm = 0.0; s.ts = 0.0;
         for (int k = 0; k < 4; ++k) {
             float wk = pow(w[k], 4.0);
+            if (!groundPaved(ids[k])) { wild += wk; continue; }
             GroundSample q = groundSample(ids[k], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
             s.albedo += q.albedo * wk; s.arm += q.arm * wk; s.ts += q.ts * wk;
             total += wk;
         }
-        s.albedo /= total; s.arm /= total; s.ts /= total;
+        wild /= total + wild;
+        total = max(total, 1e-6);
+        s.albedo /= total; s.arm /= total; s.ts = s.ts / total + float3(0.0, 0.0, 1e-4);
     }
-    if (beyond) farGround(s, in.world, city, frame);   // Gfx/FarGround.msl: fields, woods and suburbs to the horizon
     float2 tuv = in.world.xz / 4.0;
     float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
     float rough = clamp(s.arm.g, 0.3, 1.0);
+    // Nothing paved lies on a rock face.
+    if (!beyond) wild = max(wild, groundSteep(Ng));
+    float3 acrossX = dfdx(in.world), acrossY = dfdy(in.world);
+    if (wild > 0.0) {
+        GroundCover where = {city.coverOrigin, city.coverCell, city.tint[uint(city.ground[0].y)].rgb, city.tint[uint(city.ground[1].y)].rgb, float3(0.86), float3(1.0)};
+        GroundSurface g = naturalGround(in.world, acrossX, acrossY, Ng, 255u, frame, where, cover, groundA, groundB, groundNoise);
+        s.albedo = mix(s.albedo, g.albedo, wild);
+        s.arm.r = mix(s.arm.r, g.occl, wild);
+        rough = mix(rough, g.rough, wild);
+        N = normalize(mix(N, g.N, wild));
+    }
+    if (beyond) {
+        // Gfx/FarGround.msl: over the ground's own grain, fields, woods and suburbs to the horizon.
+        s.arm.g = rough;
+        farGround(s, in.world, city, frame);
+        rough = clamp(s.arm.g, 0.3, 1.0);
+    }
     wetten(s.albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     // Mech Royale: bombed ground, scorched black with embers in it.
     float burnt = hexRuin(in.world, frame);

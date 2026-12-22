@@ -183,6 +183,8 @@ struct MapChunk {
     var material: Material
     var indexStart: Int
     var indexCount: Int
+    /// The hills of a small map: what kind of natural ground (`GroundType`), drawn by `scene_ground_fs`.
+    var ground: UInt32?
 }
 
 final class Renderer {
@@ -266,6 +268,9 @@ final class Renderer {
     private var mapVB: MTLBuffer?
     private var mapIB: MTLBuffer?
     private var mapChunks: [MapChunk] = []
+    /// A small map's natural ground (the big map's own is in `WorldStream`).
+    private var ground: GroundMaterials?
+    private var pGround: MTLRenderPipelineState?
     var stencils: [StencilDecal] = []
     var sunDirection = normalize(float3(0.673, 0.504, -0.545))
     private var environment = MapEnvironment()
@@ -412,6 +417,7 @@ final class Renderer {
         }
         night.makePipelines(lib)
         pScene = make("scene_vs", "scene_fs", color: .rgba16Float, depth: true)
+        pGround = make("scene_vs", "scene_ground_fs", color: .rgba16Float, depth: true)
         pCloak = make("scene_vs", "cloak_fs", color: .rgba16Float, depth: true)
         pCabGlass = make("scene_vs", "cab_glass_fs", color: .rgba16Float, depth: true, blend: true)
         do {
@@ -501,6 +507,7 @@ final class Renderer {
         mapVB = device.makeBuffer(bytes: vertices, length: vertices.count * MemoryLayout<Vertex>.stride, options: .storageModeShared)
         mapIB = device.makeBuffer(bytes: indices, length: indices.count * 4, options: .storageModeShared)
         mapChunks = chunks
+        if ground == nil && chunks.contains(where: { $0.ground != nil }), let library { ground = GroundMaterials(device: device, queue: queue, library: library) }
     }
 
     private func ensureTargets(width: Int, height: Int) {
@@ -1240,6 +1247,8 @@ final class Renderer {
             enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
             enc.setVertexBuffer(vb, offset: 0, index: 0)
             for c in mapChunks {
+                let natural = c.ground != nil && ground?.begin(enc, pGround, kind: c.ground ?? 0) == true
+                defer { if natural { enc.setRenderPipelineState(pScene) } }
                 enc.setFragmentTexture(c.material.albedo, index: 0)
                 enc.setFragmentTexture(c.material.normal, index: 1)
                 enc.setFragmentTexture(c.material.arm, index: 2)

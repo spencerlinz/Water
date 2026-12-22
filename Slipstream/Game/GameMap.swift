@@ -354,6 +354,7 @@ final class GameMap {
             for k in 0...across {
                 let f = Float(k) / Float(across) - 0.5
                 patch.points.append(p + side * (f * (width + (abs(f) > 0.49 ? wobble : 0))))
+                patch.inside.append((0.5 - abs(f)) * width)
             }
         }
         let row = UInt32(across + 1)
@@ -371,12 +372,14 @@ final class GameMap {
         let rings = Swift.max(Int(radius.rounded(.up)), 2), spokes = Swift.max(Int((radius * 3.2).rounded(.up)), 12)
         var patch = GroundPatch(mat: mat, lift: lift)
         patch.points.append(float2(x, z))
+        patch.inside.append(radius)
         for r in 1...rings {
             for k in 0..<spokes {
                 let a = Float(k) / Float(spokes) * 2 * .pi
                 let edge = 1 + 0.10 * sin(a * 3 + x * 0.3) + 0.06 * sin(a * 7 + z * 0.7)
                 let d = radius * Float(r) / Float(rings) * (1 + (edge - 1) * Float(r) / Float(rings))
                 patch.points.append(float2(x + cos(a) * d, z + sin(a) * d))
+                patch.inside.append(radius * (1 - Float(r) / Float(rings)))
             }
         }
         for k in 0..<UInt32(spokes) {
@@ -411,6 +414,8 @@ struct GroundPatch {
     var lift: Float
     var points: [float2] = []
     var triangles: [UInt32] = []
+    /// How far in from the patch's edge each point is, metres: it is drawn wearing out toward it (`scene_ground_fs`).
+    var inside: [Float] = []
 
     init(mat: Mat, lift: Float) {
         self.mat = mat
@@ -513,6 +518,7 @@ final class MapBuilder {
             drawn.box = drawnBox(mb, grow: grow[i])
             emit(drawn, owner: i, into: &buckets[mb.mat.rawValue])
         }
+        let built = buckets.map(\.indices.count)
         emitGround(map, into: &buckets)
         var shade: ((float3) -> Float)?
         if let terrain = map.terrain, let under = map.groundShade {
@@ -539,7 +545,12 @@ final class MapBuilder {
                 albedo: t.load(dir.appendingPathComponent("\(mat.file)_diff.jpg"), srgb: true),
                 normal: t.load(dir.appendingPathComponent("\(mat.file)_nor.jpg"), srgb: false),
                 arm: t.load(dir.appendingPathComponent("\(mat.file)_arm.jpg"), srgb: false))
-            chunks.append(MapChunk(material: material, indexStart: start, indexCount: bucket.indices.count))
+            // The hills themselves, after the boxes of the same material, are drawn as natural ground.
+            let boxes = built[mat.rawValue]
+            if boxes > 0 { chunks.append(MapChunk(material: material, indexStart: start, indexCount: boxes)) }
+            if bucket.indices.count > boxes {
+                chunks.append(MapChunk(material: material, indexStart: start + boxes, indexCount: bucket.indices.count - boxes, ground: groundKind(mat)))
+            }
         }
         renderer.setMap(vertices: allVerts, indices: allIndices, chunks: chunks)
         renderer.plant(trees)
@@ -768,6 +779,17 @@ final class MapBuilder {
         face(origin: float3(mn.x, mn.y, mn.z), uAxis: dz, vAxis: dy, normal: float3(-1, 0, 0))
     }
 
+    /// The natural ground (`GroundType`, `scene_ground_fs`) a material of the hills or of a patch on them is drawn as.
+    private static func groundKind(_ mat: Mat) -> UInt32? {
+        switch mat {
+        case .forest, .floor: return 2
+        case .dirt: return 3
+        case .gravel: return 8
+        case .lawn: return 0
+        default: return nil
+        }
+    }
+
     /// The hills themselves, each square of them two triangles in whatever covers the ground there, and the roads
     /// and clearings laid over them.
     private static func emitGround(_ map: GameMap, into buckets: inout [Bucket]) {
@@ -785,7 +807,9 @@ final class MapBuilder {
             if corner[mat.rawValue][at] < 0 {
                 corner[mat.rawValue][at] = Int32(buckets[mat.rawValue].verts.count)
                 let p = terrain.cornerPosition(ix, iz)
-                buckets[mat.rawValue].verts.append(vertex(p.x, p.y, p.z, mat))
+                var v = vertex(p.x, p.y, p.z, mat)
+                if groundKind(mat) != nil { v.u = 1000 }      // nowhere near a patch's edge
+                buckets[mat.rawValue].verts.append(v)
             }
             return UInt32(corner[mat.rawValue][at])
         }
@@ -804,8 +828,10 @@ final class MapBuilder {
         }
         for patch in map.groundPatches {
             let base = UInt32(buckets[patch.mat.rawValue].verts.count)
-            for p in patch.points {
-                buckets[patch.mat.rawValue].verts.append(vertex(p.x, terrain.height(p.x, p.y) + patch.lift, p.y, patch.mat))
+            for (i, p) in patch.points.enumerated() {
+                var v = vertex(p.x, terrain.height(p.x, p.y) + patch.lift, p.y, patch.mat)
+                if groundKind(patch.mat) != nil { v.u = patch.inside[i] }
+                buckets[patch.mat.rawValue].verts.append(v)
             }
             for t in stride(from: 0, to: patch.triangles.count, by: 3) {
                 // Whichever way round it was given, it faces up.

@@ -158,6 +158,21 @@ static float roadKerbAt(constant RoadLink &l, float s) {
     return up;
 }
 
+static RoadHit roadNone(float3 world) {
+    RoadHit h;
+    h.cover = 0; h.shift = 0; h.top = 0; h.face = 0; h.faceY = 0; h.rise = 0; h.path = -1; h.pit = -1;
+    h.p = world.xz; h.ax = 0; h.ay = 0; h.dist = 0; h.f.best = -1;
+    return h;
+}
+
+// Whether to look for a street here at all. At the lower steps, far off, only where the cover map has something paved
+// (`c`: where in it, in cells).
+static bool roadLook(float3 world, float2 c, texture2d<float> cover, constant FrameUniforms &frame) {
+    if (frame.gfx.x >= 3.0 || distance_squared(world, frame.cameraPos) < 180.0 * 180.0) return true;
+    float4 t = round(cover.gather(linearClamp, (c + 0.5) / float(cover.get_width()), int2(0), component::x) * 255.0);
+    return any((t >= 4.0 && t <= 6.0) || t == 13.0);
+}
+
 static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms &frame, constant RoadHead &roads) {
     RoadHit h;
     h.cover = 0; h.shift = 0; h.top = 0; h.face = 0; h.faceY = 0; h.rise = 0; h.path = -1; h.pit = -1;
@@ -182,7 +197,7 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
         // The kerb, seen in relief.
         float rise = 0.0;
         // How far off it is still seen: it is a pixel high by then.
-        float seen = frame.gfx.x >= 3.0 ? 160.0 : 55.0;
+        float seen = frame.gfx.x >= 3.0 ? 160.0 : 42.0;
         if (f.D > -1.7 && f.D < 4.0 && h.dist < seen) rise = roadKerbH * roadKerbAt(links[f.best], f.s) * smoothstep(seen, seen * 0.55, h.dist);
         // Drives come down through it.
         for (uint i = 0; i < count && rise > 0.0; ++i) {
@@ -218,7 +233,7 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
         h.cover = saturate(0.5 - f.W / max(ww, 0.02));
         if (f.W > 0.0 && f.W < 1.7) h.shift = f.nw * (1.7 - f.W);
     }
-    if (h.cover < 1.0 || h.top > 0.0) {
+    if ((h.cover < 1.0 || h.top > 0.0) && (frame.gfx.x >= 3.0 || h.dist < 250.0)) {
         bool beside = false;
         for (uint i = 0; i < count; ++i) {
             constant RoadLink &l = links[list[i]];
@@ -725,10 +740,11 @@ static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant Fram
     // The stone in it (`road_grain`), 1 on average, and how it leans.
     // Turned from the streets' own directions, or its rows show along them.
     float2 lay = float2(0.8387, 0.5446);
+    float last = frame.gfx.x >= 3.0 ? 0.30 : 0.14;
     float3 tex = 0.5;
-    if (fine < 0.30) tex = roadTex(wearTex, float2(h.p.x * lay.x - h.p.y * lay.y, h.p.x * lay.y + h.p.y * lay.x) / 2.6, 1, frame).rgb;
+    if (fine < last) tex = roadTex(wearTex, float2(h.p.x * lay.x - h.p.y * lay.y, h.p.x * lay.y + h.p.y * lay.x) / 2.6, 1, frame).rgb;
     // Fading all the way out, so that no line shows where it ends, and gone before the tile can be seen to repeat.
-    float close = 0.026 / (0.022 + max(fine, 0.004)) * smoothstep(0.30, 0.06, fine);
+    float close = 0.026 / (0.022 + max(fine, 0.004)) * smoothstep(last, last * 0.2, fine);
     float grain = mix(1.0, tex.r * 2.0, close);
     RoadSurface o;
     float2 lean = tex.gb * 2.0 - 1.0;

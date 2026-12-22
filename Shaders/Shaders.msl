@@ -1767,7 +1767,8 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
     // The streets (Gfx/Roads.msl), over whatever the cover map has there.
-    RoadHit road = roadFind(in.world, Ng, -10000.0, frame, roads);
+    float tv = floor(fract(frame.cameraPos.x) * 4.0 + 0.02);
+    RoadHit road = tv != 1.0 && tv != 3.0 && roadLook(in.world, c, cover, frame) ? roadFind(in.world, Ng, -10000.0, frame, roads) : roadNone(in.world);
     c += road.shift / city.coverCell;
     float2 fl = floor(c);
     float2 f = c - fl;
@@ -1775,7 +1776,11 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     int size = int(cover.get_width());
     uint ids[4];
     float vis = 1.0;
-    if (i0.x >= 0 && i0.y >= 0 && i0.x + 1 < size && i0.y + 1 < size) {
+    if (road.cover >= 1.0) {
+        // All street: only how much sky it sees is wanted, in one sample.
+        vis = cover.sample(linearClamp, (c + 0.5) / float(size)).g;
+        ids[0] = 4u; ids[1] = 4u; ids[2] = 4u; ids[3] = 4u;
+    } else if (i0.x >= 0 && i0.y >= 0 && i0.x + 1 < size && i0.y + 1 < size) {
         float2 a = cover.read(uint2(i0)).rg, b = cover.read(uint2(i0 + int2(1, 0))).rg;
         float2 cc = cover.read(uint2(i0 + int2(0, 1))).rg, d = cover.read(uint2(i0 + int2(1, 1))).rg;
         ids[0] = uint(a.r * 255.0 + 0.5); ids[1] = uint(b.r * 255.0 + 0.5);

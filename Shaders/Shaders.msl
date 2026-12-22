@@ -1206,7 +1206,7 @@ static float4 shadeWorldLit(float3 albedo, float rough, float metal, float specu
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl;
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
-    float3 indirect = indirectLight(diffuseColor, F0, spec, rough, occl, skyVis, N, geomN, V, NoV, world, 0.45, float4(0.0), frame, sky);
+    float3 indirect = indirectLight(diffuseColor, F0, spec, rough, occl, skyVis, N, geomN, V, NoV, world, 0.6, float4(0.0), frame, sky);
     color += indirect;
     float share = indirectShare(indirect, color, 1.0 - fogAmount(world, camDist, frame), frame);
     return float4(applyFog(color, world, camDist, frame), share);

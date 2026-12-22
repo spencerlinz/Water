@@ -971,6 +971,8 @@ final class Renderer {
         var cMid: float4x4?
         var shadowMid = float4.zero
         var overhead: float4x4?
+        // (High over the ground there is nothing for the volume of light round the eye to hold.)
+        var lightVolume: Float = quality.step >= 3 ? 1 : 0
         if worldStream == nil, quality.step >= 3 { overhead = light?.overheadPass(eye: f.eye) }
         if let ws = worldStream {
             // Cascades that follow the camera: a sharp one for the first thirty metres, a wide one past it that
@@ -995,7 +997,8 @@ final class Renderer {
             }
             ws.debris = f.debris
             // (The volume of light round the eye needs what stands there from above, now and then.)
-            if quality.step >= 3 { overhead = light?.overheadPass(eye: f.eye) }
+            lightVolume *= 1 - simd_smoothstep(55, 75, f.eye.y - groundBelow)
+            if lightVolume > 0 { overhead = light?.overheadPass(eye: f.eye) }
             ws.vegetation?.treeDetail = quality.treeDetail
             ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1] + (cMid.map { [$0] } ?? []) + (overhead.map { [$0] } ?? []), cascadeReach: cascadeReach + (overhead == nil ? [] : [190]), time: f.time)
         }
@@ -1170,8 +1173,9 @@ final class Renderer {
                 enc.endEncoding()
             }
         }
-        if quality.step >= 3, dot(uniforms.sunColor, float3(0.3, 0.6, 0.1)) > 0.05 {
+        if lightVolume > 0 {
             light?.encodeBounce(cb, uniforms: &uniforms, shadow: shadowTexture, eye: f.eye, world: worldStream, flash: flash > 0)
+            uniforms.bounceBox.w *= lightVolume
         }
 
         // The first-person gun and arms, from the sun, into their own map ---------------

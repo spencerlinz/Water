@@ -102,7 +102,9 @@ static float4 skyOver(float3 P, float turn, constant BounceUniforms &u, constant
             if (under) {
                 if (top.x < P.y + 0.4) {
                     under = false;
-                    limit = max(roof - P.y, 0.3) / r;
+                    // (Deep inside something tall the ceiling is a storey up, not the roof.)
+                    float over = max(roof - P.y, 0.3);
+                    limit = mix(over, 3.0, smoothstep(8.0, 14.0, over)) / r;
                     dim = exp(-r / 7.0);
                 } else {
                     roof = max(roof, top.x);

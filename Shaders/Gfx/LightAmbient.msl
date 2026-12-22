@@ -29,7 +29,7 @@ static Bounce bounceAt(float3 world, float3 n, constant FrameUniforms &frame) {
     b.tint = 1.0;
     b.known = 0.0;
     b.open = float4(0.0, 0.5, 0.0, 1.0);
-    if (frame.bounceBox.w < 0.5) return b;
+    if (frame.bounceBox.w < 0.01) return b;
     float3 e = abs(world - frame.bounceBox.xyz) / (frame.bounceSize.xyz - frame.bounceSize.w * 1.5);
     float far = max(max(e.x, e.y), e.z);
     if (far >= 1.0) return b;
@@ -39,7 +39,7 @@ static Bounce bounceAt(float3 world, float3 n, constant FrameUniforms &frame) {
     b.way = frame.bounceWay.sample(wrap, uv, level(0.0));
     b.tint = frame.bounceTint.sample(wrap, uv, level(0.0)).rgb;
     b.open = frame.skyOpen.sample(wrap, uv, level(0.0));
-    b.known = 1.0 - smoothstep(0.82, 1.0, far);
+    b.known = (1.0 - smoothstep(0.82, 1.0, far)) * frame.bounceBox.w;
     return b;
 }
 
@@ -86,7 +86,7 @@ static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float ro
     float3 color = diffuseColor * light * occl;
     // The reflection: the sky above the horizon, below it the ground, as the sky and the sun light it.
     float3 R = reflect(-V, N);
-    float3 up = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2 * rough + 0.02, R.z))), level(rough * 8.0)).rgb * frame.ambient;
+    float3 up = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.12 * rough + 0.08, R.z))), level(rough * 8.0)).rgb * frame.ambient;
     up = mix(up, float3(dot(up, float3(0.3, 0.6, 0.1))), grey);
     float3 down = skyLight(float3(0.0, -1.0, 0.0), frame) * (frame.ambient * max(skyVis, 0.3)) + bounceLight(b, R, skyVis, frame);
     float below = smoothstep(0.04 + rough * 0.25, -0.12 - rough * 0.4, R.y);

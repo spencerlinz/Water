@@ -125,7 +125,9 @@ fragment float4 light_blur_fs(SkyOut in [[stage_in]], texture2d<float> src [[tex
             total += w;
         }
     }
-    return float4(sum / total, c.z, 1.0);
+    // A wire or a leaf with hardly anything of its own round it: too little to go by.
+    float sure = saturate((total - 1.5) / 3.0);
+    return float4(mix(1.0, sum.x / total, sure), mix(1.0, sum.y / total, sure), c.z, 1.0);
 }
 
 // Over the scene, in place: its own colour read back from the tile, its alpha how much of its light is ambient.

@@ -34,7 +34,11 @@ static float sunShadowIn(float3 world, float3 n, int slice, constant matrix_floa
     float reach = max(search, texel * 2.0);
     const int looks = 10;
     float2 dir = start;
-    float sum = 0.0, found = 0.0;
+    // Right here first, so a wire's shadow is whole and not a matter of luck.
+    float4 here = z - map.gather(pointClamp, uv, slice);
+    float4 hit = step(1e-7, here) * 0.5;
+    float centre = dot(hit, 1.0);
+    float sum = dot(hit, here), found = 0.0;
     for (int i = 0; i < looks; ++i) {
         float2 m = dir * (sqrt((float(i) + 0.5) / float(looks)) * reach);
         float d = map.sample(pointClamp, uv + float2(m.x, -m.y) * perM, slice, level(0.0));
@@ -42,11 +46,11 @@ static float sunShadowIn(float3 world, float3 n, int slice, constant matrix_floa
         if (d < at) { sum += at - d; found += 1.0; }
         dir = golden * dir;
     }
-    if (found < 0.5) return 1.0;
+    if (found + centre < 0.1) return 1.0;
     // Nothing gets through anywhere round here.
-    if (found > float(looks) - 0.5) return 0.0;
+    if (found > float(looks) - 0.5 && centre > 1.9) return 0.0;
     // How far off what is in the way is, along the light: the sun's half width (a little generous, as haze makes it).
-    float off = sum / found / deep;
+    float off = sum / (found + centre) / deep;
     float r = clamp(off * 0.0085, texel * 1.1, reach);
     dir = start;
     float lit = 0.0;

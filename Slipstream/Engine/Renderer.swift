@@ -151,8 +151,11 @@ final class RenderFrame {
     var lightning = float4.zero
     /// The lit street lights nearest the eye at night (`CITY_LAMPS` at most): where, how far each reaches, its colour.
     var cityLamps: [(position: float3, radius: Float, color: float3)] = []
+    /// The rain falling round the eye (`WeatherFX`, drawn by `RainPass`), nil for none.
+    var rain: RainField?
 
     func reset() {
+        rain = nil
         voidLook = 0
         items.removeAll(keepingCapacity: true)
         cabGlass.removeAll(keepingCapacity: true)
@@ -236,6 +239,8 @@ final class Renderer {
     private var depth: MTLTexture!
     /// Copies of the scene under the water, made before the water is drawn, for it to see through and reflect.
     private var hdrCopy: MTLTexture!
+    /// The same picture with its smaller sizes (`hdrCopy` is its first), for blurred reflections on the two best steps.
+    private var hdrMips: MTLTexture!
     private var depthCopy: MTLTexture!
     /// The way from the scene's light to `final`: exposure, bloom, the film curve, anti-aliasing (`PostChain`).
     private var postChain: PostChain!
@@ -286,6 +291,8 @@ final class Renderer {
     private var library: MTLLibrary?
     /// The lights of a night, and light in the air.
     private(set) lazy var night = NightLights(device: device)
+    /// Falling rain and wet ground's reflections.
+    private var rainPass: RainPass?
 
     init?(device: MTLDevice) {
         self.device = device
@@ -389,6 +396,8 @@ final class Renderer {
             return false
         }
         library = lib
+        rainPass = RainPass(device: device, library: lib)
+        if rainPass == nil { print("Rain pipelines failed: rain is not drawn") }
         func fn(_ n: String) -> MTLFunction { lib.makeFunction(name: n)! }
         func make(_ vs: String, _ fs: String?, color: MTLPixelFormat?, depth: Bool, blend: Bool = false) -> MTLRenderPipelineState? {
             let d = MTLRenderPipelineDescriptor()
@@ -525,7 +534,12 @@ final class Renderer {
         }
         hdr = tex(.rgba16Float, w, h)
         depth = tex(.depth32Float, w, h)
-        hdrCopy = tex(.rgba16Float, w, h)
+        let md = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: w, height: h, mipmapped: true)
+        md.mipmapLevelCount = Swift.min(md.mipmapLevelCount, 5)
+        md.usage = [.renderTarget, .shaderRead]
+        md.storageMode = .private
+        hdrMips = device.makeTexture(descriptor: md)!
+        hdrCopy = hdrMips.makeTextureView(pixelFormat: .rgba16Float, textureType: .type2D, levels: 0..<1, slices: 0..<1)!
         depthCopy = tex(.depth32Float, w, h)
         final = tex(.bgra8Unorm, width, height, shared: true)
         sightMask = tex(.rg8Unorm, w, h)
@@ -1362,6 +1376,30 @@ final class Renderer {
         enc.setCullMode(.none)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
+        // Wet ground mirrors what is on screen round it: a pass of its own over the scene so far, then on with the scene's.
+        if let wet = rainPass, RainPass.mirrors(wet: environment.wet, step: quality.step) {
+            enc.endEncoding()
+            wet.encodeWetGround(cb, target: hdr, copy: hdrCopy, mips: hdrMips, depth: depth, sky: skyTexture, uniforms: &uniforms)
+            let again = MTLRenderPassDescriptor()
+            again.colorAttachments[0].texture = hdr
+            again.colorAttachments[0].loadAction = .load
+            again.colorAttachments[0].storeAction = .store
+            again.depthAttachment.texture = depth
+            again.depthAttachment.loadAction = .load
+            again.depthAttachment.storeAction = .store
+            guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
+            enc = next
+            enc.label = "after wet ground"
+            night.use(enc)
+            worldStream?.interiors?.use(enc)
+            enc.setFrontFacing(.counterClockwise)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentTexture(skyTexture, index: 3)
+            enc.setFragmentTexture(shadowTexture, index: 4)
+            enc.setFragmentTexture(vmShadowTexture, index: 5)
+        }
+
         if let ws = worldStream {
             var copied = false
             if ws.waterInView {
@@ -1371,6 +1409,7 @@ final class Renderer {
                 if let blit = cb.makeBlitCommandEncoder() {
                     blit.copy(from: hdr, to: hdrCopy)
                     blit.copy(from: depth, to: depthCopy)
+                    if quality.step > 2 { blit.generateMipmaps(for: hdrMips) }
                     blit.endEncoding()
                     copied = true
                 }
@@ -1393,7 +1432,7 @@ final class Renderer {
                 enc.setFragmentTexture(shadowTexture, index: 4)
             }
             enc.setDepthStencilState(dsRead)
-            ws.encodeWater(enc, sceneColor: copied ? hdrCopy : nil, sceneDepth: copied ? depthCopy : nil)
+            ws.encodeWater(enc, sceneColor: copied ? (quality.step > 2 ? hdrMips : hdrCopy) : nil, sceneDepth: copied ? depthCopy : nil)
             enc.setFragmentTexture(vmShadowTexture, index: 5)
             // Spray over white water.
             let right = normalize(cross(forward, up)), billboardUp = normalize(cross(right, forward))
@@ -1552,6 +1591,12 @@ final class Renderer {
         // The sparks, tracers, flashes and jets.
         let pixel = 2 * tan(f.fovY * 0.5) / Float(hdr.height)
         effects?.encodeSharp(enc, [f.fx.sharp, f.fxLive.sharp], pixel: pixel, noise: smokeNoise, read: dsRead) { uploadBytes($0) }
+
+        if let rain = f.rain, let rp = rainPass {
+            let right = normalize(cross(forward, up))
+            rp.encodeRain(enc, rain, eye: f.eye, right: right, up: normalize(cross(right, forward)), fovY: f.fovY, height: hdr.height,
+                          step: quality.step) { upload($0) }
+        }
 
         // Smoke grenades' clouds (`Shaders/Smoke.msl`), over all of that and under the gun in hand: a pass of their own
         // that reads the scene's depth to stop at, rather than testing against it. Farthest first.

@@ -22,11 +22,10 @@ vertex BladeOut plant_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                          constant BladeFrame &bf [[buffer(5)]],
                          texture2d<float> heights [[texture(0)]],
                          texture2d<float> sky [[texture(3)]],
-                         depth2d_array<float> shadowMap [[texture(4)]],
                          texture2d<float> cover [[texture(6)]]) {
     BladeOut o;
     o.position = float4(0.0, 0.0, -2.0, 1.0);
-    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h;
+    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h; o.world = 0.0;
     constant PlantVertex &v = verts[vid];
     PlantInstance I = inst[iid];
     float3 root = I.posScale.xyz;
@@ -62,7 +61,8 @@ vertex BladeOut plant_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     float open = all(ci >= 0.0) && all(ci < float(cover.get_width())) ? cover.read(uint2(ci)).g : 1.0;
     if (frame.weather.x > 0.0) col.rgb *= mix(1.0, 0.62, frame.weather.x * smoothstep(0.3, 0.7, open));
     float ao = I.info.w > 0.5 ? 0.85 : mix(0.4, 1.0, smoothstep(0.0, 0.22, p.y));
-    float sun = grassSun(world, dist, frame, shadowMap) * mix(ao, 1.0, 0.4);
+    float sun = mix(ao, 1.0, 0.4);
+    o.world = world;
     float3 light = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient * mix(0.55, 1.0, open) * ao;
     if (frame.lampInfo.x > 0.0 || frame.torchInfo.x > 0.0) light += grassLamps(world, o.n, frame) * M_PI_F * ao;
     o.albedo = half4(half3(col.rgb), half(col.a));

@@ -247,7 +247,6 @@ final class EffectsRenderer {
             enc.setDepthStencilState(read)
             enc.setCullMode(.none)
             enc.setVertexTexture(sky, index: 3)
-            enc.setVertexTexture(shadow, index: 4)
             enc.setFragmentTexture(noise, index: 6)
             let (b, o) = marks.withUnsafeBytes { upload($0) }
             enc.setVertexBuffer(b, offset: o, index: 2)
@@ -263,7 +262,6 @@ final class EffectsRenderer {
                 enc.setDepthStencilState(write)
                 enc.setCullMode(.none)
                 enc.setVertexTexture(sky, index: 3)
-                enc.setVertexTexture(shadow, index: 4)
                 enc.setVertexBuffer(shapes, offset: 0, index: 0)
                 first = false
             }

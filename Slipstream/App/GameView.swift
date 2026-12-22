@@ -7949,10 +7949,9 @@ extension GameView {
                   return lo.renderScale < hi.renderScale && lo.shadowSize <= hi.shadowSize && lo.shadowDistance <= hi.shadowDistance
                       && lo.treeDetail <= hi.treeDetail && (!lo.ambientOcclusion || hi.ambientOcclusion)
               })
-        check("the M1, M1 Pro and M1 Max start lower; every other Mac at the top",
-              GraphicsQuality.defaultStep(gpuName: "Apple M1") == 1 && GraphicsQuality.defaultStep(gpuName: "Apple M1 Pro") == 2
-              && GraphicsQuality.defaultStep(gpuName: "Apple M1 Max") == 3 && GraphicsQuality.defaultStep(gpuName: "Apple M1 Ultra") == GraphicsQuality.top
-              && GraphicsQuality.defaultStep(gpuName: "Apple M2") == GraphicsQuality.top && GraphicsQuality.defaultStep(gpuName: "Apple M3 Ultra") == GraphicsQuality.top)
+        let starts = ["Apple M1": 0, "Apple M1 Pro": 1, "Apple M1 Max": 2, "Apple M2": 1, "Apple M3 Pro": 1, "Apple M4 Pro": 2, "Apple M4 Max": 3,
+                      "Apple M1 Ultra": GraphicsQuality.top, "Apple M3 Ultra": GraphicsQuality.top]
+        check("a Mac starts at a step its chip can keep up with, an Ultra at the top", starts.allSatisfy { GraphicsQuality.defaultStep(gpuName: $0.key) == $0.value })
         // In a scratch store of settings, never the player's own: the Mac's step until they choose, then theirs for good.
         let scratchName = "com.spencerlinz.Slipstream.graphics-test-\(getpid())"
         if let scratch = UserDefaults(suiteName: scratchName) {

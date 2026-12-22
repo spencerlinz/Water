@@ -17,8 +17,9 @@ struct BladeOut {
     float4 position [[position]];
     float3 n;
     half4 albedo;         // rgb, w light through the blade
-    half4 light;          // rgb the light round it, w the sun that reaches it
+    half4 light;          // rgb the light round it, w how much of the sun its neighbours let by
     half4 view;           // xyz toward the eye, w haze
+    float3 world;         // where the sun's shadow is looked up
 };
 
 static uint grassMix(uint x) {
@@ -31,7 +32,8 @@ static float4 grassRand(uint seed) {
     return float4(float(a & 0xFFFFu), float(a >> 16), float(b & 0xFFFFu), float(b >> 16)) / 65536.0;
 }
 
-// The sun at a point, looked up at a corner of a blade: a few taps are plenty for something this thin.
+// The sun at a point of a blade: a few taps are plenty for something this thin. (Looked up where it is coloured, never at
+// its corners: a corner that reads the shadow map holds back the whole scene's, and the next frame's, until the map is drawn.)
 static float grassSun(float3 world, float camDist, constant FrameUniforms &frame, depth2d_array<float> map) {
     int cascade = camDist < frame.shadowParams.x ? 0 : 1;
     // (The best steps have one between the two, as `sunShadow` does.)
@@ -98,13 +100,12 @@ vertex BladeOut blade_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                          constant BladeFrame &bf [[buffer(5)]],
                          texture2d<float> heights [[texture(0)]],
                          texture2d<float> sky [[texture(3)]],
-                         depth2d_array<float> shadowMap [[texture(4)]],
                          texture2d<float> cover [[texture(6)]],
                          texture2d<float> mask [[texture(8)]],
                          texture2d<float> field [[texture(14)]]) {
     BladeOut o;
     o.position = float4(0.0, 0.0, -2.0, 1.0);
-    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h;
+    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h; o.world = 0.0;
     uint verts = uint(bf.reach.w);
     uint blade = vid / verts, k = vid % verts;
     uint2 tile = uint2(blocks[iid].x & 0xFFFFu, blocks[iid].x >> 16);
@@ -264,7 +265,8 @@ vertex BladeOut blade_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     // Down among the others it is dark; where fewer stand, less so.
     float deep = mix(0.22, 1.08, smoothstep(0.0, 0.9, t));
     float ao = mix(deep, 1.0, far * 0.8);
-    float sun = grassSun(world, dist, frame, shadowMap) * mix(ao, 1.0, 0.25);
+    float sun = mix(ao, 1.0, 0.25);
+    o.world = world;
     float vis = mix(0.55, 1.0, cv.g) * ao;
     float3 light = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient * vis;
     if (frame.lampInfo.x > 0.0 || frame.torchInfo.x > 0.0) light += grassLamps(world, N, frame) * M_PI_F * ao;
@@ -274,10 +276,11 @@ vertex BladeOut blade_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     return o;
 }
 
-fragment float4 blade_fs(BladeOut in [[stage_in]], constant FrameUniforms &frame [[buffer(1)]]) {
+fragment float4 blade_fs(BladeOut in [[stage_in]], constant FrameUniforms &frame [[buffer(1)]],
+                         depth2d_array<float> shadowMap [[texture(4)]]) {
     float3 N = normalize(in.n), V = normalize(float3(in.view.xyz)), L = frame.sunDir;
     float3 albedo = float3(in.albedo.rgb);
-    float through = in.albedo.w, sun = in.light.w;
+    float through = in.albedo.w, sun = in.light.w * grassSun(in.world, length(in.world - frame.cameraPos), frame, shadowMap);
     float NoL = dot(N, L);
     float3 color = albedo / M_PI_F * frame.sunColor * (sun * saturate((NoL + 0.15) / 1.15));
     // The sun through the blade: yellower than off it, strongest with the sun behind.

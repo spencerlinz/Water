@@ -57,15 +57,16 @@ struct GraphicsQuality: Equatable {
         defaults.set(Swift.min(Swift.max(step, 0), top), forKey: key)
     }
 
-    /// The first Apple silicon (the M1, M1 Pro and M1 Max) starts lower, by how much GPU it has; every other Mac at
-    /// the top. (The M1 Ultra, two M1 Maxes, keeps the top.)
+    /// By how much GPU a Mac has, which its chip's name tells, so that it starts out smooth: an Ultra at the top, and a Max,
+    /// a Pro and a plain chip lower in turn, a step up from the M4 on. (Any of them can be turned up in Settings.)
     static func defaultStep(gpuName: String) -> Int {
-        let name = gpuName.trimmingCharacters(in: .whitespaces)
-        switch name {
-        case "Apple M1": return 1
-        case "Apple M1 Pro": return 2
-        case "Apple M1 Max": return 3
-        default: return top
+        let words = gpuName.split(separator: " ")
+        guard words.count > 1, words[0] == "Apple", words[1].hasPrefix("M"), let made = Int(words[1].dropFirst()) else { return top }
+        switch words.count > 2 ? words[2] : "" {
+        case "Ultra": return top
+        case "Max": return made >= 4 ? 3 : 2
+        case "Pro": return made >= 4 ? 2 : 1
+        default: return made >= 2 ? 1 : 0
         }
     }
 }

@@ -13,11 +13,10 @@ vertex BladeOut leaf_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                         constant uint2 *blocks [[buffer(4)]],
                         constant BladeFrame &bf [[buffer(5)]],
                         constant LeafBody *bodies [[buffer(6)]],
-                        texture2d<float> sky [[texture(3)]],
-                        depth2d_array<float> shadowMap [[texture(4)]]) {
+                        texture2d<float> sky [[texture(3)]]) {
     BladeOut o;
     o.position = float4(0.0, 0.0, -2.0, 1.0);
-    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h;
+    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h; o.world = 0.0;
     LeafBody b = bodies[blocks[iid].x];
     uint leaf = vid / 4u, k = vid % 4u;
     uint rank = blocks[iid].y * 64u + leaf;
@@ -97,7 +96,8 @@ vertex BladeOut leaf_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     float ao = mix(0.35, 1.0, saturate((lift + 0.012) / 0.03)) * mix(0.65, 1.0, bough) * (k == 0u ? 0.55 : 1.0);
     ao = mix(ao, 1.0, far * 0.5);
     // Its foot is in the dark by the ground.
-    float sun = grassSun(world + n * 0.03, dist, frame, shadowMap) * mix(ao, 1.0, 0.3);
+    float sun = mix(ao, 1.0, 0.3);
+    o.world = world + n * 0.03;
     float3 light = skyAmbient(normalize(n + up * 0.4), sky) * frame.ambient * ao * b.look.z;
     if (frame.lampInfo.x > 0.0 || frame.torchInfo.x > 0.0) light += grassLamps(world, o.n, frame) * M_PI_F * ao;
     o.albedo = half4(half3(col), half(through * (1.0 - 0.5 * far)));

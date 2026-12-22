@@ -285,7 +285,7 @@ final class GrassField {
     // MARK: per frame
 
     /// Blades a square metre close up on each step, and how much wider each is so that they cover the same.
-    private static let perStep: [Float] = [0.26, 0.32, 0.36, 0.5, 0.6]
+    private static let perStep: [Float] = [0.12, 0.15, 0.22, 0.5, 0.6]
 
     func prepare(eye: float3, zoom: Float, time: Float, step: Int, pixel: Float, visible: (float3, Float) -> Bool, upload: ([SIMD2<UInt32>]) -> (MTLBuffer, Int)?) {
         draws.removeAll(keepingCapacity: true)
@@ -317,7 +317,7 @@ final class GrassField {
                 let thin = Swift.min(1, pow(near / Swift.max(seen, 0.01), 1.5))
                 let far01 = simd_clamp((seen - 5) / 9, 0, 1), fewer: Float = 1 - 0.35 * far01 * far01 * (3 - 2 * far01)   // as in `blade_vs`
                 let count = Int((full * T * T * thin * fewer / Float(GrassField.blockBlades)).rounded(.up))
-                let lod = step >= 3 ? (seen < 1.5 ? 0 : seen < 8 ? 1 : seen < 22 ? 2 : 3) : (seen < 2 ? 1 : seen < 9 ? 2 : 3)
+                let lod = step >= 3 ? (seen < 1.5 ? 0 : seen < 8 ? 1 : seen < 22 ? 2 : 3) : (seen < 0.8 ? 1 : seen < 4.5 ? 2 : 3)
                 let id = UInt32(i) | UInt32(j) << 16
                 for b in 0..<count { blocks[lod].append(SIMD2(id, UInt32(b))) }
             }
@@ -374,7 +374,6 @@ final class GrassField {
             enc.setRenderPipelineState(pLeaf)
             enc.setCullMode(.none)
             enc.setVertexTexture(sky, index: 3)
-            enc.setVertexTexture(shadowMap, index: 4)
             enc.setVertexBytes(&leafFrame, length: MemoryLayout<FrameGPU>.stride, index: 5)
             enc.setVertexBuffer(l.buffer, offset: l.offset, index: 4)
             enc.setVertexBuffer(bodyBuffer, offset: 0, index: 6)
@@ -385,7 +384,6 @@ final class GrassField {
         enc.setVertexBuffer(cityUniforms, offset: 0, index: 3)
         enc.setVertexTexture(heights, index: 0)
         enc.setVertexTexture(sky, index: 3)
-        enc.setVertexTexture(shadowMap, index: 4)
         enc.setVertexTexture(cover, index: 6)
         enc.setVertexBytes(&frame, length: MemoryLayout<FrameGPU>.stride, index: 5)
         plants?.encode(enc)

@@ -415,14 +415,15 @@ fragment float4 fx_sharp_fs(FxSharpOut in [[stage_in]],
 struct FxChipOut {
     float4 position [[position]];
     float3 color;
+    float3 sun;                // what the sun adds to it, if it is not in shadow
+    float3 at [[flat]];
 };
 
 vertex FxChipOut fx_chip_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                             constant packed_float3 *shape [[buffer(0)]],
                             constant FrameUniforms &frame [[buffer(1)]],
                             constant EffectChip *chips [[buffer(2)]],
-                            texture2d<float> sky [[texture(3)]],
-                            depth2d_array<float> shadowMap [[texture(4)]]) {
+                            texture2d<float> sky [[texture(3)]]) {
     constant EffectChip &s = chips[iid];
     float3 p = float3(shape[vid * 2]) * s.size.xyz, n = float3(shape[vid * 2 + 1]) / max(s.size.xyz, 1e-4);
     float4 q = s.turn;
@@ -431,13 +432,14 @@ vertex FxChipOut fx_chip_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     float3 at = s.pos.xyz + p;
     float dist = length(at - frame.cameraPos);
     float3 V = (frame.cameraPos - at) / max(dist, 1e-3);
-    float sh = fxSunShadow(s.pos.xyz + frame.sunDir * 0.05, frame, shadowMap);
     float gloss = s.size.w;
-    float3 light = frame.sunColor * (sh * saturate(dot(n, frame.sunDir)) / M_PI_F) + skyAmbient(n, sky) * frame.ambient * 0.8;
+    float3 sun = frame.sunColor * (saturate(dot(n, frame.sunDir)) / M_PI_F);
+    float3 light = skyAmbient(n, sky) * frame.ambient * 0.8;
     float3 shine = float3(0.0);
     if (gloss > 0.0) {
         float3 H = normalize(V + frame.sunDir);
-        shine = frame.sunColor * (sh * pow(saturate(dot(n, H)), 60.0) * 1.6 * gloss) + skyAmbient(reflect(-V, n), sky) * (frame.ambient * gloss * 0.6);
+        sun += frame.sunColor * (pow(saturate(dot(n, H)), 60.0) * 1.6 * gloss);
+        shine = skyAmbient(reflect(-V, n), sky) * (frame.ambient * gloss * 0.6);
     }
     for (int i = 0; i < frame.lightCount; ++i) {
         float3 d = frame.lightPos[i].xyz - at;
@@ -455,12 +457,18 @@ vertex FxChipOut fx_chip_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     // Still glowing from the fire.
     float3 c = s.color.rgb * (light + shine) + fxFire(s.color.a) * 0.35;
     FxChipOut o;
-    o.color = mix(c, frame.fogColor, fogAmount(at, dist, frame));
+    float fog = fogAmount(at, dist, frame);
+    o.color = mix(c, frame.fogColor, fog);
+    o.sun = s.color.rgb * sun * (1.0 - fog);
+    o.at = s.pos.xyz + frame.sunDir * 0.05;
     o.position = frame.viewProj * float4(at, 1.0);
     return o;
 }
 
-fragment float4 fx_chip_fs(FxChipOut in [[stage_in]]) { return float4(in.color, 1.0); }
+// (The shadow is looked up here and not at its corners: see `grassSun`.)
+fragment float4 fx_chip_fs(FxChipOut in [[stage_in]], constant FrameUniforms &frame [[buffer(1)]], depth2d_array<float> shadowMap [[texture(4)]]) {
+    return float4(in.color + in.sun * fxSunShadow(in.at, frame, shadowMap), 1.0);
+}
 
 // ---------------------------------------------------------------- marks
 
@@ -487,8 +495,7 @@ struct FxMarkOut {
 vertex FxMarkOut fx_mark_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                             constant FrameUniforms &frame [[buffer(1)]],
                             constant EffectMark *marks [[buffer(2)]],
-                            texture2d<float> sky [[texture(3)]],
-                            depth2d_array<float> shadowMap [[texture(4)]]) {
+                            texture2d<float> sky [[texture(3)]]) {
     const float2 corners[6] = {float2(-1, 1), float2(1, 1), float2(1, -1), float2(-1, 1), float2(1, -1), float2(-1, -1)};
     constant EffectMark &m = marks[iid];
     float2 c = corners[vid];
@@ -501,8 +508,7 @@ vertex FxMarkOut fx_mark_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.T = normalize(m.right.xyz);
     o.B = normalize(m.up.xyz);
     at += V * min(dist * 0.0012, 0.25);
-    float sh = fxSunShadow(at + o.N * 0.05, frame, shadowMap);
-    o.light = frame.sunColor * (sh / M_PI_F);
+    o.light = frame.sunColor / M_PI_F;
     o.world = at;
     o.uv = c;
     o.color = m.color;
@@ -515,8 +521,10 @@ vertex FxMarkOut fx_mark_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
 fragment float4 fx_mark_fs(FxMarkOut in [[stage_in]],
                            constant FrameUniforms &frame [[buffer(1)]],
                            texture2d<float> sky [[texture(3)]],
+                           depth2d_array<float> shadowMap [[texture(4)]],
                            texture3d<float> noise [[texture(6)]]) {
     int kind = int(in.look.x + 0.5);
+    in.light *= fxSunShadow(in.world + in.N * 0.05, frame, shadowMap);
     float2 p = in.uv;
     float seed = in.look.y;
     float r = length(p);

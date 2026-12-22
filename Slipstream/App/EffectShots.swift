@@ -126,6 +126,7 @@ enum EffectShots {
                     guard let cb = renderer.render(frame: frame, width: w, height: h) else { return 0 }
                     cb.commit()
                     cb.waitUntilCompleted()
+                    if let e = cb.error { print("\(s.name): \(e.localizedDescription)") }
                     return (cb.gpuEndTime - cb.gpuStartTime) * 1000
                 }
                 let bare = (0..<10).map { _ in draw() }.sorted()[5]

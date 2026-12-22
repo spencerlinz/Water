@@ -339,7 +339,7 @@ fragment SmokeColors smoke_fs(SmokeOut in [[stage_in]],
             if (fall <= 0.0) continue;
             float3 dir = dl / max(dist, 0.01);
             float od = smokeToward(c, p, dir, dist, noise);
-            light += c.lampColor[j].rgb * (fall * fall * smokeThrough(od, dot(rd, dir)) * lampK);
+            light += c.lampColor[j].rgb * (fall * fall * smokeThrough(od, dot(rd, dir)) * lampK * (0.45 + 0.85 * relief));
         }
         // The frame's own lights (a muzzle flash, a blast, a torch carried into it), falling off as they do on the
         // world, through whatever of it lies between: a torch in it lights a glow round itself, not the whole cloud.

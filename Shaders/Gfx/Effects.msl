@@ -111,7 +111,19 @@ vertex FxSoftOut fx_soft_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     if (fract(seed * 7.13) > 0.5) R2 = -R2;
 
     float aspect = s.axis.y;
-    float3 at = s.pos.xyz + (R2 * c.x / aspect + U2 * c.y) * half_;
+    float3 at;
+    if (kind == FX_PUFF && s.axis.w > 0.0) {
+        // A wisp: drawn out along the way it goes (its axis, as long as it is drawn out).
+        float drawn = max(length(s.axis.xyz), 1e-3);
+        float3 way = s.axis.xyz / drawn;
+        float3 flat_ = way - F * dot(way, F);
+        float fl = length(flat_);
+        U2 = fl > 0.05 ? flat_ / fl : U;
+        R2 = cross(U2, F);
+        at = s.pos.xyz + (R2 * c.x + U2 * (c.y * mix(1.0, drawn, fl))) * half_;
+    } else {
+        at = s.pos.xyz + (R2 * c.x / aspect + U2 * c.y) * half_;
+    }
     if (kind == FX_FLAME) at += U2 * half_;       // stands on its foot
     o.position = frame.viewProj * float4(at, 1.0);
     o.z = o.position.w;
@@ -169,8 +181,8 @@ vertex FxSoftOut fx_soft_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
         o.front += glow * 0.5;
         o.left += glow * 0.6;
         o.right += glow * 0.6;
-        o.look.w = 0.0;
     }
+    if (kind == FX_PUFF) o.look.w = saturate(s.axis.w);
     o.right *= s.color.rgb; o.left *= s.color.rgb; o.top *= s.color.rgb;
     o.bottom *= s.color.rgb; o.front *= s.color.rgb; o.back *= s.color.rgb;
     o.fog = fogAmount(at, dist, frame);
@@ -205,13 +217,20 @@ fragment FxSoftColors fx_soft_fs(FxSoftOut in [[stage_in]],
 
     float2 inset = float2(0.006);
     FxSoftColors out;
+    if (kind == FX_GLOW) {
+        // The light of a blast on the air round it: no edge anywhere, and none where the ground cuts it.
+        float m = saturate(1.0 - length(disc));
+        out.color = float4(in.look.rgb * (m * m * m * seen * in.info.w * (1.0 - in.fog)), 0.0);
+        out.cover = float4(0.0);
+        return out;
+    }
     if (kind == FX_FLAME) {
         // The book holds only its own light and how thick its soot is.
         // Licks: the tongues shear a little, more the higher up.
         float n = noise.sample(fxNoise, float3(in.uv.x * 0.7 + in.noiseAt.x, in.uv.y * 0.8 + frame.time * 0.9, in.noiseAt.y)).r - 0.5;
         float2 uv = in.uv + float2(n * 0.10 * (1.0 - in.uv.y), 0.0);
         float4 a = mix(flameTex.sample(fxBook, fxCell(in.cells.xy, uv, inset)), flameTex.sample(fxBook, fxCell(in.cells.zw, uv, inset)), in.info.y);
-        float h = a.r * a.r * 1.35 * in.look.w;
+        float h = pow(a.r, 1.35) * 0.96 * in.look.w;
         float cover = saturate(a.g * a.g * 0.5) * seen * in.info.w;
         float3 c = fxFire(h) * seen * in.info.w;
         out.color = float4(c * (1.0 - in.fog) + frame.fogColor * (in.fog * cover), cover);
@@ -234,7 +253,9 @@ fragment FxSoftColors fx_soft_fs(FxSoftOut in [[stage_in]],
     b *= b;
     // Finer billows than the book holds, eaten out of its thin edges and shaded into the thick of it.
     float n = noise.sample(fxNoise, float3(in.uv * in.noiseAt.w + in.noiseAt.xy, in.noiseAt.z)).r;
-    float eaten = saturate(alpha - (1.0 - alpha) * (0.75 - n) * 0.9);
+    float thin = kind == FX_PUFF ? in.look.w : 0.0;       // a wisp is torn right through
+    float eaten = saturate(alpha - (1.0 - alpha) * (0.75 - n) * (0.9 + 1.3 * thin));
+    eaten *= mix(1.0, smoothstep(0.24, 0.66, n), thin * 0.85);
     float dens = 1.0 - pow(1.0 - min(eaten, 0.995), max(in.info.w, 0.0));
     float cover = dens * seen;
     float3 light = in.right * a.r + in.top * a.g + in.back * a.b + in.left * b.r + in.bottom * b.g + in.front * b.b;
@@ -341,19 +362,19 @@ fragment float4 fx_sharp_fs(FxSharpOut in [[stage_in]],
         float n1 = noise.sample(fxNoise, float3(p * 0.42 + seed * 13.0, seed * 7.0)).r;
         float n2 = noise.sample(fxNoise, float3(p * 1.3 - seed * 5.0, seed * 3.0)).r;
         float gas = (n1 - 0.45) * 0.9 + (n2 - 0.45) * 0.5;
-        float m = exp(-r * r * 26.0) * 1.6 + saturate(0.36 + gas * 0.8 - r * 1.15) * 1.5;
+        float m = exp(-r * r * 70.0) * 1.3 + saturate(0.24 + gas * 0.9 - r * 1.05) * 1.25;
         int k = 4 + int(fxHash(seed + 0.31) * 4.0);
         float turn = fxHash(seed) * 6.283;
         for (int i = 0; i < k; ++i) {
             float h0 = fxHash(seed * 17.0 + float(i)), h1 = fxHash(seed * 29.0 + float(i) * 1.7);
             float a = turn + (float(i) + (h0 - 0.5) * 0.75) / float(k) * 6.283;
             float2 d = float2(cos(a), sin(a));
-            float reach = 0.42 + 0.55 * h1;
+            float reach = 0.48 + 0.52 * h1;
             float x = dot(p, d) / reach;
             if (x <= 0.0 || x >= 1.0) continue;
-            float wide = (0.035 + 0.075 * h0) * (0.55 + 1.6 * x) * (1.0 - x * x);
+            float wide = (0.050 + 0.085 * h0) * (0.6 + 1.5 * x) * (1.0 - x * x);
             float y = abs(p.x * d.y - p.y * d.x + gas * 0.10 * x) / max(wide, 1e-3);
-            m += exp(-y * y * 1.6) * pow(1.0 - x, 1.1) * (0.75 + gas * 0.9);
+            m += exp(-y * y * 1.6) * pow(1.0 - x, 0.8) * (1.15 + gas * 1.6);
         }
         m = max(m, 0.0) * smoothstep(1.0, 0.75, r);
         float3 hot = float3(1.0, 0.78, 0.5), cool = float3(1.0, 0.36, 0.08);
@@ -379,8 +400,8 @@ fragment float4 fx_sharp_fs(FxSharpOut in [[stage_in]],
     if (kind == FX_RING) {
         float r = length(p);
         float n = noise.sample(fxNoise, float3(p * 0.9 + seed * 5.0, seed * 3.0)).r;
-        float edge = (r - 0.9 + (n - 0.5) * 0.08) / (r < 0.9 ? 0.16 : 0.035);
-        return float4(c * exp(-edge * edge) * (0.5 + n), 0.0);
+        float edge = (r - 0.84 + (n - 0.5) * 0.12) / (r < 0.84 ? 0.30 : 0.075);
+        return float4(c * exp(-edge * edge) * smoothstep(0.2, 0.75, n), 0.0);
     }
     return float4(0.0);
 }
@@ -592,7 +613,7 @@ fragment float4 fx_mark_fs(FxMarkOut in [[stage_in]],
     }
     float3 c = albedo * light * (1.0 - dark * 0.96);
     // Still red from the bullet, a moment.
-    c += fxFire(in.look.z * smoothstep(0.5, 0.1, r)) * 0.5;
+    c += fxFire(in.look.z * smoothstep(0.36, 0.1, r)) * 0.4;
     cover = saturate(cover);
     return float4(mix(c, frame.fogColor, in.fog) * cover, cover);
 }

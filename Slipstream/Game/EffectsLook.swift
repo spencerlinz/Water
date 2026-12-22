@@ -111,9 +111,20 @@ extension Effects {
             let go: Float = 1 - smoothstep(0.35, 1, t)
             let thick: Float = -log(1 - a) * 1.5 * come * go
             // The book opens on a burst; what is already a cloud starts a little way in.
-            let page: Float = auto ? 0.12 + 0.7 * t : p.page + (0.92 - p.page) * t
+            var page: Float = auto ? 0.12 + 0.7 * t : p.page + (0.92 - p.page) * t
             let glow: Float = p.fire * Swift.max(0, 1 - p.age / Swift.max(p.cools, 0.01))
-            f.soft.append(EffectSprite(pos: float4(p.pos, p.size * 1.25), axis: float4(p.seed * 41 + p.turn, 1, 0, 0), color: float4(c, thick), look: float4(0, page, glow, p.seed)))
+            var axis = float4(p.seed * 41 + p.turn, 1, 0, 0)
+            // The small ones are wisps, drawn out along the way they go, and open where the book's burst has come apart.
+            let thin: Float = 1 - smoothstep(0.22, 0.6, p.size)
+            if thin > 0.02 {
+                let v: Float = length(p.vel)
+                let drawn: Float = 1 + thin * Swift.min(1.3, v * 0.4)
+                let way: float3 = length_squared(p.way) > 1.5 ? p.way : v > 0.01 ? p.vel * (drawn / v) : float3(0, 1, 0)
+                axis = float4(way, thin)
+                let from: Float = 0.26 + 0.2 * p.seed
+                page = Swift.max(page, thin * (from + (0.92 - from) * t))
+            }
+            f.soft.append(EffectSprite(pos: float4(p.pos, p.size * (1.25 + 0.35 * thin)), axis: axis, color: float4(c, thick), look: float4(0, page, glow, p.seed)))
         case .fireball:
             let auto = p.look == .auto
             let heat: Float = auto ? 0.95 : p.fire
@@ -136,6 +147,10 @@ extension Effects {
             f.sharp.append(EffectSprite(pos: float4(p.pos, Swift.max(p.size, 0.004) * 0.42), axis: float4(way * l, 0), color: c, look: float4(3, t, 0, p.seed)))
         case .star:
             f.sharp.append(EffectSprite(pos: float4(p.pos, p.size), axis: float4(p.seed * 40, 1, 0, 0), color: p.color * (1 - t * t), look: float4(4, t, 0, p.seed)))
+        case .glow where p.size > 0.35:
+            // (Softly, with the smoke: a card this big would be cut off in a line by the ground.)
+            let c: float4 = p.color * (p.fade * 1.25)
+            f.soft.append(EffectSprite(pos: float4(p.pos, p.size * 1.3), axis: float4(0, 1, 0, 0), color: float4(c.x, c.y, c.z, 1), look: float4(5, 0, 1, p.seed)))
         case .glow:
             f.sharp.append(EffectSprite(pos: float4(p.pos, p.size * 1.2), axis: float4(0, 1, 0, 0), color: p.color * p.fade * 1.25, look: float4(5, t, 0, p.seed)))
         case .ring:
@@ -183,13 +198,13 @@ extension Effects {
         let burning: Float = saturate((left - 0.3) / 0.25) * caught
         guard burning > 0.02 else { return }
         let thick: Float = Swift.min(1, burning * 1.6)
-        let tall: Float = fire.size * (0.45 + 0.55 * burning)
+        let tall: Float = fire.size * 1.35 * (0.45 + 0.55 * burning)
         for k in 0..<8 {
             let i = Float(k)
             let h: Float = fract(fire.seed * 13.7 + i * 0.618)
             let g: Float = fract(fire.seed * 5.3 + i * 0.381)
             let a: Float = i * 0.7854 + fire.seed * 6
-            let out: Float = k == 0 ? 0 : 0.35 + 0.75 * h
+            let out: Float = k == 0 ? 0 : 0.22 + 0.6 * h
             // Each flares and sinks in its own time.
             let beat: Float = sin(time * (1.3 + h) + g * 9)
             let flare: Float = 0.72 + 0.28 * beat * sin(time * 2.7 + h * 20)
@@ -208,14 +223,14 @@ extension Effects {
         let k = fire.size
         if fx(0, 1) < dt * (2.2 + 5.5 * smoke) {
             let grey = fx(0.035, 0.07) + (1 - flame) * 0.06
-            var p = Particle(pos: fire.pos + float3(fx(-0.5, 0.5), 1.0 + 0.7 * flame, fx(-0.5, 0.5)) * k,
+            var p = Particle(pos: fire.pos + float3(fx(-0.35, 0.35), 0.45 + 0.65 * flame, fx(-0.35, 0.35)) * k,
                              vel: float3(fx(-0.25, 0.25), fx(1.9, 3.0), fx(-0.25, 0.25)) + Effects.wind * 0.4,
-                             life: fx(4.2, 6.5), maxLife: 6.5, size: fx(0.55, 0.85) * k, growth: 0.62 * k,
+                             life: fx(4.2, 6.5), maxLife: 6.5, size: fx(0.38, 0.6) * k, growth: 0.68 * k,
                              color: float4(grey, grey * 0.96, grey * 0.92, fx(0.5, 0.68) * (0.45 + 0.55 * smoke)), gravity: -0.25, drag: 0.42)
             p.look = .puff
             p.page = 0.16
-            p.fire = 1.5 * flame
-            p.cools = 0.8
+            p.fire = 0.9 * flame
+            p.cools = 0.55
             p.drift = 0.5
             put(p)
         }
@@ -241,13 +256,14 @@ extension Effects {
                soil: float3 = float3(0.36, 0.32, 0.26), heat: Float = 1.12) {
         let floor = ground ?? p.y - 3
         // The flash.
-        var f = Particle(pos: p + float3(0, 0.25 * s, 0), vel: .zero, life: 0.05, maxLife: 0.05, size: s * 1.5, growth: s * 6, color: float4(7, 5.2, 3, 0), gravity: 0, drag: 0)
+        var f = Particle(pos: p + float3(0, 0.25 * s, 0), vel: .zero, life: 0.05, maxLife: 0.05, size: s * 0.85, growth: s * 8, color: float4(5, 3.6, 2, 0), gravity: 0, drag: 0)
         f.look = .star
         put(f)
         f.look = .glow
         f.life = 0.11
-        f.size = s * 2.1
-        f.color = float4(2.6, 1.5, 0.6, 0)
+        f.size = s * 1.7
+        f.growth = s * 4
+        f.color = float4(1.5, 0.82, 0.32, 0)
         put(f)
         // The fire: one that climbs, and lesser ones bulging out of its sides.
         func ball(_ off: float3, _ size: Float, wait: Float, life: Float, vel: float3, hot: Float) {
@@ -284,7 +300,7 @@ extension Effects {
         }
         if let g = ground {
             // The shock over the ground, then its dust.
-            var r = Particle(pos: float3(p.x, g + 0.12, p.z), vel: .zero, life: 0.17, maxLife: 0.17, size: s * 0.6, growth: s * 19, color: float4(1.0, 0.86, 0.66, 0), gravity: 0, drag: 0)
+            var r = Particle(pos: float3(p.x, g + 0.12, p.z), vel: .zero, life: 0.17, maxLife: 0.17, size: s * 0.6, growth: s * 19, color: float4(0.5, 0.44, 0.36, 0), gravity: 0, drag: 0)
             r.look = .ring
             put(r)
             for k in 0..<dust {
@@ -393,7 +409,7 @@ extension Effects {
         }
         switch surface {
         case .stone:
-            dust(4, tint, thick: 0.45, speed: 2.4, size: 0.075, life: 0.85)
+            dust(4, simd_min(tint, float3(repeating: 0.55)) * 0.8, thick: 0.36 / Swift.max(k, 1), speed: 2.4, size: 0.075, life: 0.85)
             chips(6, .rubble, tint * 0.9, speed: 3.6, size: 0.011)
             sparks(2, speed: 5)
         case .metal:

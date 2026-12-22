@@ -36,7 +36,10 @@ final class EffectsRenderer {
     init(device: MTLDevice, library lib: MTLLibrary) {
         self.device = device
         func make(_ vs: String, _ fs: String, formats: [MTLPixelFormat], depth: Bool, blend: Bool) -> MTLRenderPipelineState? {
-            guard let v = lib.makeFunction(name: vs), let f = lib.makeFunction(name: fs) else { return nil }
+            guard let v = lib.makeFunction(name: vs), let f = lib.makeFunction(name: fs) else {
+                print("Effects shader missing: \(vs) or \(fs)")
+                return nil
+            }
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = v
             d.fragmentFunction = f

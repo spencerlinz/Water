@@ -173,16 +173,17 @@ final class Effects {
             let t = p.age * 2.3 + p.seed * 50
             particles[i].vel += float3(sin(t * 1.3 + p.seed * 9), 0.6 * sin(t * 1.9), cos(t * 1.1)) * (p.drift * dt)
         }
-        if p.trail > 0, p.age < 1.1, particles.count < 2600 {
+        if p.trail > 0, p.age < 1.1, particles.count < 1300 {
             let went = p.trailed + length(p.vel) * dt
             guard went > p.trail * 2.2 else { particles[i].trailed = went; return }
             particles[i].trailed = 0
-            let grey = own.range(0.10, 0.2)
+            let grey = own.range(0.16, 0.26)
             let life = own.range(0.5, 1.1)
-            var q = Particle(pos: p.pos, vel: p.vel * 0.08, life: life, maxLife: life, size: p.trail * (1.2 - 0.6 * p.age), growth: p.trail * 2.6,
+            var q = Particle(pos: p.pos, vel: p.vel * 0.08, life: life, maxLife: life, size: p.trail * (0.95 - 0.5 * p.age), growth: p.trail * 2.2,
                              color: float4(grey, grey * 0.95, grey * 0.9, 0.42 * (1 - p.age * 0.7)), gravity: -0.2, drag: 2)
             q.look = .puff
-            q.page = 0.08
+            // (Drawn out to meet the last one.)
+            q.way = p.vel * (Swift.max(1.8, went / (p.trail * 1.3)) / Swift.max(length(p.vel), 0.01))
             q.fire = p.fire * 2.5 * Swift.max(0, 1 - p.age / Swift.max(p.cools, 0.01))
             q.cools = 0.12
             particles.append(q)
@@ -387,7 +388,7 @@ final class Effects {
             // Off a mech, or in the air: nothing there to be marked.
             burn(1)
         } else {
-            addDecal(at: p, normal: normal, size: size, color: float4(tint, surface == .water ? 0 : 1), barrel: barrel, mark: mark, hot: metal ? 0.8 : 0, cools: 0.5)
+            addDecal(at: p, normal: normal, size: size, color: float4(tint, surface == .water ? 0 : 1), barrel: barrel, mark: mark, hot: metal ? 0.6 : 0, cools: 0.3)
         }
         burn(metal ? 70 : 40)
         strike(at: p, normal: normal, surface: surface, size: size, tint: tint)
@@ -560,7 +561,7 @@ final class Effects {
         f.life = life * 1.7
         f.maxLife = life * 1.7
         f.size = s * 1.5
-        f.color = c * 0.3
+        f.color = c * 0.22
         put(f)
     }
 

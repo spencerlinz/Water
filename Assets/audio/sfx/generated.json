@@ -651,27 +651,23 @@
     "sound": "m.scrape"
   },
   "m.slide": {
-    "by": "Claude",
     "files": [
-      "m.slide.0.caf",
-      "m.slide.1.caf"
+      "m.slide.0.caf"
     ],
     "licence": "Stability AI Community License",
     "made": "2026-12-12",
     "model": "stabilityai/stable-audio-3-small-sfx",
-    "prompt": "single soldier sliding on concrete, gritty scrape, video game sound effect",
+    "prompt": "sliding on the ground, movement, video game sound effect,",
     "sound": "m.slide"
   },
   "m.splash": {
-    "by": "Claude",
     "files": [
-      "m.splash.0.caf",
-      "m.splash.1.caf"
+      "m.splash.0.caf"
     ],
     "licence": "Stability AI Community License",
     "made": "2026-12-12",
     "model": "stabilityai/stable-audio-3-small-sfx",
-    "prompt": "single jumping into water, splash, video game sound effect",
+    "prompt": "big splash in water,  video game sound effect",
     "sound": "m.splash"
   },
   "m.wind": {
@@ -698,14 +694,13 @@
     "sound": "m.zip"
   },
   "m.zipwhine": {
-    "by": "Claude",
     "files": [
       "m.zipwhine.0.caf"
     ],
     "licence": "Stability AI Community License",
     "made": "2026-12-12",
     "model": "stabilityai/stable-audio-3-small-sfx",
-    "prompt": "zipline pulley running on a cable, steady whine, video game sound effect",
+    "prompt": "trolley constant sound",
     "sound": "m.zipwhine"
   },
   "mech.bubbleDown.near": {

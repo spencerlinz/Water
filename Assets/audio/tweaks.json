@@ -58,6 +58,14 @@
     "semitones": 0,
     "volume": 1
   },
+  "m.splash": {
+    "semitones": 0,
+    "volume": 0.76
+  },
+  "m.zipwhine": {
+    "semitones": 12,
+    "volume": 0.26
+  },
   "mech.bubbleDown": {
     "semitones": 0,
     "volume": 0.5

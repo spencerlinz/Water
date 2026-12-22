@@ -59,6 +59,7 @@ extension Game {
     func resetDoors() {
         doors = DoorState()
         doorField?.showAllShut()
+        resetGlass()
     }
 
     // MARK: each step, on every Mac

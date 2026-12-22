@@ -328,6 +328,8 @@ extension Game {
 
     /// The blade comes through: on the host, what it cuts.
     private func strike(_ s: Soldier) {
+        let way = viewForward(yaw: s.yaw, pitch: s.pitch)
+        glassStruck(from: s.eye, dir: way, len: world.shotCast(origin: s.eye, dir: way, maxT: Knife.reach)?.t ?? Knife.reach)
         switch knifeTarget(s) {
         case let .soldier(v, p):
             knifeDamage(v, from: s, at: p)

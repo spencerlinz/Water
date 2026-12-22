@@ -613,7 +613,7 @@ final class AudioSystem {
         case let .buildingCollapse(pos, size):
             placeMech("buildingCrash", at: pos, volume: 0.65 + 0.35 * saturate(size), pool: .long, range: 1400, rate: 1.08 - 0.16 * saturate(size))
         case let .pieceBreak(pos, kind, size):
-            let name = kind == .wood ? "pieceWood" : kind == .metal ? "pieceMetal" : "pieceStone"
+            let name = kind == .wood ? "pieceWood" : kind == .metal ? "pieceMetal" : kind == .glass ? "pieceGlass" : "pieceStone"
             // Walked through by the player's own mech, it is underfoot and outside the hull; and several things broken at
             // once are one crash, not each on top of the last.
             let under = ownHull.map { length(pos - $0.pos) < $0.radius + 5 } ?? false
@@ -931,7 +931,7 @@ final class AudioSystem {
         case "mechSword", "mechPunch": return (1800, 450, 0.35)
         case "mechCollapse": return (1500, 350, 0.4)
         case "buildingCrash", "buildingGroan": return (2000, 400, 0.45)
-        case "pieceWood", "pieceMetal", "pieceStone": return (2200, 500, 0.3)
+        case "pieceWood", "pieceMetal", "pieceStone", "pieceGlass": return (2200, 500, 0.3)
         default: return (1800, 500, 0.35)
         }
     }
@@ -3329,6 +3329,37 @@ extension AudioSystem {
         }
         mechBank["pieceMetal"] = bands([metal(), metal(), metal()], mid: 1500, far: 380, echo: 0.35)
 
+        // Glass: the crack of the pane going, a wash of splinters, then pieces ringing as they land, thinning out.
+        func glass() -> AVAudioPCMBuffer {
+            var tinks: [Double] = (0..<Int.random(in: 22...30)).map { _ in 0.05 + pow(Double.random(in: 0...1), 1.7) * 0.95 }.sorted()
+            var rings = (0..<5).map { _ in Resonator(Double.random(in: 2600...7200), decay: Double.random(in: 0.02...0.07), rate: sr) }
+            var hits = [Double](repeating: -10, count: 5), loud = [Float](repeating: 0, count: 5), next = 0
+            var body = Resonator(Double.random(in: 900...1300), decay: 0.035, rate: sr)
+            var hp: Float = 0, bp: Float = 0
+            return normalized(make(1.35) { t, _ in
+                let nz = Float.random(in: -1...1)
+                hp += (nz - hp) * c(4200)
+                let high = nz - hp
+                bp += (high - bp) * c(9000)
+                let crack = high * env(t, 0.0002, 55) * 1.1 + body.step(nz * env(t, 0.0003, 200)) * 0.12
+                let wash = bp * (env(t, 0.006, 9) * 0.5 + env(t - 0.09, 0.02, 7) * (t > 0.09 ? 0.28 : 0))
+                if let k = tinks.first, t >= k {
+                    tinks.removeFirst()
+                    rings[next] = Resonator(Double.random(in: 2300...7600), decay: Double.random(in: 0.015...0.075), rate: sr)
+                    hits[next] = t
+                    loud[next] = Float.random(in: 0.3...1) * Float(1 - 0.6 * t)
+                    next = (next + 1) % 5
+                }
+                var tink: Float = 0
+                for k in rings.indices {
+                    let ke = t - hits[k]
+                    tink += rings[k].step(ke >= 0 && ke < 0.02 ? nz * env(ke, 0.0002, 500) * loud[k] : 0) * 0.055
+                }
+                return soft(crack + wash + tink, 1.2)
+            }, peak: 0.85)
+        }
+        mechBank["pieceGlass"] = bands([glass(), glass(), glass()], mid: 3200, far: 900, echo: 0.2)
+
         // Concrete: a hard crack, lumps knocking apart and grit pattering down, a short thud.
         func stone() -> AVAudioPCMBuffer {
             var lumps: [Double] = (0..<Int.random(in: 6...10)).map { _ in Double.random(in: 0.05...0.9) }.sorted()
@@ -3493,7 +3524,7 @@ extension AudioSystem {
         switch name {
         case "cannon", "mech.cannon.own", "mechRocket", "plasma", "ownPlasma", "sniperShot", "sniperCharge", "mechSword", "mechPunch", "mechSwing": return "mech weapons"
         case "boom", "frag", "megaboom", "flashbang", "plasmaHit", "smoke.pop": return "explosions"
-        case "buildingGroan", "buildingCrash", "pieceWood", "pieceMetal", "pieceStone", "mechCollapse": return "destruction"
+        case "buildingGroan", "buildingCrash", "pieceWood", "pieceMetal", "pieceStone", "pieceGlass", "mechCollapse": return "destruction"
         case "tick", "ping", "thud", "wallPing", "k.flesh", "k.metal", "k.wall", "headshot", "katanaDeflect": return "impacts"
         case "reload", "dry", "pickup", "pin": return "gun handling"
         case "k.swing", "katanaDraw", "katanaSwing": return "blades"

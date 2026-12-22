@@ -257,6 +257,7 @@ extension Game {
         // picture in places (a trunk as the outline round it over a body's height, a prop wrapped in prisms, a dome as
         // the boxes that fill it) and faces only six ways.
         let struck = world.shotCast(origin: g.pos, dir: dir, maxT: distance + Game.grenadeRadius)
+        glassStruck(from: g.pos, dir: dir, len: struck?.t ?? distance)
         g.flown += dt
         let armed = g.impact && g.flown > Game.impactArm
         // A frag meets an enemy mech: set to go off on contact, it does, square on it; otherwise it bounces off its hull.

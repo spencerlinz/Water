@@ -188,6 +188,7 @@ extension Game {
                 }
             }
         }
+        if !b.visual { glassStruck(from: from, dir: dir, len: best) }
         // An enemy cleric's bubble, met first: it stops on its face, which rings and takes it as a mech would.
         if let squad = shooter?.squad ?? b.squad, let hit = bubbleWall(from, dir, maxT: best, squad: squad) {
             let at = from + dir * hit.t

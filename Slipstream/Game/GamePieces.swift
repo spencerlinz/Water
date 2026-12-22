@@ -10,7 +10,7 @@ import simd
 
 /// What a piece sounds like breaking: splintering boards, steel tearing and banging, concrete cracking apart.
 enum PieceSound: UInt8 {
-    case wood, metal, stone
+    case wood, metal, stone, glass
 
     init(_ m: CityMat) {
         switch m {
@@ -129,7 +129,7 @@ extension Game {
                             case .metal:
                                 let thin = rng.int(3)
                                 half[thin] = Swift.min(half[thin], rng.range(0.02, 0.05))
-                            case .stone:
+                            case .stone, .glass:
                                 break
                             }
                             var outer: UInt8 = 0

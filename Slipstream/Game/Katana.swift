@@ -309,6 +309,7 @@ extension Game {
             let dir = viewForward(yaw: yaw, pitch: (strike == .spin ? 0 : s.pitch * 0.5) + f.pitch)
             var best = world.shotCast(origin: eye, dir: dir, maxT: Katana.reach)?.t ?? Katana.reach
             let wallT = best
+            glassStruck(from: eye, dir: dir, len: wallT)
             var who: Soldier?
             var mech: Mech?
             for t in soldiers where t.alive && t !== s && isEnemy(t, s) && !t.kit.aboard && t.mechID == nil {

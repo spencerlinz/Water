@@ -51,7 +51,7 @@ extension Game {
             switch PieceSound(st.material(id)) {
             case .wood: return .wood
             case .metal: return .metal
-            case .stone: return .hard
+            case .stone, .glass: return .hard
             }
         }
         return .hard

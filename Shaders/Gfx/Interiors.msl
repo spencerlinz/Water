@@ -198,7 +198,7 @@ static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float ro
     float dy = (b.window.z + b.window.w) * 0.5 - r.h;
     float3 day = 0.0, seen = 0.0;
     float total = 1e-4, sun = 0.0;
-    bool fine = frame.gfx.x > 1.5;
+    bool fine = frame.gfx.x > 2.5;
     float3 earth = skyAmbient(float3(0, -1, 0), sky), above = roomSky(float3(0, 1, 0), earth, sky);
     float3 plain = mix(earth, above, smoothstep(-0.6, 0.45, N.y * 0.5 + 0.15));
     for (int s = 0; s < 4; ++s) {
@@ -318,11 +318,12 @@ static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float ro
 }
 
 // What the light in a room (all but the sun, the street and gun lights) makes of a surface.
-static float3 roomGlow(thread const RoomLight &room, float3 diffuseColor, float3 F0, float spec, float rough, float NoV, float3 N, float3 V) {
+static float3 roomGlow(thread const RoomLight &room, float3 diffuseColor, float3 F0, float spec, float rough, float NoV, float3 N, float3 V, bool gleam) {
     float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float2 ab = float2(-1.04, 1.04) * (min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y) + r.zw;
-    return diffuseColor * room.ambient + room.env * (F0 * ab.x + ab.y * spec)
-        + brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.16), F0, float3(0.0), spec);
+    float3 color = diffuseColor * room.ambient + room.env * (F0 * ab.x + ab.y * spec);
+    if (gleam) color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.16), F0, float3(0.0), spec);
+    return color;
 }
 
 // A building's own floors, walls, ceilings, stairs and dressing, lit: `shadeWorld` with nothing of the open air in it.
@@ -337,7 +338,7 @@ static float3 roomShade(float3 albedo, float rough, float metal, float specular,
     float3 F0 = mix(float3(0.04 * specular), albedo, metal);
     float3 diffuseColor = albedo * (1.0 - metal);
     float spec = mix(specular, 1.0, metal);
-    float3 color = roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V) * occl;
+    float3 color = roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V, frame.gfx.x > 1.5) * occl;
     // The sun, where some of the sky is seen from; and the street's lamps.
     if (room.open > 0.0) {
         if (dot(N, frame.sunDir) > 0.0)

@@ -31,7 +31,7 @@ final class WorldStream {
     /// Trees within this are drawn as their models, props within that.
     static let treeModelRange: Float = 250
     /// The lamps, pipes and pictures in rooms are drawn as near as this.
-    static let dressRange: Float = 80
+    static let dressRange: Float = 35
     static let propRange: Float = 150
     /// Memory for chunk meshes: an eighth of what the GPU may use, between 768 MB and 2 GB. The decorated city needs
     /// about 1 GB around the player at street level; at 768 MB it evicts and rebuilds chunks it is still drawing.

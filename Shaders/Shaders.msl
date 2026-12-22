@@ -1231,7 +1231,7 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl * room.open;
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
-    if (room.k > 0.0) return applyFog(color + roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V) * occl, world, camDist, frame);
+    if (room.k > 0.0) return applyFog(color + roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V, frame.gfx.x > 1.5) * occl, world, camDist, frame);
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += diffuseColor * ambient * skyVis * occl;
     float3 R = reflect(-V, N);

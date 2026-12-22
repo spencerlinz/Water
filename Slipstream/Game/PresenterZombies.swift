@@ -235,7 +235,7 @@ extension Presenter {
             if game.mods(of: s, firing: w).lightShining(on: w) { continue }
             let aim = s.forward
             f.torches.append(SpotLight(position: s.pos + float3(0, s.kit.downed ? 0.5 : 1.35, 0) + ahead * 0.35, direction: normalize(aim + float3(0, -0.05, 0)), range: 34,
-                                       color: float3(27, 25, 21), cosOuter: cos(0.42), cosInner: cos(0.1)))
+                                       color: float3(96, 90, 78), cosOuter: cos(0.42), cosInner: cos(0.1)))
         }
     }
 }

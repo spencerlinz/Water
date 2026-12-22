@@ -548,7 +548,7 @@ final class MapBuilder {
             let up = s.up * s.height * 0.5
             let right = normalize(cross(s.up, s.normal)) * s.height * 0.5 * aspect
             let c = s.center + s.normal * 0.012
-            let col = s.color * float4(s.color.w, s.color.w, s.color.w, 1) * float4(0.34, 0.34, 0.34, 1)
+            let col = s.color * float4(s.color.w, s.color.w, s.color.w, 1) * float4(float3(repeating: map.nightLit ? 0.03 : 0.34), 1)
             func v(_ p: float3, _ u: Float, _ vv: Float) -> ParticleVertex {
                 ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: vv, mode: 2, r: col.x, g: col.y, b: col.z, a: col.w)
             }

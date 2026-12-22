@@ -3,7 +3,7 @@
 // of every lens, from beside it to miles off.
 
 // How much of what each kind of light gives is seen in the air it crosses.
-constant float nightHaze[15] = { 0.62, 0.2, 0.12, 0.0, 0.3, 0.5, 0.3, 0.45, 0.3, 0.3, 0.0, 0.3, 0.0, 0.5, 0.35 };
+constant float nightHaze[15] = { 0.62, 0.2, 0.12, 0.0, 0.3, 0.5, 0.3, 0.45, 0.3, 0.3, 0.0, 0.3, 0.0, 0.13, 0.2 };
 
 struct NightAirOut {
     float4 position [[position]];
@@ -152,7 +152,8 @@ vertex NightGlowOut night_glow_vs(uint vid [[vertex_id]], uint iid [[instance_id
     // point, not a flickering one.
     float r = max(lens, 0.85 * max(scale, 0.8));
     float flux = top * cone * on * fpx * fpx / d2;
-    float core = min(flux / (M_PI_F * r * r), 4.5);
+    // (A fire has its own flames.)
+    float core = l.look.y > 13.5 ? 0.0 : min(flux / (M_PI_F * r * r), 4.5);
     // The glare round it grows with how bright it is, slowly, as an eye's does; in rain far more.
     float e = top * cone * on / d2;
     float halo = clamp(120.0 * pow(e, 0.36), 0.0, 64.0) * scale * air.lens.w;

@@ -243,21 +243,27 @@ static float cloudAt(float3 p, float h, float lod, int fine, constant SkyBakePar
     float v = saturate((n - (1.0 - want)) / max(want, 0.02)) ;
     // A sheet: thick and thin places run into each other, with few clean gaps.
     v = mix(v, smoothstep(0.12, 0.82, n * 0.75 + 0.35 * (field - 0.3)) * want, (1.0 - heap) * 0.85);
-    if (v <= 0.0) return 0.0;
-    if (fine == 0) return v;
+    // Far off, toward the horizon, a sheet is never quite clean of cloud: seen aslant its gaps close.
+    float veil = want * 0.02 * (1.0 - heap) * smoothstep(-2.2, -1.2, lod);
+    if (max(v, veil) <= 0.0) return 0.0;
+    if (fine == 0) return max(v, veil);
     if (fine == 2) {
         float dtl = noise.sample(cloudSampler, q / b.shape.y + float3(0.3, 0.1, 0.7), level(max(lod + log2(b.shape.x / b.shape.y), 0.0))).g;
         float tiny = noise.sample(cloudSampler, q.zxy / (b.shape.y * 0.31) + float3(0.6, 0.4, 0.2), level(max(lod + log2(b.shape.x / (b.shape.y * 0.31)), 0.0))).g;
         dtl = dtl * 0.68 + tiny * 0.32;
+        // Close overhead, finer still: threads and shreds.
+        float near = heap * saturate(1.0 - lod * 0.5) * 0.42;
+        if (near > 0.0) dtl = mix(dtl, noise.sample(cloudSampler, q.yzx / (b.shape.y * 0.11) + float3(0.2, 0.8, 0.5), level(max(lod + log2(b.shape.x / (b.shape.y * 0.11)), 0.0))).g, near);
         // Wisps at the bottom, cauliflower at the top.
         dtl = mix(dtl, 1.0 - dtl, saturate(h * 5.0) * 0.85 + 0.1);
-        float bite = dtl * b.shape.z;
+        // It eats furthest into what is thin and into the underside, which frays.
+        float bite = dtl * b.shape.z * mix(1.0, mix(1.35, 0.95, v) * mix(1.4, 1.0, smoothstep(0.0, 0.3, h)), heap);
         v = saturate((v - bite) / (1.0 - bite));
     } else {
         v = saturate(v - b.shape.z * 0.4);
     }
-    // Heaps are solid to their edges; a sheet is not.
-    v = saturate(v * mix(1.2, 3.2, heap));
+    // Heaps are solid to their edges up where they billow, thin and soft below; a sheet is soft all over.
+    v = max(saturate(v * mix(1.2, mix(1.15, 3.2, smoothstep(0.05, 0.40, h)), heap)), veil);
     return v * b.layer.z;
 }
 
@@ -336,8 +342,8 @@ kernel void sky_cloud_kernel(texture2d<float, access::write> out [[texture(0)]],
                 a *= b.cloudGround.w; e *= 0.30;
             }
             S *= sunE * 2.2;
-            float3 amb = b.cloudSky.rgb * exp(-up * b.cloudSky.w) * (0.35 + 0.65 * saturate(h))
-                       + b.cloudGround.rgb * exp(-dn * 0.5 - 1.4 * saturate(h));
+            float3 amb = b.cloudSky.rgb * exp(-up * b.cloudSky.w) * (0.45 + 0.55 * saturate(h))
+                       + b.cloudGround.rgb * exp(-dn * mix(0.5, 0.14, b.layer.w) - 1.4 * saturate(h));
             S += amb;
             float keep = exp(-s * dt);
             L += T * S * (1.0 - keep);

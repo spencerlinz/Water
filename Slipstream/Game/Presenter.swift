@@ -24,6 +24,10 @@ struct SoldierAnim {
     /// How far the off hand fell short of the gun this frame (the arm couldn't reach): for the movement checks.
     var supportMiss: Float = 0
     var scratch2: Pose?
+    /// Everyone alive but the dead who walk: `PresenterBody.swift`.
+    var body = BodyAnim()
+    /// The pose they were in as they were killed: they fall from it.
+    var fallFrom: Pose?
     var wasOnGround = true
     var lastVel = float3.zero
     var accel = float3.zero
@@ -85,6 +89,8 @@ struct SoldierAnim {
     var knifeDraw: Float = 0
 
     mutating func reset() {
+        body = BodyAnim()
+        fallFrom = nil
         knife = nil
         katana = nil
         katanaEdge = nil
@@ -180,6 +186,8 @@ final class Presenter {
     lazy var seekerLook = MechLook.load(renderer.models, kind: .seeker)
     lazy var raijinLook = MechLook.load(renderer.models, kind: .raijin)
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
+    /// What the poses of the living are worked out in (`PresenterBody.swift`).
+    lazy var bodyKit = BodyKit(rig)
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.
     lazy var knifeKit = makeKnifeKit()
@@ -306,7 +314,7 @@ final class Presenter {
     private var freeYaw: Float = 0
     private var freePitch: Float = 0
     // Where the camera was last frame, so that the free camera can take off from there.
-    private var shownEye = float3.zero
+    private(set) var shownEye = float3.zero
     private var shownYaw: Float = 0
     private var shownPitch: Float = 0
     var menuOrbit: Float = 0
@@ -678,6 +686,16 @@ final class Presenter {
         s.anim.rocketKick = Swift.max(0, s.anim.rocketKick - dt * 6)
         s.anim.rocketFlash = Swift.max(0, s.anim.rocketFlash - dt)
 
+        // Alive and one of the living: worked out from the ground up (`PresenterBody.swift`).
+        if s.alive && s.zombie == nil && s.zombieLook == nil {
+            s.anim.fallFrom = nil
+            if s.health < s.anim.lastHealth - 0.5 { s.anim.hitT = 0 }
+            s.anim.lastHealth = s.health
+            s.anim.hitT += dt
+            poseBody(s, dt: dt)
+            return
+        }
+
         // Direction of travel relative to facing. Moving backward plays the cycle in reverse, so the legs only ever walk
         // somewhere in the front half.
         let fwd = float3(-sin(s.yaw), 0, -cos(s.yaw))
@@ -827,7 +845,11 @@ final class Presenter {
 
         if !s.alive {
             s.anim.deathT += dt
-            s.anim.deathW = Swift.min(1, s.anim.deathW + dt * 9)
+            // One of the living falls from however they were standing when they were hit.
+            let living = s.zombie == nil && s.zombieLook == nil
+            if living && s.anim.fallFrom == nil { s.anim.fallFrom = s.anim.pose }
+            if living, let from = s.anim.fallFrom { pose = from }
+            s.anim.deathW = Swift.min(1, s.anim.deathW + dt * (living ? 5 : 9))
             a.sample(clips.death, time: s.anim.deathT * clips.deathSpeed, into: &scratch)
             pose.blend(with: scratch, weight: s.anim.deathW)
             a.globals(from: pose, into: &s.anim.globals)
@@ -1074,7 +1096,7 @@ final class Presenter {
     /// The knocked-down pose, in the soldier's own space (x forward, y up, z right): kneeling on both knees with the
     /// shins flat behind, the trunk leaning forward, the left hand planted ahead and the right arm across the stomach.
     /// While they crawl (`anim.phase` runs with their speed) one side then the other reaches forward.
-    private func downedPose(_ s: Soldier, into pose: inout Pose) {
+    func downedPose(_ s: Soldier, into pose: inout Pose) {
         let a = rig
         a.sample(locomotion.crouchIdle ?? locomotion.idle, time: s.anim.idleT, into: &pose)
         var g = s.anim.globals
@@ -1161,7 +1183,7 @@ final class Presenter {
     /// `wristBend` overrides how far the right wrist may bend in first person (the gun's own `viewWristBend`).
     /// `leftOverride` takes the off hand somewhere else on the gun, as much as its weight says: a hold in weapon space
     /// (the FAL's magazine, coming out and going in).
-    private func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
+    func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
                             wristBend: Float? = nil, grasp: Bool = true, leftOverride: (hold: WeaponDef.Hold, weight: Float)? = nil,
                             pose: inout Pose, globals g: inout [float4x4]) {
         let wristBend = wristBend ?? w.viewWristBend
@@ -1499,6 +1521,7 @@ final class Presenter {
     }
 
     private func gunModelSpace(_ s: Soldier, globals g: [float4x4]) -> float4x4 {
+        if let at = s.anim.body.gun { return at }
         let la = g[rig.lArm].translation, ra = g[rig.rArm].translation
         let mid = (la + ra) * 0.5
         let dip = knifeGunDip(s)
@@ -2632,7 +2655,14 @@ final class Presenter {
                 let m = root * gunMS * held.align
                 let mods = game.mods(of: s, firing: w)
                 if gunShown {
-                    f.items.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: m, baked: baked, visibleInScene: !isViewer))
+                    let model = w.kind == .frag ? held.model : fitted(held.model, w, mods)
+                    if let magazine = s.anim.body.magazine, let parts = cutMagazine(model, w) {
+                        // Its magazine in the off hand, on its way out or in (`PresenterBody.swift`).
+                        f.items.append(DrawItem(model: parts.body, matrix: m, baked: baked, visibleInScene: !isViewer))
+                        f.items.append(DrawItem(model: parts.magazine, matrix: root * gunMS * magazine * held.align, baked: baked, visibleInScene: !isViewer))
+                    } else {
+                        f.items.append(DrawItem(model: model, matrix: m, baked: baked, visibleInScene: !isViewer))
+                    }
                 }
                 if s.chargeInHand {
                     f.items.append(DrawItem(model: bombModel, matrix: root * gunMS * chargeInHandPlace(firstPerson: false), baked: baked, visibleInScene: !isViewer))

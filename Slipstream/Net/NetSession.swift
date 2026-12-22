@@ -1948,7 +1948,7 @@ extension Game {
                 break
             }
             if id == Game.rockDustID {
-                rockBurst(at: pos, dir: float3(0, 1, 0), brick: Game.brickAt(pos), big: false)
+                rockBurst(at: pos, dir: float3(0, 1, 0), brick: brickAt(pos), big: false)
                 break
             }
             // PHASM's cluster splitting: a pop, its bomblets told of as they're thrown.

@@ -1550,6 +1550,7 @@ fragment float4 city_holes_fs(CityOut in [[stage_in]],
 }
 
 #include "Gfx/LeafSkin.msl"
+#include "Gfx/Debris.msl"
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
@@ -1563,7 +1564,8 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     float3 Ng = normalize(in.normal);
     bool side = abs(Ng.y) < 0.5;
     float nook = 1.0;
-    if ((fac & 15u) == 0u) {
+    bool broken = (fac & 15u) == 0u && debrisBroken(in.facade);   // (Gfx/Debris.msl)
+    if ((fac & 15u) == 0u && !broken) {
         // The inside of a building has finishes and light of its own (Gfx/Interiors.msl).
         float3 albedo, N, emit = float3(0.0);
         float rough, metal, specular, occl;
@@ -1579,10 +1581,13 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     }
     float3 albedo, N;
     float occl, rough, metal, specular;
-    if (wallTakes(mat, side || (fac & 15u) == 15u ? fac & 15u : 0u, in.facade, in.ao, in.world.y, Ng.y)) {
+    if (broken) {
+        debrisSurface(in.world, Ng, in.uv, in.facade, mat, tint, frame, city, wallTex, albedo, N, rough, metal, specular, occl);
+    } else if (wallTakes(mat, side || (fac & 15u) == 15u ? fac & 15u : 0u, in.facade, in.ao, in.world.y, Ng.y)) {
         // What a building's outside is made of (Gfx/Walls.msl).
         wallSurface(in.world, Ng, in.uv, in.facade, side ? fac & 15u : 0u, mat, tint, false, in.ao, frame, city, wallTex,
                     albedo, N, rough, metal, specular, occl);
+        if (in.facade.x > 0.55 && in.facade.x < 0.65 && (fac & 15u) == 0u) debrisDust(albedo, rough, Ng, mat >= 17u && mat <= 19u ? 0.12 : 0.35, float3(0.36, 0.335, 0.295));
     } else {
         float4 mp = city.mat[mat];
         float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;

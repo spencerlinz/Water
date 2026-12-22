@@ -79,6 +79,39 @@ struct DebrisChunk {
     /// What it turns about as it falls, from its middle in its own frame (zero: its middle). A slab of roof turns about
     /// its eaves' edge, its ridge edge going down, as a roof does when its walls go from under it.
     var pivot = float3.zero
+    /// What shape it is (`BrokenShapes.swift`): the box it was cut from until it breaks, then one of the broken ones.
+    var shape = BrokenShape.Kind.box
+    var variant: UInt8 = 0
+    /// Crumbs: not drawn at the lower graphics steps.
+    var fine = false
+    /// How the ground slopes under it, rising along x and z.
+    var slope = float2.zero
+    /// A piece of a prop's own model (`PropFracture`): which prop, which part of how many, the part's middle in the model
+    /// and the model's stretch.
+    var prop: Int32 = -1
+    var part: UInt8 = 0
+    var parts: UInt8 = 1
+    var propMid = float3.zero
+    var propScale = float3(1, 1, 1)
+
+    /// From its prop's model's frame into the world.
+    var propMatrix: float4x4 {
+        float4x4(translation: pos) * float4x4(rot) * float4x4(scale: propScale * scale) * float4x4(translation: -propMid)
+    }
+
+    /// How far its lowest point is over the ground under it (less than nothing: in it), as it is turned now.
+    func clearance() -> Float {
+        let h = half * scale
+        let ax = rot.act(float3(h.x, 0, 0)), ay = rot.act(float3(0, h.y, 0)), az = rot.act(float3(0, 0, h.z))
+        let over = pos.y - floor - slope.x * (pos.x - sampledAt.x) - slope.y * (pos.z - sampledAt.y)
+        // (Its box first: well clear of the ground, that is all there is to ask.)
+        let rx = ax.y - slope.x * ax.x - slope.y * ax.z, ry = ay.y - slope.x * ay.x - slope.y * ay.z, rz = az.y - slope.x * az.x - slope.y * az.z
+        let least = over - abs(rx) - abs(ry) - abs(rz)
+        if least > 0 || shape == .box || shape == .prop { return least }
+        var low = Float.greatestFiniteMagnitude
+        for p in BrokenShape.shape(shape, variant).points { low = Swift.min(low, p.x * rx + p.y * ry + p.z * rz) }
+        return over + low
+    }
 
     /// How low a slab's lowest corner comes: while it is still steep, a little into what it lands on (its eaves into the
     /// top of the wall, so it doesn't jump up as it starts to fall), and flat on it, or on the other side's, once over.
@@ -338,11 +371,9 @@ extension Game {
         let landed = applyBuildingDown(b, parts: fresh, animate: true)
         for id in fresh { collapse.doomed.remove(id) }
         guard !landed.isEmpty else { return }
-        // Pieces of it left lying about where they came down, for a SEEKER to throw.
-        for (n, id) in landed.prefix(12).enumerated() where n % 3 == 0 {
-            let r = s.bounds(id)
-            if r.min.x <= r.max.x { dropLump(at: (r.min + r.max) * 0.5, brick: Game.brickAt(r.min)) }
-        }
+        // (What came down is what lies there: its pieces and its heap, which a SEEKER digs what it throws out of,
+        // `rubbleInReach`. Boulders used to be left here too, big as cars, of brick or concrete by where they stood:
+        // a bench or a bin that a mech walked over turned into one.)
         let down = world.damage.current.down
         collapse.count &+= 1
         var rng = SplitMix(UInt64(UInt32(bitPattern: b)) &* 0x9E37_79B9_7F4A_7C15 &+ collapse.count)
@@ -676,6 +707,7 @@ extension Game {
         liftOutOfRubble(heap.field, by: collapse.breakers[b].flatMap { soldier($0) })
         if bd.bridge { bridgeCars(b, heap.field) }
         dropLoot(bd, heap.field)
+        settleLumps(in: Game.fallenBounds(bd))
         if dust { presentLanding(b, heap.field) }
         rubbleChanged?(Game.fallenBounds(bd))
     }
@@ -940,22 +972,15 @@ extension Game {
                     if n.x >= n.y && n.x >= n.z { n.x -= 1 } else if n.y >= n.z { n.y -= 1 } else { n.z -= 1 }
                 }
                 let info = UInt32(box.mat.rawValue) | UInt32(box.tint) << 8
-                let core = Game.rubbleCore(box.mat)
-                let cell = size / float3(Float(n.x), Float(n.y), Float(n.z))
-                for k in 0..<n.z {
-                    for j in 0..<n.y {
-                        for ii in 0..<n.x {
-                            let lo = box.min + cell * float3(Float(ii), Float(j), Float(k))
-                            let c = lo + cell * 0.5
+                let core = Game.brokenInside(box.mat, box.tint)
+                do {
+                    do {
+                        // (Unevenly, `BrokenBox`: a wall doesn't come apart in rows.)
+                        for bit in BrokenBox.split(box.min, box.max, into: n.x * n.y * n.z, rng: &rng) {
+                            let c = (bit.lo + bit.hi) * 0.5
                             // Whole as it stood: the cracks between the pieces only just show until it lands.
-                            let half = cell * 0.5 * float3(rng.range(0.95, 0.995), rng.range(0.95, 0.995), rng.range(0.95, 0.995))
-                            var outer: UInt8 = 0
-                            if ii == 0 { outer |= 1 }
-                            if ii == n.x - 1 { outer |= 2 }
-                            if j == 0 { outer |= 4 }
-                            if j == n.y - 1 { outer |= 8 }
-                            if k == 0 { outer |= 16 }
-                            if k == n.z - 1 { outer |= 32 }
+                            let half = (bit.hi - bit.lo) * 0.5 * rng.range(0.98, 0.997)
+                            let outer = bit.outer
                             // How it goes: all of it at once, falling together as it stood, as a building does
                             // with what held it gone; an outside wall leaning out as it drops, the more the higher;
                             // a floor straight down, barely tipping. It breaks up where it lands (`updateDebris`).
@@ -1061,6 +1086,19 @@ extension Game {
         }
     }
 
+    /// What is inside a thing where it breaks: brick, stone and wood their own, of its own colour; metal bare metal; render,
+    /// plaster, siding and the rest the concrete and block that was under them.
+    static func brokenInside(_ m: CityMat, _ tint: UInt8) -> UInt32 {
+        switch m {
+        case .brick, .sootbrick, .ashlar, .dressed, .sandstone, .flagstone, .cinder: return UInt32(m.rawValue) | UInt32(tint) << 8
+        case .wood: return UInt32(CityMat.wood.rawValue)
+        case .linen, .roof: return UInt32(m.rawValue) | UInt32(tint) << 8
+        case .steel, .metal, .wagon, .iron, .white: return UInt32(CityMat.steel.rawValue)
+        case .concrete: return UInt32(m.rawValue) | UInt32(tint == CityTint.darkConcrete ? tint : 0) << 8
+        default: return UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.lightConcrete) << 8
+        }
+    }
+
     /// What the rubble of a building shows where it broke, and lies as (the pieces falling, `CollapseHeap`): brick and
     /// stone their own; render, plaster, siding and the rest the concrete and block that was under them, a light broken
     /// grey.
@@ -1091,11 +1129,11 @@ extension Game {
             c.age += dt
             if c.rest > 0 {
                 c.rest += dt
-                // Lying a while, then gone into the heap and the dust; a slab of roof sinks into it.
+                // Lying a while, then gone into the heap and the dust: it sinks into the ground, its size all the while.
                 if c.rest > c.linger {
-                    if c.slab { c.pos.y -= dt * 0.35 } else { c.scale -= dt / 1.2 }
+                    c.pos.y -= dt * (c.slab ? 0.35 : Swift.max(c.half.x, c.half.y, c.half.z) * c.scale * 1.5 + 0.03)
                 }
-                if c.scale <= 0 || c.age > c.linger + 6.4 || (c.slab && c.rest > c.linger + 1.6) {
+                if c.scale <= 0 || c.age > c.linger + 6.4 || c.rest > c.linger + 1.6 {
                     collapse.debris.swapAt(i, collapse.debris.count - 1)
                     collapse.debris.removeLast()
                     continue
@@ -1109,13 +1147,14 @@ extension Game {
                     c.rot = simd_normalize(simd_quatf(angle: w * dt, axis: c.spin / w) * c.rot)
                     c.pos = at - c.rot.act(c.pivot)
                 }
-                if length(float2(c.pos.x, c.pos.z) - c.sampledAt) > 0.6 {
-                    c.floor = world.groundHeight(at: c.pos, radius: 0.2)
+                if length(float2(c.pos.x, c.pos.z) - c.sampledAt) > (c.slab ? 0.6 : 0.3) {
+                    c.floor = world.groundHeight(at: c.pos, radius: c.slab ? 0.2 : 0.05)
                     c.sampledAt = float2(c.pos.x, c.pos.z)
+                    c.slope = .zero
                 }
-                let ax = c.rot.act(float3(1, 0, 0)), ay = c.rot.act(float3(0, 1, 0)), az = c.rot.act(float3(0, 0, 1))
-                let low = (abs(ax.y) * c.half.x + abs(ay.y) * c.half.y + abs(az.y) * c.half.z) * c.scale
                 if c.slab {
+                    let ax = c.rot.act(float3(1, 0, 0)), ay = c.rot.act(float3(0, 1, 0)), az = c.rot.act(float3(0, 0, 1))
+                    let low = (abs(ax.y) * c.half.x + abs(ay.y) * c.half.y + abs(az.y) * c.half.z) * c.scale
                     // (What it lies on may go from under it: a floor giving way under the roof that came down on it. Once
                     // down, it doesn't climb onto the heap landing round it.)
                     if Int(c.age * 4) != Int((c.age - dt) * 4) {
@@ -1126,26 +1165,79 @@ extension Game {
                     if c.tip > 0 || c.pos.y - low < c.slabRest {
                         tipOver(&c, dt: dt, into: &born)
                     }
-                } else if c.pos.y - low < c.floor {
-                    c.pos.y = c.floor + low
-                    if !c.broke && c.vel.y < -3.5 {
-                        c.broke = true
-                        crush(&c, into: &born)
-                    } else if c.vel.y < -1.6 {
-                        c.vel.y = -c.vel.y * 0.2
-                        c.vel.x *= 0.4
-                        c.vel.z *= 0.4
-                        c.spin *= 0.35
-                    } else {
-                        c.vel = .zero
-                        c.spin = .zero
-                        c.rest = 0.001
-                    }
+                } else {
+                    land(&c, dt: dt, into: &born)
                 }
                 if c.age > 7 { c.rest = Swift.max(c.rest, c.linger) }
             }
             collapse.debris[i] = c
             i += 1
+        }
+    }
+
+    /// A piece coming down on the ground: broken up if it comes down hard, bouncing a little if not too hard, then going
+    /// over onto the flattest of its faces that is under it and lying there, on the slope of the ground.
+    private func land(_ c: inout DebrisChunk, dt: Float, into born: inout [DebrisChunk]) {
+        var gap = c.clearance()
+        guard gap < 0 || c.tip > 0 else { return }
+        if c.tip == 0 {
+            if !c.broke && c.vel.y < -3.5 {
+                c.pos.y -= gap
+                c.broke = true
+                crush(&c, into: &born)
+                c.pos.y -= Swift.min(0, c.clearance())
+                return
+            }
+            if c.vel.y < -1.6 {
+                c.pos.y -= gap
+                // (The big ones hardly bounce; sheet metal does.)
+                let size = Swift.max(c.half.x, c.half.y, c.half.z) * c.scale
+                c.vel.y *= -(c.shape == .sheet ? 0.3 : 0.24 / (1 + size))
+                c.vel.x *= 0.55
+                c.vel.z *= 0.55
+                c.spin = c.spin * 0.5 + float3(c.vel.z, 0, -c.vel.x) * (0.5 / Swift.max(size, 0.1))
+                let w = length(c.spin)
+                if w > 9 { c.spin *= 9 / w }
+                return
+            }
+            // Down to stay: whole pieces come apart now if they never fell far enough to.
+            if c.shape == .box { breakUp(&c) }
+            c.tip = 0.7
+            c.spin = .zero
+            let e: Float = 0.3
+            func at(_ x: Float, _ z: Float) -> Float { world.groundHeight(at: float3(c.pos.x + x, c.pos.y, c.pos.z + z), radius: 0) }
+            let s = float2(at(e, 0) - at(-e, 0), at(0, e) - at(0, -e)) / (2 * e)
+            c.floor = at(0, 0)
+            c.sampledAt = float2(c.pos.x, c.pos.z)
+            // (A step is not a slope.)
+            c.slope = length(s) < 0.9 ? s : .zero
+        }
+        c.vel = float3(c.vel.x, 0, c.vel.z) * exp(-7 * dt)
+        c.tip = Swift.min(6, c.tip + 14 * dt)
+        let down = -normalize(float3(-c.slope.x, 1, -c.slope.y))
+        var best = float3(0, -1, 0), most = -Float.greatestFiniteMagnitude
+        let rests = BrokenShape.shape(c.shape, c.variant).rests
+        let widest = rests.reduce(1e-6) { Swift.max($0, $1.share * length($1.n / c.half)) }
+        for r in rests {
+            let q = r.n / c.half, l = length(q)
+            let n = c.rot.act(q / l)
+            // (By how big the face is as it is stretched, and how near under it is: a slab doesn't stand on its edge.)
+            let k = dot(n, down) + 0.9 * r.share * l / widest
+            if k > most { most = k; best = n }
+        }
+        let away = acos(simd_clamp(dot(best, down), -1, 1))
+        if away > 0.012 {
+            var axis = cross(best, down)
+            axis = length(axis) > 1e-4 ? normalize(axis) : c.rot.act(float3(1, 0, 0))
+            c.rot = simd_normalize(simd_quatf(angle: Swift.min(away, c.tip * dt), axis: axis) * c.rot)
+        }
+        gap = c.clearance()
+        c.pos.y -= gap
+        if away <= 0.012 {
+            // Bedded in a little.
+            c.pos.y -= Swift.min(0.012, Swift.min(c.half.x, c.half.y, c.half.z) * c.scale * 0.25)
+            c.vel = .zero
+            c.rest = 0.001
         }
     }
 
@@ -1312,9 +1404,12 @@ extension Game {
         c.vel = float3(dir.x * speed, hit * rng.range(0.06, 0.16), dir.y * speed)
         c.spin = float3(rng.range(-3, 3), rng.range(-1.5, 1.5), rng.range(-3, 3))
         c.scale *= rng.range(0.72, 0.9)
+        breakUp(&c)
         if c.half.x * c.half.y * c.half.z * c.scale * c.scale * c.scale > 0.004 {
             var bit = c
-            bit.half = c.half * rng.range(0.32, 0.5)
+            bit.half = c.half * (0.14 + 0.4 * rng.float() * rng.float())
+            if bit.shape == .plate { bit.half.y = Swift.min(c.half.y, Swift.max(bit.half.x, bit.half.z) * 0.8) }
+            bit.variant = UInt8(rng.int(BrokenShape.variants))
             bit.outer = rng.chance(0.4) ? c.outer : 0
             bit.vel = float3(dir.x * speed * rng.range(1.2, 1.8), hit * rng.range(0.12, 0.26), dir.y * speed * rng.range(1.2, 1.8))
                 + float3(rng.range(-0.8, 0.8), 0, rng.range(-0.8, 0.8))
@@ -1343,43 +1438,56 @@ extension Game {
         }
     }
 
-    /// The pieces falling, as the city is drawn (`RenderFrame.debris`): each a box turned as it tumbles, its own
-    /// material where it was the part's face and the broken core where it broke.
-    func collapseDebrisVertices() -> [CityVertex] {
+    /// The pieces falling and lying, as the city is drawn (`RenderFrame.debris`): each its shape turned as it tumbles, its
+    /// own material where it was the thing's face and what is inside it where it broke. `rich`: the crumbs too, and
+    /// plates with more sides.
+    func collapseDebrisVertices(rich: Bool = true) -> [CityVertex] {
         guard !collapse.debris.isEmpty else { return [] }
-        var out: [CityVertex] = []
-        out.reserveCapacity(collapse.debris.count * 36)
-        for c in collapse.debris {
-            let h = c.half * c.scale
-            let axes = [c.rot.act(float3(1, 0, 0)), c.rot.act(float3(0, 1, 0)), c.rot.act(float3(0, 0, 1))]
-            for f in 0..<6 {
-                let a = f / 2
-                let sign: Float = f % 2 == 0 ? -1 : 1
-                let u = (a + 1) % 3, v = (a + 2) % 3
-                let n = axes[a] * sign
-                let info = c.outer & UInt8(1 << f) != 0 ? c.info : c.core
-                var quad: [CityVertex] = []
-                for (su, sv) in [(Float(-1), Float(-1)), (1, -1), (1, 1), (-1, 1)] {
-                    var l = float3.zero
-                    l[a] = sign * h[a]
-                    l[u] = su * h[u]
-                    l[v] = sv * h[v]
-                    let p = c.pos + axes[0] * l.x + axes[1] * l.y + axes[2] * l.z
-                    // The texture as it lay on the part, where this corner was.
-                    let q = c.origin + l
-                    let uv: float2
-                    switch f {
-                    case 0: uv = float2(q.z, q.y)
-                    case 1: uv = float2(-q.z, q.y)
-                    case 2, 3: uv = float2(q.x, q.z)
-                    case 4: uv = float2(-q.x, q.y)
-                    default: uv = float2(q.x, q.y)
+        let most = collapse.debris.reduce(0) { $0 + BrokenShape.shape($1.shape, $1.variant, rich: rich).tris.count * 3 }
+        return [CityVertex](unsafeUninitializedCapacity: most) { out, n in
+            n = 0
+            var at = [float3](repeating: .zero, count: 18)
+            for c in collapse.debris where c.shape != .prop && (rich || !c.fine) {
+                let shape = BrokenShape.shape(c.shape, c.variant, rich: rich)
+                let h = c.half * c.scale
+                let r = float3x3(c.rot)
+                for i in shape.points.indices { at[i] = shape.points[i] * h }
+                let lay = c.origin
+                let own = WallMarks.building(c.info) ? WallMarks.loose : 0
+                // (Cloth and roofing are the same all through: drawn as their faces are.)
+                let through = c.core & 0xFF == UInt32(CityMat.linen.rawValue) || c.core & 0xFF == UInt32(CityMat.roof.rawValue)
+                for t in shape.tris {
+                    let a = at[Int(t.a)], b = at[Int(t.b)], d = at[Int(t.c)]
+                    let cr = cross(b - a, d - a)
+                    let l2 = length_squared(cr)
+                    guard l2 > 1e-14 else { continue }
+                    let ln = cr / l2.squareRoot()
+                    var face = t.side < 6 && c.outer & UInt8(1 << t.side) != 0
+                    if t.side == 6 && c.shape == .lump && c.outer != 0 {
+                        // A face of a lump that lies nearly as the thing's own face did is a bit of that.
+                        let q = abs(ln), k = q.x > 0.93 ? 0 : q.y > 0.93 ? 1 : q.z > 0.93 ? 2 : -1
+                        if k >= 0 { face = c.outer & UInt8(1 << (k * 2 + (ln[k] > 0 ? 1 : 0))) != 0 }
                     }
-                    quad.append(CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: 0.8, info: info,
-                                           fw: info == c.info && WallMarks.building(info) ? WallMarks.loose : 0, fh: 0))
+                    let n3 = r * ln
+                    let info = face ? c.info : c.core
+                    let mark = face || through ? own : WallMarks.broken
+                    for l in [a, b, d] {
+                        let p = c.pos + r * l
+                        let uv = BrokenShape.lay(lay + l, ln)
+                        (out.baseAddress! + n).initialize(to: CityVertex(px: p.x, py: p.y, pz: p.z, nx: n3.x, ny: n3.y, nz: n3.z, u: uv.x, v: uv.y,
+                                                                         ao: 0.8, info: info, fw: mark, fh: 0))
+                        n += 1
+                    }
                 }
-                out += [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
             }
+        }
+    }
+
+    /// The pieces of props among them (`PropField.loose`).
+    func looseProps() -> [LooseProp] {
+        var out: [LooseProp] = []
+        for c in collapse.debris where c.prop >= 0 {
+            out.append(LooseProp(prop: c.prop, part: c.part, parts: c.parts, matrix: c.propMatrix))
         }
         return out
     }

@@ -360,6 +360,10 @@ if let i = arguments.firstIndex(of: "--pieces-shots"), i + 1 < arguments.count {
     PiecesShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--debris-shots"), i + 1 < arguments.count {
+    DebrisShots.run(directory: arguments[i + 1], only: i + 2 < arguments.count ? arguments[i + 2] : nil)
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--overpass-shots"), i + 1 < arguments.count {
     CollapseShots.run(directory: arguments[i + 1], overpass: true)
     exit(0)

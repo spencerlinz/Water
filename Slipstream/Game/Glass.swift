@@ -161,6 +161,15 @@ final class GlassField {
         return out.sorted()
     }
 
+    /// A window already broken that is in this box.
+    func opening(_ b: AABB) -> Int? {
+        var found: Int?
+        each(b.min.x, b.max.x, b.min.z, b.max.z) { k in
+            if k < count && state[k] != 0 && boxes[k].overlaps(b) && k < found ?? Int.max { found = k }
+        }
+        return found
+    }
+
     /// The windows whole that a ray goes through, in order.
     func crossed(_ o: float3, _ d: float3, _ maxT: Float) -> [Int32] {
         let e = o + d * maxT

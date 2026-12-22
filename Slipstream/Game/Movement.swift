@@ -244,6 +244,7 @@ extension Game {
     /// Moves one soldier by one command.
     func move(_ s: Soldier, cmd: UserCmd, dt: Float) {
         guard dt > 0 else { return }
+        var cmd = cmd
         if cmd.jump && !s.motion.jumpHeld { s.motion.jumpBuffer = Move.jumpBuffer }
         let crouchPressed = cmd.crouch && !s.motion.crouchHeld
         let usePressed = cmd.use && !s.motion.useHeld
@@ -252,6 +253,18 @@ extension Game {
         s.motion.crouchHeld = cmd.crouch
         s.motion.useHeld = cmd.use
         s.wantsCrouch = cmd.crouch
+        // Bots duck through a window they have broken, where it is too low to walk through, and step round its middle post.
+        if s !== player, s.brain != nil || s.zombie != nil, cmd.forward != 0 || cmd.strafe != 0, role != .client {
+            let f = float3(-sin(s.yaw), 0, -cos(s.yaw)), r = float3(cos(s.yaw), 0, -sin(s.yaw))
+            if let way = throughGlass(s, wish: f * cmd.forward + r * cmd.strafe) {
+                if way.duck {
+                    cmd.crouch = true
+                    s.wantsCrouch = true
+                } else {
+                    (cmd.forward, cmd.strafe) = (dot(way.aside, f), dot(way.aside, r))
+                }
+            }
+        }
 
         let slices = Swift.max(1, Int((dt / Move.maxStep).rounded(.up)))
         let h = dt / Float(slices)

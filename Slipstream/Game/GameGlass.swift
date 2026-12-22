@@ -53,6 +53,23 @@ extension Game {
         if !ks.isEmpty { breakGlass(ks, from: p) }
     }
 
+    /// How someone going the way `wish` gets through the broken window in front of them, if they don't as they are: ducking,
+    /// or first to one side (the post down the middle of a shop's front stands when its glass has gone).
+    func throughGlass(_ s: Soldier, wish: float3) -> (duck: Bool, aside: float3)? {
+        guard let f = glass, length_squared(wish) > 0.01 else { return nil }
+        let w = normalize(wish) * 0.35, hw = Body.halfWidth - 0.02
+        func ahead(_ height: Float) -> AABB {
+            AABB(min: s.pos + float3(w.x - hw, 0.05, w.z - hw), max: s.pos + float3(w.x + hw, height, w.z + hw))
+        }
+        guard let k = f.opening(ahead(Body.standHeight)) else { return nil }
+        let p = f.panes[k]
+        guard abs(simd_dot(w, p.face.out)) > 0.15, world.overlaps(ahead(Body.standHeight - 0.02)) else { return nil }
+        if !world.overlaps(ahead(Body.crouchHeight - 0.02)) { return (true, .zero) }
+        let along = simd_dot(s.pos - p.middle, p.face.right)
+        guard p.width > 1.6, abs(along) < 0.42 else { return nil }
+        return (false, p.face.right * (along >= 0 ? 1 : -1))
+    }
+
     /// On the host: someone who isn't a player walking the way `wish` with a pane in their way.
     func leanOnGlass(_ s: Soldier, wish: float3, dt: Float) {
         guard role != .client, let f = glass, length_squared(wish) > 0.01 else { return }

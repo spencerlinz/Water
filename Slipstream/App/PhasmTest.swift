@@ -924,8 +924,11 @@ enum PhasmTest {
             check("and its pilot can't climb out there", me.mechID == m.id, "")
             // Holding on, a shot doesn't shove it off.
             (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
-            let wallFrom = m.pos
+            // (Where it is, not climbing on: the wall may step in or out above.)
             var shot = up
+            shot.forward = 0
+            step(0.3, shot)
+            let wallFrom = m.pos
             shot.fire = true
             step(dt, shot)
             step(0.3, up)

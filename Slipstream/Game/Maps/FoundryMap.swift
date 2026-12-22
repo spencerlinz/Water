@@ -280,12 +280,12 @@ extension GameMap {
         b(x1 + 0.03, x1 + 0.08, 26.9, 29.1, 0.8, 2.6, .brick, solid: false)
         b(x1, x1 + 3.5, 27, 29, 0, 0.55, .sootbrick)
         b(x1 + 0.05, x1 + 3.3, 27.5, 28.5, 0.55, 0.58, .white, solid: false)
-        lamps.append(Lamp(position: float3(x1 + 0.5, 1.5, 28), color: float3(1.0, 0.34, 0.07) * 5.5, radius: 16))
+        lamps.append(Lamp(position: float3(x1 + 0.5, 1.5, 28), color: float3(1.0, 0.42, 0.13) * 3.0, radius: 16))
         lamps.append(Lamp(position: float3(x1 + 0.5, 1.5, 28), color: float3(1.0, 0.36, 0.06) * 10, radius: 2.8))
         // A second, smaller mouth faces the mill door.
         b(-31, -28, z0 - 0.05, z0, 0.5, 2.8, .iron, solid: false)
         b(-30.5, -28.5, z0 - 0.08, z0 - 0.03, 0.8, 2.4, .brick, solid: false)
-        lamps.append(Lamp(position: float3(-29.5, 1.5, z0 - 0.5), color: float3(1.0, 0.34, 0.07) * 4.0, radius: 13))
+        lamps.append(Lamp(position: float3(-29.5, 1.5, z0 - 0.5), color: float3(1.0, 0.42, 0.13) * 2.4, radius: 13))
         lamps.append(Lamp(position: float3(-29.5, 1.5, z0 - 0.5), color: float3(1.0, 0.36, 0.06) * 9, radius: 2.4))
         // Pipes climbing the shell.
         pipeY(-24.75, 25, 0, 12, r: 0.2)

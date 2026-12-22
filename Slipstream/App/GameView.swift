@@ -8106,6 +8106,11 @@ extension GameView {
                     s.health = 100
                     s.kit.downed = false
                 }
+                // (The others still fight: someone shooting the player as they stand about on foot is not what this checks.)
+                if me.alive {
+                    me.health = 100
+                    me.kit.downed = false
+                }
                 draw(in: self)
             }
         }
@@ -8409,6 +8414,7 @@ extension GameView {
                                 length(float2(m.pos.x - me.pos.x, m.pos.z - me.pos.z)), m.spec.reach, me.pos.y - m.pos.y,
                                 "\(game.hasUseTarget(me))", "\(game.mechToBoard(me).map { $0.id == m.id } ?? false)", "\(game.canBuy(me))",
                                 "\(m.pilot.map(String.init) ?? "none")", me.boardCool)
+                useWhy += "; landed \(m.landed), away \(m.away.map { "\($0)" } ?? "no"), wrecked \(m.wrecked), hopping \(m.hopping), contested \(m.contestBy.map { "\($0)" } ?? "no"), alive \(me.alive), downed \(me.kit.downed), theirs \(m.owner == me.id || m.squad == me.squad), in \(me.mechID.map { "\($0)" } ?? "none"), health \(Int(me.health))"
                 _ = acts(.reload, pad: pad, hold: 0.08, after: 0.2) { me.mechID == m.id }
                 if hud.showBuy { useWhy += "; the shop opened"; hud.showBuy = false }
                 for _ in 0..<Int((m.spec.embarkTime + 1) * 60) where me.mechID == m.id && m.embarkT < 1 { frame() }

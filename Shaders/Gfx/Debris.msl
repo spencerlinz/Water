@@ -33,12 +33,12 @@ static void debrisSurface(float3 world, float3 Ng, float2 uv, float2 facade, uin
         float4 coarse = tex.sample(linearRepeat, q2, uint(WL_GRAVEL));
         float4 n = tex.sample(linearRepeat, q * 0.19, uint(WL_NOISE));
         // (In drifts, not all over: a floor of them reads as paving.)
-        float4 m = tex.sample(linearRepeat, q * 0.53 + n.rg * 0.2, uint(WL_NOISE));
+        float4 m = rich ? tex.sample(linearRepeat, q * 0.53 + n.rg * 0.2, uint(WL_NOISE)) : n.barg;
         float up = smoothstep(0.60, 0.72, coarse.z * 0.55 + m.g * 0.35 + n.r * 0.25);
         float3 own = isBrick ? mix(brick, float3(0.36, 0.30, 0.26), 0.35) * 0.9 : isWood ? float3(0.30, 0.235, 0.165) : mat == 0u && tint == 6u ? float3(0.27) : float3(0.40, 0.38, 0.34);
         float3 grit = mix(dust * 0.80, own * 0.75, (isBrick ? 0.40 : 0.3) * (0.5 + m.r)) * (0.68 + 0.5 * fine.w) * (0.72 + 0.5 * m.a);
         // (Each lump its own: some of the wall, some of the grey block behind it.)
-        float pick = tex.sample(linearRepeat, q2 * 1.9, uint(WL_NOISE)).a;
+        float pick = rich ? tex.sample(linearRepeat, q2 * 1.9, uint(WL_NOISE)).a : m.r;
         float3 lumps = mix(own, float3(0.37, 0.355, 0.325), step(isBrick ? 0.62 : 0.45, pick)) * (0.55 + 0.95 * coarse.w);
         albedo = mix(grit, lumps, up) * (0.84 + 0.32 * n.g);
         float2 slope = mix(fine.xy, coarse.xy, up) * 2.0 - 1.0 + (m.rg - 0.5) * 1.2;

@@ -487,7 +487,7 @@ struct CollapseHeap {
                     mesh.add(v(p00, n00), v(p11, n11), v(p10, n10))
                     // Lumps, more where it is deep.
                     var rng = SplitMix(UInt64(h) &* 0x9E37_79B9 &+ UInt64(li))
-                    var lumps = depthHere > 0.25 ? (rng.chance(Swift.min(0.92, depthHere * 0.9)) ? 1 + rng.int(depthHere > 0.8 ? 4 : 3) : 0) : (rng.chance(0.4) ? 1 : 0)
+                    var lumps = depthHere > 0.25 ? (rng.chance(Swift.min(0.84, depthHere * 0.6)) ? 1 + rng.int(depthHere > 0.8 ? 3 : 2) : 0) : (rng.chance(0.24) ? 1 : 0)
                     if thin < 1 && !rng.chance(thin) { lumps = 0 }
                     for _ in 0..<lumps {
                         let at = float2(xa + rng.range(0.05, 0.45), za + rng.range(0.05, 0.45))
@@ -495,7 +495,7 @@ struct CollapseHeap {
                         // A few big, most small; and what it is by what the building was: lumps of its walls, bricks,
                         // timbers and wallboard, the concrete of its floors.
                         let u = rng.float(), kind = rng.float()
-                        let most = 0.07 + (rng.chance(0.12) ? 0.65 : 0.42) * u * u.squareRoot()
+                        let most = 0.09 + (rng.chance(0.14) ? 0.68 : 0.48) * u * u.squareRoot()
                         var size = float3(most, most * rng.range(0.45, 0.85), most * rng.range(0.55, 1)) * grow
                         var shape = BrokenShape.Kind.lump, face = wallFace, core = wallCore
                         if framed ? kind < 0.5 : kind < 0.10 {
@@ -570,7 +570,7 @@ struct CollapseHeap {
                     BrokenShape.add(.plate, v, to: &mesh, m, size, face: top, core: slabCore, rich: false)
                     // Its bars, torn out of the broken edge.
                     let edge = rng.chance(0.5) ? Float(1) : -1
-                    for k in 0..<(1 + rng.int(3)) {
+                    for k in 0..<rng.int(3) {
                         let from = m.transformPoint(float3(edge * size.x * 0.72, 0, size.z * (Float(k) * 0.36 - 0.36 + rng.range(-0.08, 0.08))))
                         BrokenShape.bar(to: &mesh, from: from, along: normalize(m.transformDir(float3(edge, 0, rng.range(-0.2, 0.2)))), length: size.x * 0.3 + rng.range(0.12, 0.55),
                                         bend: float3(rng.range(-0.8, 0.8), rng.range(-0.5, 0.9), rng.range(-0.8, 0.8)))

@@ -15,15 +15,16 @@
     "thin": 0.27,
     "blue": 0.75,
     "hazeTight": 0.72,
-    "shade": 0.72,
+    "shade": 0.5,
     "wind": [7, 3.5],
     "change": 1.4,
     "airGlow": [0, 0, 0, 2.0],
     "hazeGain": [0.92, 1.0, 1.22],
     "ripple": 0.3,
     "skyHaze": 0.03,
-    "lift": 0.08,
-    "shafts": 0.5
+    "lift": 0,
+    "shafts": 0.5,
+    "overhead": [0.37, 0.41, 0.54]
   },
   "sky_morning": {
     "sun": [5.2, 5.0, 4.7, 0.8],
@@ -41,15 +42,16 @@
     "thin": 0.36,
     "blue": 0.8,
     "hazeTight": 0.72,
-    "shade": 0.65,
+    "shade": 0.45,
     "wind": [4, 5],
     "change": 1.0,
     "airGlow": [0, 0, 0, 2.0],
     "hazeGain": [0.95, 1.0, 1.2],
     "ripple": 0.0,
     "skyHaze": 0.034,
-    "lift": 0.25,
-    "shafts": 0.55
+    "lift": 0.05,
+    "shafts": 0.55,
+    "overhead": [0.335, 0.355, 0.43]
   },
   "sky_golden": {
     "sun": [9, 8, 7, 0.3],
@@ -67,7 +69,7 @@
     "thin": 0.36,
     "blue": 0.8,
     "hazeTight": 0.74,
-    "shade": 0.55,
+    "shade": 0.35,
     "wind": [5, -3],
     "change": 1.0,
     "airGlow": [0, 0, 0, 2.2],
@@ -77,7 +79,8 @@
     "ripple": 0.8,
     "skyHaze": 0.038,
     "lift": 0.75,
-    "shafts": 0.7
+    "shafts": 0.7,
+    "overhead": [0.215, 0.23, 0.32]
   },
   "sky_overcast": {
     "sun": [0.7, 0.7, 0.72],
@@ -223,7 +226,8 @@
     "change": 1,
     "airGlow": [0, 0, 0, 1.8],
     "skyHaze": 0.05,
-    "shafts": 0.4
+    "shafts": 0.4,
+    "overhead": [0.165, 0.19, 0.26]
   },
   "sky_foundry": {
     "sun": [10, 8.5, 8, 0.25],
@@ -250,6 +254,7 @@
     "ripple": 0.7,
     "skyHaze": 0.04,
     "lift": 0.8,
-    "shafts": 0.6
+    "shafts": 0.6,
+    "overhead": [0.195, 0.23, 0.42]
   }
 }

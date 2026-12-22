@@ -406,6 +406,8 @@ fragment float4 sky_dome_fs(SkyOut in [[stage_in]],
     float3 haze = b.hazeAway.rgb + b.hazeSun.rgb * hazeLobe(dot(u, b.sunDir.xyz), b.hazeSun.w);
     c = mix(haze, c, 1.0 - exp(-max(d.y, 0.0) * 16.0));
     c *= 1.0 + b.origin.w * float3(0.85, 1.0, 1.15);
+    // Shade on level ground takes its light from the few degrees overhead, whatever cloud stands there: held to the recipe's.
+    c = mix(c, b.overhead.rgb, b.overhead.w * smoothstep(0.45, 0.8, d.y));
     if (d.y < 0.0) c = mix(haze, b.cloudGround.rgb * 0.5 + haze * 0.18, smoothstep(0.0, -0.22, d.y));
     return float4(c, 1.0);
 }

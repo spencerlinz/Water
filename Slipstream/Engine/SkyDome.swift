@@ -160,6 +160,7 @@ final class SkyDome {
         bake.layer = look.f4("layer", float4(1200, 2600, 0.02, 1))
         bake.cover = look.f4("cover", float4(0.55, 0.16, 3600, 1))
         bake.shape = look.f4("shape", float4(2600, 520, 0.35, 0.4))
+        bake.overhead = look.rgb("overhead").map { float4($0, 0.85) } ?? .zero
         bake.far = float4(look.f("cloudAir", 0.00003), look.f("curl", 0.5), look.f("clear", 0.6), look.f("ripple", 0))
 
         if noise == nil {

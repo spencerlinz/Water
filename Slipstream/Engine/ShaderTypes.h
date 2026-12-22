@@ -123,6 +123,7 @@ typedef struct {
     vector_float4 hazeSun;
     vector_float4 far;          // x how much of a cloud's light the air takes per metre, y curl of the cirrus, z how far to the clear sky's instead, w a mackerel sky
     vector_uint4 tile;          // x, y the corner of the tile being made, z texels across the whole, w steps along a ray
+    vector_float4 overhead;     // rgb what the dome is straight up, which lights the level ground; w how far it goes over to that
 } SkyBakeParams;
 
 // What the sky's own pass is given besides (`sky_fs`): the two pictures of the clouds, each made a while ago from a place a

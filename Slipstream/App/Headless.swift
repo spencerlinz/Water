@@ -2157,6 +2157,10 @@ enum Headless {
         }
         let who = argument("--as") ?? CharacterRoster.all[CharacterRoster.all.count - 1].id
         let beside = argument("--beside")
+        if let weather = argument("--weather").flatMap({ Weather(key: $0) }) {
+            map.setWeather(weather)
+            renderer.apply(environment: map.environment, area: map.playArea)
+        }
         let pistol = CommandLine.arguments.contains("--pistol")
         presenter.showLineUp = true
         for _ in 0..<60 { presenter.buildFrame(frame, dt: 1 / 30) }
@@ -2206,6 +2210,9 @@ enum Headless {
         for (name, turn) in [("full_front", Float(0)), ("full_quarter", 0.7), ("full_left", .pi / 2), ("full_back", .pi), ("full_right", -.pi / 2)] {
             shot(name, at: middle, turn: turn, distance: 3.3, fov: 0.6)
         }
+        // The lighter versions drawn further off, seen through a long lens.
+        shot("far_10m", at: middle, turn: 0.7, distance: 10, fov: 0.2)
+        shot("far_25m", at: middle, turn: 0.7, distance: 25, fov: 0.08)
         place(apart: false)
         let head = joint(rig.head) + float3(0, 0.085, 0.02)
         let chest = joint(rig.spine2) + float3(0, 0.02, 0)

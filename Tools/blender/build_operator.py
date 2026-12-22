@@ -1741,7 +1741,7 @@ class Gear:
         self.atlas.stamps.append((chart, paint, params))
         return chart
 
-    def slab(self, P, N, thick, paint=None, chart=None, round_=0.004, side=None, bulge=None, rim=3, sink=0.0015, **params):
+    def slab(self, P, N, thick, paint=None, chart=None, round_=0.004, side=None, bulge=None, rim=3, sink=0.0015, outward=None, **params):
         """A padded panel lying on a surface. `P` is its footprint, a grid of points (rows down, columns to the right as
         seen from outside) and `N` the way out from each. The top is `thick` above the footprint, more by
         `bulge(u, v)` (each from 0 to 1 across and down); its edge is rounded over with radius `round_` and comes down
@@ -1766,7 +1766,18 @@ class Gear:
         lift = np.full((R, C), float(thick))
         if bulge is not None:
             lift = lift + bulge(A[None, :] / A[-1] + 0 * B[:, None], B[:, None] / B[-1] + 0 * A[None, :])
-        top = P + N * lift[..., None] - out * rho
+        inset = -out * rho
+        near = min(float(np.linalg.norm(x, axis=1).min()) for x in (P[0] - P[1], P[-1] - P[-2], P[:, 0] - P[:, 1], P[:, -1] - P[:, -2]))
+        if outward is not None:
+            out = np.asarray(outward, np.float64)       # (which way the edge faces, given by who knows, and less of it further in)
+            inset = -out * rho
+        elif rho > 0.7 * near and R > 2 and C > 2:
+            # The edge is rounded over further than its first row lies from it: the rows inside move in with it, or it folds.
+            u, v = np.linspace(0, 1, C)[None, :, None], np.linspace(0, 1, R)[:, None, None]
+            e = inset
+            inset = ((1 - v) * e[:1] + v * e[-1:] + (1 - u) * e[:, :1] + u * e[:, -1:]
+                     - (1 - v) * ((1 - u) * e[0, 0] + u * e[0, -1]) - v * ((1 - u) * e[-1, 0] + u * e[-1, -1]))
+        top = P + N * lift[..., None] + inset
         V = [[self.bm.verts.new(top[r, c]) for c in range(C)] for r in range(R)]
         # (Over the whole of it: one that goes right round, like a scarf, ends where it began.)
         flip = float((np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0)) * N).sum()) < 0
@@ -1822,6 +1833,8 @@ class Gear:
             k = np.maximum(np.abs(U), np.abs(V)) / np.maximum((np.abs(U) ** power + np.abs(V) ** power) ** (1 / power), 1e-9)
             U, V = U * k, V * k
         P = base + (U * w / 2)[..., None] * right + (V * h / 2)[..., None] * up
+        if oval > 0:
+            more.setdefault("outward", U[..., None] * right + V[..., None] * up)
         return self.slab(P, np.broadcast_to(out, P.shape), depth, paint, **more)
 
     def strip(self, P, N, across, width, thick, chart, tile, arch=None):
@@ -1835,7 +1848,7 @@ class Gear:
         for i in range(len(P)):
             l, r = mid[i] - across[i] * width / 2, mid[i] + across[i] * width / 2
             rows.append([self.bm.verts.new(l - N[i] * thick), self.bm.verts.new(l), self.bm.verts.new(r), self.bm.verts.new(r - N[i] * thick)])
-        flip = float(np.dot(np.cross(across[0], P[1] - P[0]), N[0])) > 0
+        flip = float((np.cross(across, np.gradient(P, axis=0)) * N).sum()) < 0       # (out, or the game does not draw it)
         vs = [0.0, 0.0, width, width]
         for i in range(len(P) - 1):
             a0 = a[i] % tile
@@ -1918,6 +1931,12 @@ class Gear:
         w = self.weights
         if w == "follow":
             follow(ob, C.follow)
+            w = None
+        elif w == "cloth":
+            follow(ob, C.follow[:1])
+            w = None
+        elif isinstance(w, tuple) and w[0] == "settle":
+            settle(ob, *w[1:])
             w = None
         elif isinstance(w, tuple) and w[0] == "blend":
             blend(ob, *w[1:])
@@ -2015,7 +2034,7 @@ class Body:
 RED = np.array([0.30, 0.018, 0.016])
 PALE = np.array([0.55, 0.62, 0.72])
 # What each group of pieces moves with.
-WEIGHTS = {"chest": RIGID, "hips": {"Hips": 1.0}, "head": {"Head": 1.0}, "neck": {"Neck": 0.6, "Spine2": 0.4}, "collar": "follow",
+WEIGHTS = {"chest": RIGID, "hips": {"Hips": 1.0}, "head": {"Head": 1.0}, "neck": {"Neck": 0.6, "Spine2": 0.4}, "collar": "follow", "hem": "cloth",
            "thigh_L": {"LeftUpLeg": 1.0}, "thigh_R": {"RightUpLeg": 1.0}, "shin_L": {"LeftLeg": 1.0}, "shin_R": {"RightLeg": 1.0},
            "arm_L": {"LeftArm": 1.0}, "arm_R": {"RightArm": 1.0}, "fore_L": {"LeftForeArm": 1.0}, "fore_R": {"RightForeArm": 1.0},
            "foot_L": {"LeftFoot": 1.0}, "foot_R": {"RightFoot": 1.0}}
@@ -2073,6 +2092,24 @@ def average_weights(points, sources):
         for name, w in mix.items():
             total[name[len(PREFIX):]] = total.get(name[len(PREFIX):], 0.0) + w / len(mixes)
     return {name: w for name, w in total.items() if w > 0.02}
+
+
+def settle(ob, z_top, z_bottom):
+    """Weights a thing wound round the neck: at and above `z_top` it bends as what it lies on does, at and below
+    `z_bottom` it rests on the vest and goes with that, straps and all."""
+    follow(ob, C.follow)
+    stiff = {k: ob.vertex_groups.get(PREFIX + k) or ob.vertex_groups.new(name=PREFIX + k) for k in RIGID}
+    for v in ob.data.vertices:
+        f = float(smooth(z_bottom, z_top, v.co.z))
+        if f >= 1:
+            continue
+        mix = {g.group: g.weight for g in v.groups}
+        total = sum(mix.values()) or 1.0
+        for g, w in mix.items():
+            ob.vertex_groups[g].add([v.index], w / total * f, "REPLACE")
+        for k, w in RIGID.items():
+            group = stiff[k]
+            group.add([v.index], mix.get(group.index, 0.0) / total * f + (1 - f) * w, "REPLACE")
 
 
 def blend(ob, top, bottom, z_top, z_bottom):
@@ -2708,6 +2745,44 @@ def collar(kit, head_ob, shirt):
     neckline = lambda phi: float(np.interp(phi, round_it[order], up_it[order], period=2 * math.pi))
     C.neck = (neck, axis, front, left, neckline)
     tall = 0.031
+    if up_it.min() > 0.04:
+        # The shirt has a high collar of its own: only a hem along its edge, a lining down inside it, and the zip.
+        n = 73
+        phis = np.linspace(0, 2 * math.pi, n)
+        edges = np.array([neckline(f) for f in phis])
+        round_ = np.cos(phis)[:, None] * front + np.sin(phis)[:, None] * left
+
+        def off(below):
+            r = np.array([reach("cloth", e - max(below, 0.002), f) or np.nan for e, f in zip(edges, phis)])
+            r = np.where(np.isfinite(r), r, np.nanmedian(r))
+            for _ in range(2):
+                r = (np.roll(r[:-1], 1) + 2 * r[:-1] + np.roll(r[:-1], -1)) / 4
+                r = np.append(r, r[0])
+            return r
+
+        def ring(depths, more):
+            return np.array([neck + (edges - d)[:, None] * axis + (off(d) + more)[:, None] * round_ for d in depths])
+        hem = kit("soft", "hem")
+        P = ring((-0.0012, 0.0015, 0.0045, 0.0075), 0.0002)
+        N = np.broadcast_to(round_, P.shape)
+        hem.slab(P, N, 0.0018, paint_fabric, round_=0.0010, sink=0.004, colour=KNIT * 1.08, binding=0, hem=0.002, wear=0.3, rough=0.84)
+        P = ring((-0.0010, 0.006, 0.014, 0.024, 0.036), -0.0028)
+        hem.slab(P, -np.broadcast_to(round_, P.shape), 0.0008, paint_fabric, round_=0.0004, sink=0.0005, colour=KNIT * 0.8, binding=0, hem=0, wear=0.1,
+                 rough=0.9)
+        line = np.array([neck + axis * (edges[0] - d) + front * ((reach("cloth", edges[0] - max(d, 0.002), 0.0) or 0.055) + 0.0014) for d in np.linspace(0.0, 0.145, 24)])
+        down = np.gradient(line, axis=0)
+        way = np.cross(down, left)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        width = 0.012
+        P = np.stack([line - left * width / 2, line, line + left * width / 2])
+        hem.slab(P, np.broadcast_to(way, P.shape), 0.0012, paint_fabric, round_=0.0006, colour=KNIT * 0.8, binding=0, hem=0, wear=0.1, rough=0.8,
+                 zips=((0.0, width / 2, 1.0),))
+        log(f"collar: the shirt's own, {edges.min() * 1000:.0f} to {edges.max() * 1000:.0f} mm up the neck, hemmed and lined")
+        if STYLE.get("scarf"):
+            return          # (the zip's pull would come through it)
+        kit("hard", "hem", 2).box(line[1] + way[1] * 0.001, left, axis, 0.0055, 0.0085, 0.003, paint_metal, round_=0.0012, colour=STEEL * 0.6, finish=PLASTIC, rough=0.4)
+        kit("soft", "hem", 2).box(line[3] + way[3] * 0.003, left, axis, 0.0055, 0.019, 0.0022, paint_rubber, round_=0.001, colour=PLASTIC * 1.6, rough=0.8)
+        return
 
     def height(phi):
         """How high the collar stands above the neckline in a direction: less where the jaw comes down to meet it."""
@@ -3459,7 +3534,7 @@ def drape(kit, head_ob, shirt, kind):
             hits = [tree.ray_cast(o.tolist(), (-N[i, j]).tolist(), 0.05 + lift) for k, tree in enumerate(trees) if k != 1]
             near = [h[3] for h in hits if h[0] is not None]
             if near:
-                proud[i, j] = 0.05 - min(near) + lift
+                proud[i, j] = 0.05 - min(near) + lift + (0.004 if wide else 0.0015)
     for _ in range(2):
         wrap = np.concatenate([proud[:, -2:-1], proud, proud[:, 1:2]], axis=1)
         proud = np.maximum(np.maximum(wrap[:, :-2], wrap[:, 2:]), proud)
@@ -3481,7 +3556,8 @@ def drape(kit, head_ob, shirt, kind):
     P = P + N * (size * (0.6 + 0.55 * wave + 0.22 * second * (0.5 + 0.5 * wave)) + (0.010 if wide else 0.002) * np.exp(-((q - 0.16) / 0.13) ** 2))[..., None]
     P[:, -1] = P[:, 0]
     colour, light = (accent() * 0.42 + 0.012, np.array([0.30, 0.31, 0.31])) if wide else (accent() * 0.85, np.array([0.50, 0.46, 0.40]))
-    gear = kit("wrap", "collar")
+    WEIGHTS["wrap"] = ("settle", float(neck[2]) + 0.045, float(neck[2]))
+    gear = kit("wrap", "wrap")
     gear.slab(P, normals_of(P), 0.0022, paint_scarf, round_=0.0010, sink=0.003, colour=colour, second=light, kind="check" if wide else "dots")
     if not wide:
         # The knot, at the side of the neck, and its two ends.

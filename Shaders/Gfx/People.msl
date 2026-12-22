@@ -183,6 +183,10 @@ static PeopleLook peopleSurface(thread float3 &albedo, thread float &rough, thre
         // Real skin is less orange than the painted kind, and its red comes and goes: over the nose, the cheeks and the
         // ears, where the blood is near.
         float3 calm = mix(float3(lum), albedo, 0.80) * float3(0.97, 1.0, 1.03);
+        // Dark skin is brown, not red: painted red it goes the colour of blood, and then black, in a low sun's shade.
+        float deep = 1.0 - smoothstep(0.07, 0.20, lum);
+        float3 brown = float3(calm.r, max(calm.g, calm.r * 0.60), max(calm.b, calm.r * 0.41)) * 1.28 + 0.006;
+        calm = mix(calm, brown, deep);
         albedo = mix(calm, albedo, hairCover);
         rough = mix(clamp(rough, 0.40, 0.72), rough, hairCover);
         look.scatter = float3(0.215, 0.135, 0.105) * (1.0 - hairCover);

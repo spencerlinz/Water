@@ -330,7 +330,7 @@ static float4 towerPiece(CityOut in, float3 Ng, TowerDesign D, float H, float se
         if (H > 5.0 && abs(Ng.y) < 0.5) col += float3(0.80, 0.91, 1.0) * (c + 0.1) * (cl * 0.95 * exp(-max(in.uv.y, 0.0) / 4.5));
     }
     float a = 0.8 * towerLum(c);
-    if (frame.lampInfo.x > 0.0) col += cityLampLight(in.world, Ng, V, max(dot(V, Ng), 0.03), 0.5, float3(0.05), c * a, 1.0, frame);
+    if (frame.nightInfo.x + frame.nightInfo.y > 0.0) col += nightLight(in.world, Ng, V, max(dot(V, Ng), 0.03), 0.5, float3(0.05), c * a, 1.0, frame);
     if (frame.torchInfo.x > 0.0) col += torchLight(in.world, Ng, V, max(dot(V, Ng), 0.03), 0.5, float3(0.05), c, 1.0, frame);
     if (soot > 0.0) col = mix(col, float3(0.028) * (sky3 + sun), min(soot * 1.05, 1.0));
     if (burnt > 0.0) col += emberGlow(in.world, frame.time) * burnt;
@@ -632,7 +632,7 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
     // The street lights at its foot, and gun lights.
     if (frame.lampInfo.x > 0.0 || frame.torchInfo.x > 0.0) {
         float3 a = panel * stone * 0.8 + 0.02;
-        if (frame.lampInfo.x > 0.0) col += cityLampLight(in.world, Np, V, facing, 0.5, float3(0.05), a, 1.0, frame);
+        if (frame.nightInfo.x + frame.nightInfo.y > 0.0) col += nightLight(in.world, Np, V, facing, 0.5, float3(0.05), a, 1.0, frame);
         if (frame.torchInfo.x > 0.0) col += torchLight(in.world, Np, V, facing, 0.5, float3(0.05), a, 1.0, frame);
     }
     // Scorched round a hole, or bombed: its glass gone and the rest black.

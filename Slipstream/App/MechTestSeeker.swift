@@ -193,25 +193,41 @@ extension MechTest {
 
         // A building's outer wall on the ground floor, with open level ground in front of it to stand on.
         let stoodAt = m.pos
-        var wall: (at: float3, n: float3, from: float3)?
+        var walls: [(at: float3, n: float3, from: float3)] = []
         if let city = map.city {
-            for b in city.boxes where wall == nil && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
+            for b in city.boxes where walls.count < 6 && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
                 let sz = b.max - b.min
                 guard sz.y > 2.4, Swift.max(sz.x, sz.z) > 1.8, Swift.min(sz.x, sz.z) < 1, length(b.center - m.pos) < 2500 else { continue }
                 let sides = sz.x < sz.z ? [float3(1, 0, 0), float3(-1, 0, 0)] : [float3(0, 0, 1), float3(0, 0, -1)]
-                for n in sides where wall == nil {
+                for n in sides where walls.count < 6 && !walls.contains(where: { length($0.at - b.center) < 40 }) {
                     var at = b.center
                     if n.x > 0 { at.x = b.max.x } else if n.x < 0 { at.x = b.min.x } else if n.z > 0 { at.z = b.max.z } else { at.z = b.min.z }
                     let from = at + n * 11
                     let g = game.mechGround(from + float3(0, 3, 0))
-                    guard abs(b.min.y - g) < 1.5, !game.mechBlocked(float3(from.x, g, from.z), .seeker),
+                    guard abs(b.min.y - g) < 1.5, LevelGround.unevenness(map.world, at, reach: 20) < 1, !game.mechBlocked(float3(from.x, g, from.z), .seeker),
                           !game.mechBlocked(float3(from.x, g, from.z) + n * 6, .seeker) else { continue }
                     at.y = g + 6
-                    guard game.structureAlong(at + n * 3, at - n * 0.5, within: 0.5) != nil else { continue }
-                    wall = (at, n, float3(from.x, g, from.z))
+                    guard game.structureAlong(at + n * 3, at - n * 0.5, within: 0.5) != nil,
+                          // (Plain wall for a metre and a half round where the fist lands.)
+                          [float2(0, 0), float2(-1.5, 0), float2(1.5, 0), float2(0, -1.5), float2(0, 1.5)].allSatisfy({
+                              game.planHole(at: at + float3(-n.z, 0, n.x) * $0.x + float3(0, $0.y, 0), normal: n, kind: WallHole.fist) != nil }),
+                          // (And as tall as its shoulder, not a roof there.)
+                          game.structureAlong(at + n * 3 + float3(0, 6, 0), at - n * 0.5 + float3(0, 6, 0), within: 0.5) != nil else { continue }
+                    walls.append((at, n, float3(from.x, g, from.z)))
                 }
             }
         }
+        // The first of them that its shoulder's line meets as plain wall, not a window or a ledge over it.
+        let wall = walls.first { w in
+            stand(m, at: w.from)
+            let holes = game.world.damage.current.holes.count
+            face(atan2(w.n.x, w.n.z))
+            step(0.6, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            press({ $0.melee = true }, then: Mech.punchTime + 0.1)
+            let made = game.world.damage.current.holes.count > holes
+            game.resetDestruction()
+            return made
+        } ?? walls.first
         // Nothing to throw yet: Fire does nothing.
         game.collapse.lumps.removeAll()
         press({ $0.fire = true }, then: Mech.tearTime + 0.1)

@@ -240,6 +240,16 @@ final class Mech {
     static let gunHead: Float = 1.3
     static let gunVsMech: Float = 60
     static let gunSpread: Float = 0.011
+    /// How big a round is to someone on foot, and what its burst does to those round where it lands. (Mechs feel only the
+    /// round itself.)
+    struct Shell {
+        /// How far off its middle it still strikes someone, m.
+        var fat: Float
+        /// Its burst: how far it reaches, and what it does in the middle, falling to 35% at the edge.
+        var radius: Float
+        var damage: Float
+    }
+    static let gunRound = Shell(fat: 0.3, radius: 1.6, damage: 9)
     static let spinUp: Float = 0.35
     static let heatPerShot: Float = 0.011
     static let coolPerSecond: Float = 0.3
@@ -376,6 +386,20 @@ final class Mech {
     /// How much of the reach out from its hull to the shoulder its pilot's view turns about there is room for, 0 to 1
     /// (`Game.fitView`): less with a wall at that shoulder or a ceiling over it.
     var viewRoom: Float = 1
+    /// How far its hull is bowed after its pilot's look down, radians: about half as far as they look (`nodWanted`), so
+    /// they see the street under them past the dash, and a little more of the dash too. Eased (`Game.turnFeet`).
+    var nod: Float = 0
+    /// As far as it bows: its pilot's eye stays inside `Spec.radius`, so it never leans into a wall.
+    static let nodMost: Float = 0.42
+    /// How much of a look down the hull takes, once well down; near level, almost none, so it stands straight in a fight.
+    static var nodShare: Float = 0.55
+    /// How quickly it follows, a second.
+    static let nodRate: Float = 9
+    var nodWanted: Float {
+        let d = Swift.max(-pitch, 0)
+        // (THE SEEKER's hull is always bowed, its eye far out in front already.)
+        return Swift.min(Mech.nodShare * d * d / (d + 0.15), Mech.nodMost) * (isSeeker ? 0.4 : 1)
+    }
     // The ANVIL's (`MechAnvil.swift`): which fist fires next (0 right, 1 left) and until it may; seconds of venting the
     // plasma cannons' heat still to go; which fist the punch is thrown with; and for drawing, how far each fist has
     // just kicked back from a shot (1 just fired, easing to 0).
@@ -759,7 +783,7 @@ final class Mech {
         let run = saturate((speed - sp.walkSpeed) / Swift.max(sp.runSpeed - sp.walkSpeed, 1))
         let into = saturate(dashT / 0.1)
         let walkLean = sp.lean * moving + 0.05 * run * moving * (1 - sf)
-            + Mech.slopeLean * (slope.x * g.dir.x + slope.y * g.dir.z) * moving
+            + Mech.slopeLean * (slope.x * g.dir.x + slope.y * g.dir.z) * moving + nod
         let bend = sf * (0.18 * into - 0.1 * (1 - into)) + Mech.landBow * dip + 0.06 * braced
         let settle = (Mech.landHips - Mech.landJolt) * dip
         // The hull twists a little against the legs with each step, the arms turning back so the guns stay on the aim.
@@ -1937,7 +1961,7 @@ extension Game {
         let up = cross(side, dir)
         dir = normalize(dir + side * randf(-spread, spread) + up * randf(-spread, spread))
         let k = m.power(.cannon)
-        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.gunDamage * k, mechDamage: Mech.gunVsMech * k, weapon: "Mech cannon")
+        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.gunDamage * k, mechDamage: Mech.gunVsMech * k, weapon: "Mech cannon", round: Mech.gunRound, power: k)
         onSound?(.mechCannon(muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))
     }
@@ -1945,9 +1969,10 @@ extension Game {
     /// A shell from a mech's cannon (PHASM's pistol round): the first thing in its way takes it.
     /// `falloff`: how much of the damage is left after so many metres. `lethalWithin`: someone on foot it hits that
     /// close dies of it (`hurtByMech`). An enemy cleric's bubble stops it at its edge (`bubbleWall`).
+    /// `round`: how big it is to those on foot, and its burst where it lands, `power` times as strong.
     func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String,
                        maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, falloff: ((Float) -> Float)? = nil,
-                       lethalWithin: Float = 0) {
+                       lethalWithin: Float = 0, round: Mech.Shell = Mech.gunRound, power: Float = 1) {
         let bubble = bubbleWall(o, dir, maxT: maxT, squad: s.squad)
         let reach = bubble?.t ?? maxT
         let wall = world.shotCast(origin: o, dir: dir, maxT: reach)
@@ -1959,6 +1984,14 @@ extension Game {
                 best = d
                 victim = t
                 zone = z
+            }
+        }
+        // Struck by none dead on: the first it passes within its own width of, if nothing solid is between it and them.
+        if victim == nil {
+            for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard && isEnemy(t, s) {
+                guard let (d, _) = hitTest(t, origin: o, dir: dir, maxT: best, pad: round.fat), sees(o + dir * d, t) else { continue }
+                best = d
+                victim = t
             }
         }
         var struck: Mech?
@@ -1980,14 +2013,14 @@ extension Game {
         // (`strikeBubble`).
         if let b = bubble, wall == nil, victim == nil, struck == nil {
             let at = o + dir * b.t
-            effects.addTracer(from: o, to: at)
+            presentMechRound(m, from: o, to: at)
             onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: at))
             strikeBubble(b.cleric, mechDamage * (falloff?(b.t) ?? 1), at: at)
             return
         }
         let k = falloff?(best) ?? 1
         if Mech.debug { print(String(format: "mech shot from (%.1f %.1f %.1f) dir (%.2f %.2f %.2f) %.1f m: %@", o.x, o.y, o.z, dir.x, dir.y, dir.z, best, victim.map { "soldier \($0.id)" } ?? struck.map { _ in "mech" } ?? (wall != nil ? "wall" : "nothing"))) }
-        effects.addTracer(from: o, to: end)
+        presentMechRound(m, from: o, to: end)
         onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: end))
         if let other = struck {
             damageMech(other, mechDamage * k, by: s, at: end, from: end - dir * 2, zoned: true, parry: true)
@@ -2000,6 +2033,27 @@ extension Game {
             effects.addImpact(at: h.position, normal: h.normal, metal: h.isMetal)
             onNetEvent?(.impact(pos: h.position, normal: h.normal, metal: h.isMetal))
         }
+        // Its burst, on everyone else on foot round where it landed (not where it only ran out of reach).
+        guard victim != nil || struck != nil || wall != nil else { return }
+        let from = end - dir * 0.15
+        for v in soldiers where v !== victim && v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) {
+            let d = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].map { length($0 - from) }.min()!
+            guard d < round.radius, sees(from, v) else { continue }
+            var dmg = round.damage * power * k * (1 - 0.65 * d / round.radius)
+            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: false)
+        }
+    }
+
+    /// Whether any of someone's head, chest or feet is in plain sight of a point.
+    private func sees(_ p: float3, _ t: Soldier) -> Bool {
+        world.lineOfSight(p, t.chest) || world.lineOfSight(p, t.headCenter) || world.lineOfSight(p, t.pos + float3(0, 0.3, 0))
+    }
+
+    /// A mech's round on its way and bursting, as big as it is: PHASM's slug the biggest. On every Mac.
+    func presentMechRound(_ m: Mech, from a: float3, to b: float3) {
+        let size: Float = m.isPhasm ? (m.phasm.pistol ? 1 : 0.5) : 0.4
+        effects.addTracer(from: a, to: b, width: 0.13 * size, life: 0.05 + 0.05 * size)
+        effects.addRoundBurst(at: b - Game.unit(b - a, or: float3(0, -1, 0)) * 0.1, size: size)
     }
 
     /// Where a ray from `o` first meets the edge of the bubble of a cleric not of `squad`, coming at it from outside, within
@@ -2081,6 +2135,7 @@ extension Game {
             let len = length(step)
             let dir = step / Swift.max(len, 1e-5)
             let wall = world.shotCast(origin: r.pos, dir: dir, maxT: len)
+            glassStruck(from: r.pos, dir: dir, len: wall?.t ?? len)
             var t = wall?.t
             var struckWall = wall != nil
             for s in soldiers where s.alive && s.id != r.shooter && s.mechID == nil && !s.kit.aboard {

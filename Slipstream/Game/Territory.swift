@@ -98,8 +98,9 @@ extension Game {
     /// 500 at 5, 1000 at 10.
     static let ticketsPerPoint = 100
     var startTickets: Float { Float(settings.pointsToWin * Game.ticketsPerPoint) }
-    /// A team loses points every `ticketInterval` seconds for the areas the other team holds. There is no clock: the
-    /// match lasts until one side has none left, or holds nothing.
+    /// A team loses points only while the other side holds every area, `overrunDrain` of them every `ticketInterval`
+    /// seconds; short of that, ground is worth what it is to fight from (where the dead come back). There is no clock: the
+    /// match lasts until one side has none left.
     static let ticketInterval: Float = 10
     static let territoryRoundTime: Float = 0
     /// Seconds for one soldier alone to take an area. Each one more with them speeds it up, to three times as fast.
@@ -322,10 +323,29 @@ extension Game {
         return spawnArea(for: s.team)
     }
 
-    /// Points a team loses each tick for the number of areas the other side holds: one each up to three, then it
-    /// gets steep, so that being overrun ends things quickly.
-    static func drain(held: Int) -> Float {
-        held >= 5 ? 50 : held == 4 ? 8 : Float(Swift.max(held, 0))
+    /// What a team with no ground left loses each tick: 800 points are gone in eighty seconds of it.
+    static let overrunDrain: Float = 100
+
+    /// How long the dead of a team are out at the least, before a wave takes them back: longer the more ground the other
+    /// side holds over theirs (four seconds an area, to twenty), which is what ground is for, and what lets a side driven
+    /// to its last area be driven off it. With none left it is short again: they come back at their own end to break out.
+    func outFor(_ team: Team) -> Float {
+        let mine = areaOwner.filter { $0 == team.rawValue }.count, theirs = areaOwner.filter { $0 == team.other.rawValue }.count
+        guard mine > 0, theirs - mine >= 2 else { return Game.deathWatch }
+        return Swift.min(20, Float(theirs - mine) * 4)
+    }
+
+    /// How long until someone of a team, dead this long, is back.
+    func backIn(_ team: Team, deadFor: Float) -> Float {
+        var t = Swift.max(waveTimer, 0)
+        while deadFor + t < outFor(team) { t += Game.waveTime }
+        return t
+    }
+
+    /// The team that holds every area, if one does: the other's points are draining.
+    var overrunning: Team? {
+        guard let first = areaOwner.first, let team = Team(rawValue: first), areaOwner.allSatisfy({ $0 == first }) else { return nil }
+        return team
     }
 
     private func flat(_ i: Int, _ j: Int) -> Float {
@@ -355,7 +375,10 @@ extension Game {
     }
 
     private func bringBack(_ s: Soldier) {
-        guard let area = chosenSpawn(for: s), !areaPlaces[area].isEmpty else { return }
+        // With no ground left, at their own end, to take some back.
+        let area = chosenSpawn(for: s)
+        let places = area.map { areaPlaces[$0] } ?? (s.team == .attackers ? map.attackerSpawns : map.defenderSpawns)
+        guard !places.isEmpty else { return }
         let enemies = soldiers.filter { $0.alive && $0.team != s.team }
         let taken = soldiers.filter { $0.alive && $0.team == s.team }
         // As far from the enemy as the area allows, and not on top of a friend.
@@ -364,8 +387,8 @@ extension Game {
             let f = taken.map { length($0.pos - p) }.min() ?? 100
             return Swift.min(e, 60) + (f < 1.2 ? -100 : 0) + randf(0, 6)
         }
-        let place = areaPlaces[area].max { score($0) < score($1) }!
-        let toward = map.areas[nextArea(for: s.team) ?? area].box.center - place
+        let place = places.max { score($0) < score($1) }!
+        let toward = (nextArea(for: s.team) ?? area).map { map.areas[$0].box.center - place } ?? .zero
         let facing = length(float2(toward.x, toward.z)) > 1 ? atan2(-toward.x, -toward.z) : (s.team == .attackers ? map.attackerFacing : map.defenderFacing)
         if !s.isPlayer && !s.remoteControlled {
             botAdvance(s)
@@ -422,17 +445,12 @@ extension Game {
         if waveTimer <= 0 {
             waveTimer = Game.waveTime
             for s in soldiers where !s.alive {
-                if s.deadFor >= Game.deathWatch { bringBack(s) } else { s.missedWave = true }
+                if s.deadFor >= outFor(s.team) { bringBack(s) } else if s.deadFor < Game.deathWatch && outFor(s.team) <= Game.deathWatch { s.missedWave = true }
             }
         }
-        for team in [Team.attackers, .defenders] where !areaOwner.isEmpty && areaOwner.allSatisfy({ $0 == team.rawValue }) {
-            endRound(.captured(team))
-            return
-        }
-        // Points drain for every area the other side holds.
-        for team in [Team.attackers, .defenders] {
-            let against = areaOwner.filter { $0 == team.other.rawValue }.count
-            tickets[team.rawValue] = Swift.max(0, tickets[team.rawValue] - dt / Game.ticketInterval * Game.drain(held: against))
+        // Points drain only from a side with no ground at all.
+        if let team = overrunning?.other {
+            tickets[team.rawValue] = Swift.max(0, tickets[team.rawValue] - dt / Game.ticketInterval * Game.overrunDrain)
         }
         if tickets[0] <= 0 || tickets[1] <= 0 {
             endRound(.bledOut(tickets[0] > tickets[1] ? .attackers : .defenders))
@@ -464,7 +482,13 @@ extension Game {
         if s.id % 5 == 4, let held = spawnArea(for: team) { return held }
         let targets = map.areas.indices.filter { areaOwner[$0] != team.rawValue }
             .sorted { length(map.areas[$0].box.center - s.pos) < length(map.areas[$1].box.center - s.pos) }
-        guard !targets.isEmpty else { return spawnArea(for: team) }
+        // All of it theirs: spread over it, the most of them where the other side will come back to.
+        guard !targets.isEmpty else {
+            let ends = team == .attackers ? map.defenderSpawns : map.attackerSpawns
+            guard let end = ends.first else { return spawnArea(for: team) }
+            let near = map.areas.indices.sorted { length(map.areas[$0].box.center - end) < length(map.areas[$1].box.center - end) }
+            return near[[0, 1, 0, 2, 1, 3, 0, 2][s.id % 8] % near.count]
+        }
         return targets[s.id % 3 == 0 && targets.count > 1 ? 1 : 0]
     }
 }

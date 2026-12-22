@@ -495,7 +495,7 @@ enum KitCover: DecorKit {
     static func shippingContainer(_ p: Placer, length: Float = 6.06, colour: Colour = .rust, open: Bool = true, gap: Float = 0.45) -> Bool {
         let ground = open && base(p) < 0
         let hw: Float = (ground || length >= 9 ? 12.19 : 6.06) / 2
-        guard p.reserve(-hw, hw, ground ? -0.15 : 0, ground ? cW + 0.15 : cW, gap: gap) else { return false }
+        guard !ground || p.level(-hw, hw, 0, cW), p.reserve(-hw, hw, ground ? -0.15 : 0, ground ? cW + 0.15 : cW, gap: gap) else { return false }
         if ground { containerHold(p, -hw, hw, colour: colour) } else { containerBody(p, -hw, hw, y0: 0, colour: colour) }
         return true
     }
@@ -508,7 +508,7 @@ enum KitCover: DecorKit {
         let n = max(2, min(levels, 3)), L: Float = ground || length >= 9 ? 12.19 : 6.06
         let shifts: [Float] = [0, 1.6, 0.4]
         let u0 = -L / 2 - 0.8, u1 = L / 2 + 0.8
-        guard p.reserve(u0, u1, ground ? -0.15 : 0, ground ? cW + 0.15 : cW, gap: gap) else { return false }
+        guard !ground || p.level(u0, u1, 0, cW), p.reserve(u0, u1, ground ? -0.15 : 0, ground ? cW + 0.15 : cW, gap: gap) else { return false }
         for i in 0..<n {
             let s = shifts[i]
             if i == 0 && ground {

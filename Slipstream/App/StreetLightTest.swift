@@ -200,7 +200,8 @@ enum StreetLightTest {
             var done = false
             for i in field.all.indices where !done && stands(i) {
                 let l = field.all[i]
-                guard c.pick(l, i) else { continue }
+                // (On level ground: what is measured is how it falls, not how far the hill falls away from under it.)
+                guard c.pick(l, i), LevelGround.unevenness(world, l.foot, reach: 10) < 0.5 else { continue }
                 let target = float2(l.foot.x, l.foot.z) + l.arm * c.out
                 // (At its arm, along the road under it.)
                 guard let (from, way) = approach(game, l, at: target, aside: c.aside * mech.spec.radius, spec: mech.spec, along: c.out > 0 ? { abs(simd_dot($0, simd_normalize(l.arm))) < 0.1 } : nil)

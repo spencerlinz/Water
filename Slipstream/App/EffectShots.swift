@@ -5,7 +5,7 @@ import simd
 /// `--fx-shots <dir> [--only <text>] [--weather own,night] [--map <id>] [--size 960x540] [--quality 0-4]`: each effect (`Effects.swift`)
 /// by itself on Big Austin over the length of its life, a picture at each of its moments, by day and by night, with no window:
 /// `<effect>_<weather>_<moment>.png`. For judging their shape, light and timing, and what they cost: it prints how many
-/// sprites there are at each, and the median time on the GPU of ten more frames held there.
+/// sprites there are at each, and the time on the GPU of a frame held there: the quickest of forty, and what the effects add to it.
 enum EffectShots {
     struct Shot {
         var name: String
@@ -140,9 +140,17 @@ enum EffectShots {
                         build(1 / 60, 3.1 + t)
                         if moment - t < 0.1 { _ = draw() }
                     }
-                    let gpu = (0..<10).map { _ in draw() }.sorted()[5]
+                    // (With the effects and without, turn about, and the quickest of each: anything else on the GPU only ever adds.)
+                    let effectsNow = frame.fx
+                    var gpu = Double.infinity, without = Double.infinity
+                    for _ in 0..<40 {
+                        frame.fx = EffectFrame()
+                        without = min(without, draw())
+                        frame.fx = effectsNow
+                        gpu = min(gpu, draw())
+                    }
                     renderer.savePNG(to: "\(directory)/\(s.name)_\(key)_\(k).png")
-                    print(String(format: "%@ %@ %.2f s  GPU %.2f ms (%.2f without)  %d soft %d sharp %d chips %d marks", s.name.padding(toLength: 12, withPad: " ", startingAt: 0), key, moment, gpu, bare,
+                    print(String(format: "%@ %@ %.2f s  GPU %.2f ms (effects %.2f; the bare street %.2f)  %d soft %d sharp %d chips %d marks", s.name.padding(toLength: 12, withPad: " ", startingAt: 0), key, moment, gpu, gpu - without, bare,
                                  frame.fx.soft.count, frame.fx.sharp.count, frame.fx.chips.reduce(0) { $0 + $1.count }, frame.fx.marks.count))
                 }
             }

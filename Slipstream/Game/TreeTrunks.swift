@@ -54,6 +54,9 @@ enum TreeTrunks {
     /// The models are cut this high and no higher (in their units): bodies meet a trunk up to 1.9 m on the smallest
     /// tree (half size: 3.8 of the model's metres), bullets up to the species' trunk height (5 at most).
     static let cutTop: Float = 6
+    /// A bald cypress's, higher: sunk to the lowest ground round its wide foot, on a river's bank it is walked up to five
+    /// metres above that on the uphill side.
+    static let cutTopCypress: Float = 8
     /// What people bump into: the stems over the height of a body (above the root flare at the foot, which only the
     /// feet would touch): each that stands on its own, and those that fork from one at knee height or lower (a crepe
     /// myrtle's vase). A limb forking higher is passed under or through, like the leaves: a live oak's, spreading over a
@@ -134,8 +137,26 @@ enum TreeTrunks {
     /// wrapped round its cross-sections over the height of a body (`bodyLow` to `bodyHigh` above the tree's foot), and
     /// how high above the foot it starts. Stems closer together than a body is wide (`Body.halfWidth * 2`), which
     /// nobody could pass between, are one: the outline wrapped round them all.
-    static func footprint(_ t: CityTree) -> [(outline: [float2], from: Float)] {
+    static func footprint(_ t: CityTree, ground: ((Float, Float) -> Float)? = nil) -> [(outline: [float2], from: Float)] {
         guard let shape = shape(t) else { return [] }
+        // A cypress, wide at the foot and narrowing all the way up: the bark that is at the height of a body standing on the
+        // ground there, which on a bank is low on one side of the trunk and high on the other.
+        if t.kind == TreeSpecies.cypress.rawValue, let ground {
+            let m = CityModel.treeMatrix(t)
+            var stems: [(outline: [float2], from: Float)] = []
+            for (k, stem) in shape.stems.enumerated() where !shape.forked[k] {
+                var pts: [float2] = []
+                for r in stem {
+                    for p in r.outline {
+                        let w = m.transformPoint(float3(p.x, r.y, p.y)), up = w.y - ground(w.x, w.z)
+                        if up > 0.1 && up < bodyHigh { pts.append(float2(w.x, w.z)) }
+                    }
+                }
+                let h = hull(pts)
+                if h.count >= 3 { stems.append((h, 0)) }
+            }
+            if !stems.isEmpty { return stems }
+        }
         return footprint(shape, at: CityModel.treeMatrix(t), scale: t.scale)
     }
 
@@ -201,11 +222,12 @@ enum TreeTrunks {
     /// The boxes a tree's trunk collides as: each stem's footprint (`footprint`), standing from just under the ground
     /// (one that forks from another above it as well: nothing to stoop under, or for a bot's map to see a way under)
     /// to the trunk's height, as rows of boxes. Nil for a tree whose drawn trunk can't be found: its old post stands.
-    static func boxes(_ t: CityTree) -> [AABB]? {
+    static func boxes(_ t: CityTree, ground: ((Float, Float) -> Float)? = nil) -> [AABB]? {
         guard let kind = TreeSpecies(rawValue: t.kind), let trunk = kind.trunk else { return nil }
-        let stems = footprint(t)
+        let stems = footprint(t, ground: ground)
         guard !stems.isEmpty else { return nil }
-        let top = t.position.y + Swift.max(trunk.height * t.scale, bodyHigh)
+        // (A cypress's goes on over the head of anyone who could stand on the bank above it.)
+        let top = t.position.y + Swift.max(trunk.height * t.scale, bodyHigh) + (kind == .cypress ? 3 : 0)
         return World.boxes(of: stems.map { Prism(points: $0.outline, y0: t.position.y - 0.3, y1: top) })
     }
 
@@ -224,7 +246,7 @@ enum TreeTrunks {
         guard !tris.isEmpty else { return Shape(name: name, stems: [], forked: [], wood: []) }
         var top: Float = 0
         for t in tris { top = Swift.max(top, t.0.y, t.1.y, t.2.y) }
-        let count = Swift.max(1, Int((Swift.min(top, cutTop) / step).rounded(.up)))
+        let count = Swift.max(1, Int((Swift.min(top, name.contains("cypress") ? cutTopCypress : cutTop) / step).rounded(.up)))
         // Which triangles each cut crosses.
         var crossing = [[Int32]](repeating: [], count: count)
         for (i, t) in tris.enumerated() {

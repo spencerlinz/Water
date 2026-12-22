@@ -249,6 +249,29 @@ enum FloatTest {
 
         var all = PartBits()
         for b in s.buildings { for id in b.parts where id != b.foundation { all.insert(id) } }
+        // The rooms' dressing (lamps, pictures, ducts: `InteriorDressing.swift`) and the doors aren't in the map: with every
+        // building down there is none left.
+        var ok = true
+        let mesher = CityMesher(city: city)
+        func dressing(_ down: PartBits) -> (Int, float3?) {
+            var n = 0
+            var first: float3?
+            for c in city.chunks.indices {
+                var m = CityMeshData()
+                mesher.dressRooms(chunk: c, down: down, fallen: true, into: &m)
+                n += m.vertices.count
+                if first == nil, let v = m.vertices.first { first = float3(v.px, v.py, v.pz) }
+            }
+            return (n, first)
+        }
+        let (dressed, _) = dressing(PartBits()), (hanging, at) = dressing(all)
+        print("\(hanging == 0 && dressed > 0 ? "PASS" : "FAIL")  the rooms' lamps, pictures and ducts come down with them: \(hanging) of \(dressed) corners left \(at.map { "\($0)" } ?? "")")
+        if hanging != 0 || dressed == 0 { ok = false }
+        if let doors = city.doors?.doors {
+            let left = doors.filter { !all.contains($0.part) }
+            print("\(left.isEmpty ? "PASS" : "FAIL")  the doors come down with their walls: \(left.count) of \(doors.count) left \(left.first.map { "\($0.style) \($0.origin)" } ?? "")")
+            if !left.isEmpty { ok = false }
+        }
         var rng = SplitMix(seed: 7)
         var some = PartBits()
         for (bi, b) in s.buildings.enumerated() where b.bounds.min.x <= b.bounds.max.x {
@@ -270,7 +293,6 @@ enum FloatTest {
             for id in broken { feet.insert(id) }
             for id in s.graph(Int32(bi)).unsupported(down: { broken.contains($0) }) { feet.insert(id) }
         }
-        var ok = true
         for (name, down) in [("every building down to its foundation", all), ("a third of each building's parts broken, and all they held up", some),
                              ("the ground floor's walls of every building three storeys or more broken, and all they held up", feet)] {
             let there = present(items, city, s, down: down)

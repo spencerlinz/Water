@@ -1,0 +1,107 @@
+// Leaves on the city's hedges, bushes and potted plants (Engine/Grass.swift): each stands on the surface of the box or
+// dome that is the plant's body, placed from the plant and the leaf's number alone, fewer and larger further off. Lit and
+// drawn as the grass is (`blade_fs`). Taken in at the end of Vegetation.msl.
+
+struct LeafBody {
+    float4 middle;        // xyz the middle of its box (a dome: the middle of its foot), w 0 a box, 1 a dome, 2 a cylinder
+    float4 half_;         // xyz half its size (a dome: its radii), w the plant's tint
+    float4 look;          // x seed, y how many of its leaves are flowers, z sky it sees, w surface area, m2
+};
+
+vertex BladeOut leaf_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                        constant FrameUniforms &frame [[buffer(1)]],
+                        constant uint2 *blocks [[buffer(4)]],
+                        constant BladeFrame &bf [[buffer(5)]],
+                        constant LeafBody *bodies [[buffer(6)]],
+                        texture2d<float> sky [[texture(3)]]) {
+    BladeOut o;
+    o.position = float4(0.0, 0.0, -2.0, 1.0);
+    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h; o.world = 0.0;
+    LeafBody b = bodies[blocks[iid].x];
+    uint leaf = vid / 4u, k = vid % 4u;
+    uint rank = blocks[iid].y * 64u + leaf;
+    uint seed = grassMix(uint(b.look.x * 65535.0) * 747796405u + blocks[iid].x) + rank * 2654435761u;
+    float4 h = grassRand(seed), q = grassRand(seed ^ 0x5bd1e995u), r = grassRand(seed ^ 0x2545F491u);
+    float3 e = b.half_.xyz;
+    float3 p, n;
+    if (b.middle.w > 0.5 && b.middle.w < 1.5) {
+        // Even over a dome's upper half.
+        float cy = h.x, ring = sqrt(max(0.0, 1.0 - cy * cy));
+        float3 d = float3(cos(h.y * 6.2832) * ring, cy, sin(h.y * 6.2832) * ring);
+        p = b.middle.xyz + d * e;
+        n = normalize(d / max(e, 0.02));
+    } else {
+        float ax = e.z * e.y, az = e.x * e.y, ay = e.x * e.z;
+        float pick = h.z * (2.0 * ax + 2.0 * az + ay);
+        float2 u = h.xy * 2.0 - 1.0;
+        if (pick < 2.0 * ax) { n = float3(pick < ax ? -1.0 : 1.0, 0, 0); p = float3(n.x * e.x, u.y * e.y, u.x * e.z); }
+        else if (pick < 2.0 * (ax + az)) { n = float3(0, 0, pick - 2.0 * ax < az ? -1.0 : 1.0); p = float3(u.x * e.x, u.y * e.y, n.z * e.z); }
+        else { n = float3(0, 1, 0); p = float3(u.x * e.x, e.y, u.y * e.z); }
+        // Its edges are clipped round, not cut square.
+        float3 edge = smoothstep(e - 0.12, e, abs(p)) * sign(p);
+        n = normalize(n + edge * 0.7);
+        p -= edge * 0.02;
+        p += b.middle.xyz;
+    }
+    float dist = length(p - frame.cameraPos), seen = dist * bf.reach.z;
+    if (dist > bf.reach.y) return o;
+    if (hexRuin(p, frame) > 0.3) return o;
+    float thin = min(1.0, pow(bf.density.y / max(seen, 0.01), 1.6));
+    float count = bf.density.x * b.look.w * thin;
+    float keep = saturate((count - float(rank)) / (0.25 * count)) * smoothstep(bf.reach.y, bf.reach.x, dist);
+    if (keep <= 0.0) return o;
+
+    uint tint = uint(b.half_.w);
+    // Mostly lying shingled on the surface, tips out and up; a few shoots the shears missed.
+    float shoot = step(0.965, q.w);
+    float size = mix(0.030, 0.052, q.x) * (tint == 9u ? 1.1 : 1.0);
+    float slim = tint == 9u ? 0.22 : 0.52;
+    float grow = max(1.0, seen / bf.density.y);
+    size = max(size * sqrt(bf.density.z) * pow(grow, 0.8), bf.density.w * seen * 1.2) * keep;
+    float3 up = float3(0, 1, 0);
+    float3 t1 = normalize(cross(abs(n.y) > 0.9 ? float3(1, 0, 0) : up, n)), t2 = cross(n, t1);
+    float ang = q.y * 6.2832;
+    float3 flat_ = t1 * cos(ang) + t2 * sin(ang);
+    float3 along = normalize(flat_ * 0.8 + n * mix(0.25, 1.1, h.w) + up * 0.45 + n * shoot * 1.5);
+    float3 across = normalize(cross(along, n) + flat_.zxy * (q.z - 0.5) * 0.6 + float3(1e-3, 0, 0));
+    float lift = mix(-0.012, 0.030, r.x) + shoot * 0.05 * r.y;
+    float wind = grassWind(p.xz, h.w, bf) * 0.010;
+    float3 root = p + n * lift + float3(bf.wind.x, 0.0, bf.wind.y) * wind * (1.0 + 4.0 * shoot);
+    // A leaf: stalk end, its two sides, its tip; folded a little along the middle.
+    float3 v = k == 0u ? float3(0.0) : (k == 3u ? along * size : along * size * 0.45 + across * (size * slim * 0.5 * (k == 1u ? -1.0 : 1.0)));
+    float3 face = normalize(cross(across, along));
+    if (dot(face, n) < 0.0) face = -face;
+    if (k == 1u || k == 2u) v += face * size * 0.08;
+    float3 world = root + v;
+    o.position = frame.viewProj * float4(world, 1.0);
+    float3 N = normalize(face + n * 0.7 + across * (k == 1u ? -0.35 : (k == 2u ? 0.35 : 0.0)));
+    float far = smoothstep(5.0, 30.0, seen);
+    o.n = normalize(mix(N, n, far * 0.7));
+
+    float3 a = abs(n);
+    float2 pp = a.y > max(a.x, a.z) ? p.xz : (a.x > a.z ? p.zy : p.xy);
+    float bough = weatherNoise(pp * 3.1 + 7.0) * 0.6 + weatherNoise(pp * 9.0 + 3.0) * 0.4;
+    float3 col = leafTone(tint) * mix(0.7, 1.35, bough) * mix(0.72, 1.35, r.z);
+    // New growth is yellower; an old leaf now and then is brown.
+    col = mix(col, col * float3(1.9, 1.5, 0.8), max(shoot * 0.7, smoothstep(0.8, 1.0, r.w) * 0.6));
+    if (r.y > 0.985) col = float3(0.17, 0.10, 0.045);
+    float through = 0.9;
+    if (q.z < b.look.y) {
+        // In flower: lantana and roses.
+        float s = b.look.x;
+        col = s < 0.35 ? mix(float3(0.62, 0.20, 0.05), float3(0.70, 0.46, 0.06), r.z) : (s < 0.7 ? mix(float3(0.52, 0.08, 0.16), float3(0.62, 0.22, 0.28), r.z) : float3(0.62, 0.60, 0.52));
+        through = 0.5;
+    }
+    if (frame.weather.x > 0.0) col *= mix(1.0, 0.68, frame.weather.x);
+    float ao = mix(0.35, 1.0, saturate((lift + 0.012) / 0.03)) * mix(0.65, 1.0, bough) * (k == 0u ? 0.55 : 1.0);
+    ao = mix(ao, 1.0, far * 0.5);
+    // Its foot is in the dark by the ground.
+    float sun = mix(ao, 1.0, 0.3);
+    o.world = world + n * 0.03;
+    float3 light = skyAmbient(normalize(n + up * 0.4), sky) * frame.ambient * ao * b.look.z;
+    if (frame.lampInfo.x > 0.0 || frame.torchInfo.x > 0.0) light += grassLamps(world, o.n, frame) * M_PI_F * ao;
+    o.albedo = half4(half3(col), half(through * (1.0 - 0.5 * far)));
+    o.light = half4(half3(light), half(sun));
+    o.view = half4(half3(normalize(frame.cameraPos - world)), half(fogAmount(world, dist, frame)));
+    return o;
+}

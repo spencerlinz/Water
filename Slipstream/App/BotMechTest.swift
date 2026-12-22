@@ -78,10 +78,7 @@ enum BotMechTest {
             return t
         }
         /// A station with open street in front of it, away from the parked crowd.
-        let station = r.stations.filter { st in
-            length(st.pos - parking) > 300 && nav.passable(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 14)
-                && map.world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: float3(sin(st.yaw), 0, cos(st.yaw)), maxT: 40) == nil
-        }.first ?? r.stations[0]
+        let station = LevelGround.station(r, near: -600, -1640)!
         let front = float3(sin(station.yaw), 0, cos(station.yaw))
 
         // A bot with the money buys a mech and climbs in.
@@ -133,11 +130,14 @@ enum BotMechTest {
             for k in 0..<32 {
                 let side: Float = k % 2 == 0 ? 1 : -1
                 let ang: Float = ahead + Float((k + 1) / 2) * side * (2 * Float.pi / 32)
-                let q = p + float3(cos(ang), 0, sin(ang)) * d
+                var q = p + float3(cos(ang), 0, sin(ang)) * d
+                // (Up or down the street: on the ground there, no further from the mech's level than a street climbs.)
+                let land = map.world.terrain?.height(q.x, q.z) ?? p.y, hill = level < 3 ? 0 : d * 0.15
+                if hill > 0, abs(land - p.y) < hill { q.y = land }
                 let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
                 // Near the mech's own level (`level`: for someone to be reached on foot, not up on a ledge a bot can't
                 // climb), and dry.
-                guard abs(g - p.y) < level, map.world.waterLevel(q.x, q.z) == nil else { continue }
+                guard abs(g - p.y) < level || (hill > 0 && abs(g - q.y) < 0.5 && abs(land - p.y) < hill), map.world.waterLevel(q.x, q.z) == nil else { continue }
                 let pivot = Mech.viewPivot(of: m, yaw: atan2(-(q.x - p.x), -(q.z - p.z)))
                 // (Where the pilot has to see it, from its own eyes: past the street's trees too.)
                 if let h = seeHeight, !map.world.canSee(pilot.eye, float3(q.x, g + h, q.z)) { continue }
@@ -327,6 +327,9 @@ enum BotMechTest {
 
         // Buying back: the player, at a station, a squadmate who is out.
         for s in fighters { s.brain = nil }
+        // (Squads wiped above were stood up again for the next check, and the match counts each wipe: counted afresh, or it
+        // ends here with most of them on their feet.)
+        r.squadsLeft = Set(fighters.map(\.squad)).count
         let mine = fighters.filter { $0.squad == me.squad && $0 !== me }
         let gone = mine[0]
         gone.brain = BotBrain(soldier: gone)
@@ -383,7 +386,21 @@ enum BotMechTest {
             buyer.money = 2500
             let boughtBefore = r.statsBought[.buyBack] ?? 0
             game.kill(me, by: nil, weapon: "test", headshot: false)
-            let tBack = step(90) { me.alive }
+            var said: [String] = [], nextSay: Float = 0, clock: Float = 0
+            let tBack = step(90) {
+                clock += 1 / 60
+                if clock >= nextSay {
+                    nextSay += 10
+                    said.append(String(format: "     %.0f s: soldier %d %@ at (%.0f %.0f %.0f), %.0f m from the station, tags %d, %@; match %@ over %d time %.1f, squads standing %@, money %d", clock, buyer.id, buyer.alive ? "alive" : "dead",
+                                       buyer.pos.x, buyer.pos.y, buyer.pos.z, length(buyer.pos - station.pos), buyer.kit.tags.count, buyer.brain?.royaleMind.mode ?? "no mind",
+                                       "\(game.phase)", game.matchOver ? 1 : 0, r.time, "\(Set(fighters.filter { $0.alive && !$0.kit.downed }.map(\.squad)).sorted())", buyer.money))
+                }
+                return me.alive
+            }
+            if !me.alive {
+                said.forEach { print($0) }
+                for i in r.tagLoot where r.loot[i].count == me.id && !r.loot[i].taken { print("     the tag lies at \(r.loot[i].pos), they fell at \(me.pos)") }
+            }
             check("a bot squadmate fetches the player's tag, goes to a station and buys them back", me.alive && me.moveState == .skydive && r.statsBought[.buyBack] == boughtBefore + 1,
                   String(format: "%.0f s, notice %@, alive %d, state %@, buyer $%d", tBack, game.royaleNotice?.title ?? "-", me.alive ? 1 : 0, "\(me.moveState)", buyer.money))
             buyer.brain = nil

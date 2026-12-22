@@ -616,7 +616,7 @@ enum CollapseTest {
                     let at = c + o * (half + out)
                     if mech {
                         let g = game.mechGround(float3(at.x, bd.base + 3, at.z))
-                        if abs(g - bd.base) < 0.8, !game.mechBlocked(float3(at.x, g, at.z), Mech.Kind.anvil.spec) { return (float3(at.x, g, at.z), side) }
+                        if abs(g - bd.base) < 2.5, !game.mechBlocked(float3(at.x, g, at.z), Mech.Kind.anvil.spec) { return (float3(at.x, g, at.z), side) }
                     } else {
                         let g = world.groundHeight(at: float3(at.x, bd.base + 2, at.z), radius: 0.3)
                         if abs(g - bd.base) < 0.8, !world.overlaps(body(float3(at.x, g, at.z))) { return (float3(at.x, g, at.z), side) }
@@ -804,7 +804,7 @@ enum CollapseTest {
                 let half = abs(o.x) > 0.5 ? (bd.x1 - bd.x0) * 0.5 : (bd.z1 - bd.z0) * 0.5
                 let at = c + o * (half + 18)
                 let g = game.mechGround(float3(at.x, bd.base + 3, at.z))
-                guard abs(g - bd.base) < 1.5, !game.mechBlocked(float3(at.x, g, at.z), m.spec) else { continue }
+                guard abs(g - bd.base) < 0.8, LevelGround.unevenness(world, at, reach: 20) < 1.5, !game.mechBlocked(float3(at.x, g, at.z), m.spec) else { continue }
                 tried += 1
                 m.pos = float3(at.x, g, at.z)
                 m.vel = .zero
@@ -816,8 +816,17 @@ enum CollapseTest {
                 let tr = game.sylvaraTrace(m, game.pose(of: m))
                 if tr.pierced.count == Mech.sniperWalls, tr.wall != nil,
                    tr.pierced.allSatisfy({ game.planHole(at: $0.position, normal: $0.normal, kind: WallHole.laser) != nil }) {
-                    shot = (target, tr.pierced)
-                    break aim
+                    // (With a metre to spare: it comes a little off the line as it fires.)
+                    let sure = [float3(0, 1, 0), float3(0, -1, 0), float3(o.z, 0, o.x), -float3(o.z, 0, o.x)].allSatisfy { off in
+                        for _ in 0..<10 { tick(aimAt(target + off)) }
+                        m.states.rifleUp = 1
+                        return game.sylvaraTrace(m, game.pose(of: m)).pierced.count == Mech.sniperWalls
+                    }
+                    for _ in 0..<10 { tick(aimAt(target)) }
+                    if sure {
+                        shot = (target, tr.pierced)
+                        break aim
+                    }
                 }
                 if tried > 80 { break aim }
             }

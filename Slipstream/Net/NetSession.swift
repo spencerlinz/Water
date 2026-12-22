@@ -670,7 +670,7 @@ final class NetHost {
                 // And what has been destroyed: cars blown up, holes in walls.
                 let destroyed = game.destructionRecords
                 packets = LootSyncPacket.parts(matchId: matchId, seq: seq, items: items, wrecks: destroyed.wrecks, holes: destroyed.holes,
-                                               buildings: game.collapseRecords, doors: game.doorRecords).map { $0.encode() }
+                                               buildings: game.collapseRecords, doors: game.doorRecords, glass: game.glassRecords).map { $0.encode() }
             }
             for data in packets ?? [] { server.send(data, to: peer) }
         }
@@ -1057,6 +1057,7 @@ final class NetGameClient {
             // And what of the buildings had come down, lying as it lies (the loot that fell with it after).
             game.applyCollapseRecords(parts.flatMap(\.buildings))
             game.applyDoorRecords(parts.flatMap(\.doors))
+            game.applyGlassRecords(parts.flatMap(\.glass))
             let items = parts.flatMap(\.items).sorted { $0.index < $1.index }
             for it in items {
                 guard let type = LootType(rawValue: Int(it.type)) else { continue }
@@ -1849,12 +1850,13 @@ extension Game {
         case let .shot(id, weapon, muzzle, end):
             // The player's own mech's cannon is fired on the host: heard here as its rounds come back.
             if Int(id) == you, let s = soldier(id), s.mechID != nil {
+                if let m = mech(piloting: s) { presentMechRound(m, from: muzzle, to: end) }
                 onSound?(mech(piloting: s)?.isPhasm == true ? .shot(.fifty, muzzle, own: true) : .mechCannon(muzzle, own: true))
                 return
             }
             // Someone else's bullet, drawn on its way (`Bullets.swift`); this player's own is drawn as they fire.
             guard Int(id) != you, let s = soldier(id), let kind = WeaponKind(rawValue: Int(weapon)) else { return }
-            showBullet(kind, muzzle: muzzle, toward: end, squad: s.squad)
+            if let m = s.mechID == nil ? nil : mech(piloting: s) { presentMechRound(m, from: muzzle, to: end) } else { showBullet(kind, muzzle: muzzle, toward: end, squad: s.squad) }
             // A mech's cannon has its own sound (`Audio.swift`).
             let pistol = s.mechID != nil && mech(piloting: s)?.isPhasm == true
             onSound?(pistol ? .shot(.fifty, muzzle, own: false) : s.mechID != nil ? .mechCannon(muzzle, own: false) : .shot(kind, s.pos, own: false))
@@ -1946,7 +1948,7 @@ extension Game {
                 break
             }
             if id == Game.rockDustID {
-                rockBurst(at: pos, dir: float3(0, 1, 0), brick: Game.brickAt(pos), big: false)
+                rockBurst(at: pos, dir: float3(0, 1, 0), brick: brickAt(pos), big: false)
                 break
             }
             // PHASM's cluster splitting: a pop, its bomblets told of as they're thrown.
@@ -2031,6 +2033,8 @@ extension Game {
             applyDoorEvent(k, state)
         case let .doorBroken(k, gone):
             applyDoorBroken(Int32(k), gone: gone, animate: true)
+        case let .glassBroken(ks, from):
+            for k in ks where k < UInt32(Int32.max) { applyGlassBroken(Int32(k), from: from) }
         case let .barrelBlown(prop, pos):
             if removeBarrel(prop: Int(prop)) { presentBarrelBlast(at: pos) }
         case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):

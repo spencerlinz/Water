@@ -136,6 +136,10 @@ final class HUD {
         let W = ui.size.x, H = ui.size.y
         let a = saturate((HUD.badgeTime - badgeAge) * 2.5) * saturate(badgeAge * 6)
         let c = b.tier.color
+        if squadOnShow {
+            drawUnderSquad(ui, over: "\(b.tier.title) BADGE  \(b.mode.title)", title: b.name, note: b.how, color: float3(c.x, c.y, c.z), a)
+            return
+        }
         let y = H * 0.33
         let wide = Swift.max(520, ui.measure(b.name, size: 54) + 80, ui.measure(b.how, size: 18) + 60)
         ui.rect(W * 0.5 - wide / 2, y - 12, wide, 126, float4(0.02, 0.02, 0.03, 0.78 * a))
@@ -143,6 +147,22 @@ final class HUD {
         ui.text("\(b.tier.title) BADGE  \(b.mode.title)", W * 0.5, y, size: 17, color: float4(c.x, c.y, c.z, a), align: .center)
         ui.text(b.name, W * 0.5, y + 22, size: 54, color: float4(c.x, c.y, c.z, a), align: .center)
         ui.text(b.how, W * 0.5, y + 84, size: 18, color: float4(1, 1, 1, 0.9 * a), align: .center)
+    }
+
+    /// The squad is on show at a royale's end: nothing is drawn over them.
+    private var squadOnShow: Bool { game.matchOver && showcase != nil }
+
+    /// What was just earned while the squad is on show: one strip along the very bottom, under their names.
+    private func drawUnderSquad(_ ui: UIBatch, over: String, title: String, note: String, color: float3, _ a: Float) {
+        let W = ui.size.x, y = ui.size.y - 64
+        let big = ui.measure(title, size: 30), small = ui.measure(note, size: 16), gap: Float = note.isEmpty ? 0 : 18
+        let wide = Swift.max(big + gap + small, ui.measure(over, size: 13)) + 56
+        ui.rect((W - wide) * 0.5, y, wide, 58, float4(0.02, 0.02, 0.03, 0.8 * a))
+        ui.rect((W - wide) * 0.5, y, wide, 3, float4(color, a))
+        ui.text(over, W * 0.5, y + 7, size: 13, color: float4(color, a), align: .center)
+        let x = (W - big - gap - small) * 0.5
+        ui.text(title, x, y + 22, size: 30, color: float4(color, a))
+        ui.text(note, x + big + gap, y + 32, size: 16, color: float4(1, 1, 1, 0.9 * a))
     }
 
     /// Someone else in the match reached level 100.
@@ -213,10 +233,15 @@ final class HUD {
         careerWait = waiting && centreBusy ? careerWait + dt : 0
         if centreBusy && careerWait < HUD.careerWaitMax { return }
         drawBadge(ui, dt: dt)
-        guard var banner = careerBanner else { return }
+        // (While the squad is on show there is one strip under them, a badge's first.)
+        guard var banner = careerBanner, !(squadOnShow && !badgeQueue.isEmpty) else { return }
         banner.age += dt
         careerBanner = banner.age > 5.5 ? nil : banner
         let a = saturate((5.5 - banner.age) * 2) * saturate(banner.age * 6)
+        if squadOnShow {
+            drawUnderSquad(ui, over: "", title: banner.title, note: banner.sub, color: gold, a)
+            return
+        }
         // A long line, someone's name in it, is drawn smaller to fit.
         let size = Swift.min(60, 60 * 900 / Swift.max(ui.measure(banner.title, size: 60), 1))
         let wide = Swift.max(620, ui.measure(banner.title, size: size) + 60)
@@ -1271,7 +1296,7 @@ final class HUD {
             timeText = clock(game.timeLeft)
         }
         if territory && game.phase != .freeze {
-            // No clock: the points are the clock. How many areas each side holds, which is how fast the other's drain.
+            // No clock: the points are the clock. How many areas each side holds; only all of them drains the other's.
             let held = [0, 1].map { t in game.areaOwner.filter { $0 == t }.count }
             timeText = "\(held[0]) : \(held[1])"
             timeColor = float4(1, 1, 1, 0.75)
@@ -1488,7 +1513,7 @@ final class HUD {
         func at(_ q: float3) -> float2 { float2(ox + (q.x - area.min.x) * scale, oy + (q.z - area.min.z) * scale) }
         ui.rect(ox - 14, oy - 62, w + 28, h + 118, float4(0.03, 0.04, 0.05, 0.86))
         ui.frame(ox - 14, oy - 62, w + 28, h + 118, 2, float4(1, 1, 1, 0.18))
-        ui.text("BACK IN \(Int(ceil(Swift.max(game.waveTimer, 0))))", ui.size.x / 2, oy - 54, size: 34, color: white, align: .center)
+        ui.text("BACK IN \(Int(ceil(game.backIn(p.team, deadFor: deadFor))))", ui.size.x / 2, oy - 54, size: 34, color: white, align: .center)
         drawMapLines(ui, scale: scale, at: at)
         for b in game.map.boxes where standsAsWall(b) {
             let a = at(b.box.min), c = at(b.box.max)

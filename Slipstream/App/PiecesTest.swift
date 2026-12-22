@@ -246,7 +246,7 @@ enum PiecesTest {
             let long = Swift.max(z.x, z.z), short = Swift.min(z.x, z.z)
             return s.material(pid(b)) == .concrete && long > 2.5 && long < 4.2 && short < 0.9 && z.y > 0.6 && z.y < 1.4
         }
-        if let b = firstAimable(jerseys) {
+        if let b = firstAimable(jerseys, where: { LevelGround.unevenness(world, mid(bounds($0)), reach: 20) < 0.5 }) {
             let n = rockets(b)
             check("a jersey barrier takes a rocket or two", n.map { (1...2).contains($0) } ?? false,
                   "\(n.map(String.init) ?? "more than 10") rockets; health \(Int(Game.health(of: pid(b), in: s)))")
@@ -354,6 +354,102 @@ enum PiecesTest {
             }
         }
         if !walked { check("a ring of cover with clear ground either side for a mech to walk through", false) }
+
+        // MARK: things a mech walks over stay what they were, in pieces
+
+        // With a SEEKER in the match (it is what boulders lie about for). One of each kind of prop standing on its own,
+        // and cover of each material: each walked over in turn, and what is left of it looked at as it bursts and when
+        // it has settled.
+        do {
+            var seen: [String: Int] = [:]
+            var walkOver: [(b: Int32, what: String)] = []
+            for b in pieces where !isDown(b) && s.lights.light(ofBuilding: b) == nil {
+                let q = bounds(b), c = mid(q)
+                // (Where a mech has room to stand.)
+                guard q.min.x <= q.max.x, !game.mechBlocked(float3(c.x, ground(c), c.z)), abs(game.mechGround(float3(c.x, ground(c) + 3, c.z)) - ground(c)) < 1, q.min.y < ground(c) + 0.3, LevelGround.unevenness(world, c, reach: 5) < 1.5 else { continue }
+                let alone = city.partSolids[pid(b)] == nil
+                let what = alone ? (s.riderProps[pid(b)] ?? []).first.map { city.propModels[Int(city.props[Int($0)].model)] } : String(describing: s.material(pid(b)))
+                guard let what, seen[what, default: 0] < 2 else { continue }
+                seen[what, default: 0] += 1
+                walkOver.append((b, what))
+            }
+            var stood: [String] = [], boulders: [String] = [], foreign: [String] = [], tooBig: [String] = [], alike: [String] = [], empty: [String] = []
+            var settled = 0, off: [String] = [], moving = 0
+            for (b, what) in walkOver where !isDown(b) {
+                let id = pid(b), q = bounds(b), c = mid(q)
+                game.collapse.debris.removeAll()
+                game.collapse.lumps.removeAll()
+                // (However long this takes: nothing is smashed once a match is over.)
+                r.phase = .live
+                // (A new one each time: one left empty doesn't last.)
+                game.mechSerial += 1
+                let sk = Mech(id: game.mechSerial, owner: me.id, squad: me.squad, at: float3(c.x, game.mechGround(float3(c.x, ground(c) + 3, c.z)), c.z), yaw: 0, kind: .seeker)
+                sk.dropT = 0
+                sk.health = sk.spec.maxHealth
+                game.mechs.append(sk)
+                defer { game.mechs.removeAll { $0 === sk } }
+                for _ in 0..<6 where !isDown(b) { tick() }
+                guard isDown(b) else {
+                    stood.append(String(format: "%@ (%.1f, %.1f to %.1f; mech %.1f, %.1f m off, the match %@)", what, ground(c), q.min.y, q.max.y, sk.pos.y, length(float2(sk.pos.x - c.x, sk.pos.z - c.z)), "\(r.phase)"))
+                    continue
+                }
+                game.mechs.removeAll { $0 === sk }     // (Out of the way of what is left.)
+                if !game.collapse.lumps.isEmpty { boulders.append(what) }
+                // Its neighbours may have gone with it: only what this one was made of is its own.
+                let near = pieces.filter { isDown($0) && Game.near(bounds($0), c, sk.spec.radius + 4) }
+                var mats = Set<PieceSound>(), own = Set<Int32>()
+                for n in near {
+                    mats.insert(PieceSound(s.material(pid(n))))
+                    for i in s.boxes(of: n, in: city)[pid(n)] ?? [] { mats.insert(PieceSound(city.boxes[Int(i)].mat)) }
+                    own.formUnion(s.riderProps[pid(n)] ?? [])
+                }
+                let most = near.map { length(size(bounds($0))) }.max() ?? length(size(q))
+                let bits = game.collapse.debris
+                if bits.isEmpty && !CityModel.scanned.keys.contains(what) { empty.append(what) }
+                for d in bits {
+                    if d.prop >= 0 {
+                        if !own.contains(d.prop) { foreign.append(what) }
+                    } else {
+                        let out = PieceSound(CityMat(rawValue: UInt8(d.info & 0xFF)) ?? .concrete), core = PieceSound(CityMat(rawValue: UInt8(d.core & 0xFF)) ?? .concrete)
+                        if !mats.contains(out) || core != out { foreign.append(what) }
+                    }
+                    if length(d.half) * 2 * d.scale > most * 1.15 + 0.05 { tooBig.append(what) }
+                }
+                let cut = bits.filter { $0.prop < 0 && !$0.fine }
+                if cut.count > 5 {
+                    // (The most there are of any one shape and size.)
+                    var same: [String: Int] = [:]
+                    for d in cut { same["\(SIMD3<Int32>(d.half * 500)) \(d.shape) \(d.variant)", default: 0] += 1 }
+                    let most = same.values.max() ?? 0
+                    if cut.contains(where: { $0.shape == .box }) || most > Swift.max(4, cut.count / 8) { alike.append("\(what) (\(most) the same of \(cut.count))") }
+                }
+                step(6)
+                for d in game.collapse.debris {
+                    guard d.rest > 0 else { moving += 1; continue }
+                    // Its lowest point, against the ground right under that point.
+                    var low = float3(0, .greatestFiniteMagnitude, 0)
+                    let h = d.half * d.scale
+                    let points = d.shape == .prop || d.shape == .box
+                        ? (0..<8).map { float3($0 & 1 == 0 ? -1 : 1, $0 & 2 == 0 ? -1 : 1, $0 & 4 == 0 ? -1 : 1) } : BrokenShape.shape(d.shape, d.variant).points
+                    for p in points {
+                        let w = d.pos + d.rot.act(p * h)
+                        if w.y < low.y { low = w }
+                    }
+                    let gap = low.y - world.groundHeight(at: low + float3(0, 0.3, 0), radius: 0)
+                    settled += 1
+                    if gap > 0.04 || gap < -0.12 { off.append(String(format: "%@ %.2f", what, gap)) }
+                }
+            }
+            func some(_ l: [String]) -> String { l.isEmpty ? "" : ": " + Set(l).sorted().prefix(40).joined(separator: ", ") }
+            print("    walked over by a SEEKER: \(walkOver.count) kinds; left standing \(stood.count)\(some(stood)); with nothing to show \(empty.count)\(some(empty))")
+            check("a SEEKER walking over a thing leaves no boulder where it was", walkOver.count > 15 && stood.isEmpty && boulders.isEmpty,
+                  "\(boulders.count) of \(walkOver.count) did\(some(boulders))")
+            check("what is left of it is of itself, inside and out: its own model, or what it was made of", foreign.isEmpty && empty.isEmpty, "\(foreign.count) bits aren't\(some(foreign))")
+            check("no bit of it is bigger than it was", tooBig.isEmpty, "\(tooBig.count) are\(some(tooBig))")
+            check("it breaks unevenly, not into boxes all alike", alike.isEmpty, some(alike))
+            check("and its pieces come to rest on the ground, not over it or sunk in it", settled > 100 && off.count * 33 < settled && moving * 50 < settled,
+                  "\(off.count) of \(settled) are off\(some(off)); \(moving) still moving")
+        }
 
         // A boxcar standing: a mech neither stands on it nor is stopped by it, on any Mac (it smashes it, on the host).
         if let car = cars.first(where: { !isDown($0) }) {

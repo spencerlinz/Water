@@ -1,0 +1,64 @@
+// Hedges, bushes and potted plants are boxes and domes of leaves. From afar this is what they are painted with; close up
+// real leaves stand on them (Gfx/Leaves.msl), in the same colours. Taken in by Shaders.msl ahead of `cityShade`.
+
+// The leaves' colour by the plant's tint (`CityTint`): dark clipped box and yaupon, fresh lawn-green shoots, grey-green
+// rosemary and cedar, straw.
+static float3 leafTone(uint tint) {
+    if (tint == 9u) return float3(0.082, 0.104, 0.060);
+    if (tint == 2u || tint == 14u) return float3(0.088, 0.128, 0.030);
+    if (tint == 3u || tint == 15u) return float3(0.260, 0.215, 0.110);
+    return float3(0.052, 0.086, 0.024);
+}
+
+static float2 leafHash(int2 c, uint salt) {
+    uint h = uint(c.x) * 0x8da6b343u ^ uint(c.y) * 0xd8163841u ^ salt * 0xcb1ab31fu;
+    h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
+    return float2(float(h & 0xFFFFu), float(h >> 16)) / 65536.0;
+}
+
+static void leafSkin(thread float3 &albedo, thread float3 &N, thread float &rough, thread float &occl, thread float &specular,
+                     float3 world, float3 Ng, uint tint, constant FrameUniforms &frame) {
+    float3 a = abs(Ng);
+    float2 p = a.y > max(a.x, a.z) ? world.xz : (a.x > a.z ? world.zy : world.xy);
+    float dist = length(frame.cameraPos - world);
+    // Boughs: a hand's breadth or two, some in the light and some behind.
+    float bough = weatherNoise(p * 3.1 + 7.0) * 0.6 + weatherNoise(p * 9.0 + 3.0) * 0.4;
+    float3 col = leafTone(tint) * mix(0.55, 1.35, bough);
+    col = mix(col, col * float3(1.45, 1.18, 0.7), smoothstep(0.55, 0.85, weatherNoise(p * 0.9 + 19.0)) * 0.5);
+    // The leaves themselves, while they are bigger than a pixel.
+    float sharp = 1.0 - smoothstep(7.0, 26.0, dist);
+    if (sharp > 0.0) {
+        float2 g = p / 0.042;
+        float2 c = floor(g);
+        // Leaf over leaf, each a pointed oval turned its own way: of those over a point, the one on top.
+        float top = 0.0, fold = 0.0, h = 0.0;
+        float2 lean = 0.0;
+        for (int j = -1; j <= 1; ++j) {
+            for (int i = -1; i <= 1; ++i) {
+                int2 q = int2(c) + int2(i, j);
+                float2 r = leafHash(q, 1u), k = leafHash(q, 2u);
+                float2 at = g - float2(q) - r;
+                float2 d = float2(cos(k.x * 6.2832), sin(k.x * 6.2832));
+                float u = dot(at, d) / 0.88, v = (at.x * d.y - at.y * d.x) / 0.46;
+                float in_ = 1.0 - u * u - abs(v);
+                float high = in_ > 0.0 ? 0.2 + k.y + 0.25 * in_ : 0.0;
+                if (high > top) {
+                    top = high;
+                    h = fract(k.y * 7.7 + r.x);
+                    fold = abs(v) < 0.09 ? 0.25 : 0.0;
+                    lean = (leafHash(q, 3u) - 0.5) * 1.5 + float2(d.y, -d.x) * (v < 0.0 ? -0.35 : 0.35);
+                }
+            }
+        }
+        col *= mix(1.0, top > 0.0 ? mix(0.42, 1.25, saturate(top * 0.8)) * mix(0.72, 1.32, h) * (1.0 + fold) : 0.10, sharp);
+        float3 u = a.y > 0.7 ? float3(1, 0, 0) : float3(0, 1, 0);
+        float3 t1 = normalize(cross(u, Ng)), t2 = cross(Ng, t1);
+        N = normalize(Ng + (t1 * lean.x + t2 * lean.y) * 0.8 * sharp);
+    } else {
+        N = Ng;
+    }
+    albedo = col;
+    rough = 0.85;
+    specular = 0.4;
+    occl = mix(0.45, 1.0, bough);
+}

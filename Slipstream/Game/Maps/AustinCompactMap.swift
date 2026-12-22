@@ -36,7 +36,8 @@ struct AustinPlan {
     var river: [float2]
     var creek: [float2]
     var pool: (x0: Float, x1: Float, z0: Float, z1: Float, level: Float)
-    var height: (Float, Float) -> Float
+    /// What is cut into the land last: ramps, canyon, river, pool.
+    var carve: (_ land: Float, _ x: Float, _ z: Float) -> Float
 
     /// The north edge of the campus's halls and of the shops on the Drag; where South Congress's shops end.
     var campusNorth: Float
@@ -84,7 +85,7 @@ struct AustinPlan {
     static let full = AustinPlan(
         kind: .full, name: "austin", half: 2048,
         playable: AABB(min: float3(-1900, 0, -1900), max: float3(1900, 0, 1900)),
-        river: AustinLand.fullRiver, creek: AustinLand.fullCreek, pool: AustinLand.fullPool, height: { AustinLand.height($0, $1) },
+        river: AustinLand.fullRiver, creek: AustinLand.fullCreek, pool: AustinLand.fullPool, carve: { AustinLand.carve($0, $1, $2) },
         campusNorth: -1460, dragNorth: -1480, socoEnd: 1880,
         zilker: (-1130, -640, 480, 990), zilkerOpen: (-1020, -760, 540, 760), zilkerTrees: 260,
         parkPOIs: [("Zilker Park", float2(-880, 640), 260, 1), ("Barton Springs", float2(-940, 815), 110, 1)],
@@ -102,7 +103,7 @@ struct AustinPlan {
     static let compact = AustinPlan(
         kind: .compact, name: "austin-compact", half: 1536,
         playable: AABB(min: float3(AustinCompactLand.box.x0, 0, AustinCompactLand.box.z0), max: float3(AustinCompactLand.box.x1, 0, AustinCompactLand.box.z1)),
-        river: AustinCompactLand.river, creek: AustinCompactLand.creek, pool: AustinCompactLand.pool, height: { AustinCompactLand.height($0, $1) },
+        river: AustinCompactLand.river, creek: AustinCompactLand.creek, pool: AustinCompactLand.pool, carve: { AustinCompactLand.carve($0, $1, $2) },
         campusNorth: -1250, dragNorth: -1240, socoEnd: 790,
         zilker: (-605, -186, 478, 795), zilkerOpen: (-556, -296, 465, 685), zilkerTrees: 110,
         parkPOIs: [("Zilker Park", float2(-420, 590), 190, 1), ("Barton Springs", float2(-476, 740), 90, 1)],
@@ -153,10 +154,6 @@ enum AustinCompactLand {
     /// Barton Springs, moved with Zilker.
     static let pool = (x0: Float(-546), x1: Float(-406), z0: Float(725), z1: Float(755), level: Float(9.2))
 
-    static func calm(_ x: Float, _ z: Float) -> Float {
-        1 - 0.8 * Swift.max(AustinLand.rect(x, z, -650, 620, -1000, 260, 120), AustinLand.rect(x, z, 610, 1060, -1300, -1030, 80))
-    }
-
     static func bankSlope(_ x: Float, _ z: Float) -> Float {
         var s: Float = 0.35
         s = s + (0.12 - s) * AustinLand.rect(x, z, -420, -40, 380, 600, 60)
@@ -165,28 +162,10 @@ enum AustinCompactLand {
         return s
     }
 
-    static func height(_ x: Float, _ z: Float) -> Float {
+    /// As `AustinLand.carve`.
+    static func carve(_ land: Float, _ x: Float, _ z: Float) -> Float {
         let L = AustinLand.self
-        var h: Float = z < 450 ? 17 - 0.0035 * z : 15.4 + (z - 450) * 0.022
-        h += 14 * L.gauss(x, z, 0, -790, 230)
-        h += 5 * L.gauss(x, z, 0, -1250, 380)
-        h += 12 * L.gauss(x, z, 400, 760, 230)
-        // The west: hill country rising from Lamar, Mount Bonnell over the river, the greenbelt's hills to the south-west.
-        let wf = smoothstep(-600, -980, x)
-        if wf > 0 { h += (26 + 36 * Noise.fbm(x / 520, z / 520, octaves: 4, seed: 3)) * wf }
-        h += 16 * smoothstep(600, 760, z) * smoothstep(-640, -820, x)
-        h += 70 * L.gauss(x, z, bonnell.x, bonnell.y, 100)
-        h += 3.5 * Noise.fbm(x / 260, z / 260, octaves: 3, seed: 7) * calm(x, z)
-        // Level ground for Zilker, the airfield and the stadium's field.
-        let zilker = L.rect(x, z, -605, -186, 478, 795, 70)
-        if zilker > 0 { h = h + (10 + 1.2 * Noise.fbm(x / 120, z / 120, octaves: 2, seed: 5) - h) * zilker }
-        let mueller = L.rect(x, z, 615, 1060, -1300, -1030, 60)
-        if mueller > 0 { h = h + (24 - h) * mueller }
-        let field = L.rect(x, z, 285, 355, -1250, -1110, 40)
-        if field > 0 { h = h + (21 - h) * field }
-        // Hills past the edge of the map close the view.
-        let e = Swift.max(box.x0 - x, x - box.x1, box.z0 - z, z - box.z1)
-        if e > 50 { h += smoothstep(50, 950, e) * (30 + 70 * (0.5 + 0.5 * Noise.fbm(x / 500, z / 500, octaves: 3, seed: 11))) }
+        var h = land
         // I-35's decks come down to the ground on embankments at their north ends, as in Austin.
         if z < -950 && z > -1400 {
             let side = Swift.max(0, abs(x - 560) - 20) * 0.7
@@ -197,8 +176,10 @@ enum AustinCompactLand {
         let c = L.distance(float2(x, z), creek)
         if c.d < 260 {
             let floor = 5.5 + Swift.max(0, c.along - 430) * 0.03
-            let exits = Noise.value(c.along / 90, 0, seed: 21) > 0.35
-            let slope: Float = exits ? 0.55 : 1.6 + 0.4 * Noise.value(c.along / 40, 3, seed: 23)
+            // A cliff most of the way, easing to a slope that can be walked here and there.
+            let exits = smoothstep(0.12, 0.42, Noise.value(c.along / 90, 0, seed: 21))
+            let cliff = 1.6 + 0.4 * Noise.value(c.along / 40, 3, seed: 23)
+            let slope = cliff + (0.55 - cliff) * exits
             let wd = c.d + 7 * Noise.value(c.along / 70, 1, seed: 22) + 2.5 * Noise.value(c.along / 17, x / 23 + z / 29, seed: 24)
             let out = wd - 14
             var canyon = floor + (out > 12 ? out : 3 * log(1 + exp(out / 3))) * slope
@@ -261,25 +242,26 @@ extension AustinGenerator {
         canyonBridge(x: -800, width: 32, from: 520, to: 780)
     }
 
+    static let compactDistricts: [District] = [
+        District(x0: -1000, x1: -615, z0: -1262, z1: -1012, kind: .bungalows),    // Rosedale
+        District(x0: -585, x1: -315, z0: -1262, z1: -1015, kind: .bungalows),     // Hyde Park's streets, west of campus
+        District(x0: -1000, x1: -790, z0: -1000, z1: -770, kind: .mansions),      // Bonnell's north slope
+        District(x0: -770, x1: -615, z0: -1000, z1: 90, kind: .ranch),            // Tarrytown
+        District(x0: -620, x1: 520, z0: -995, z1: -910, kind: .mixed),            // north of the Capitol
+        District(x0: -600, x1: -160, z0: -900, z1: -650, kind: .mixed),           // either side of the Capitol
+        District(x0: 160, x1: 515, z0: -900, z1: -650, kind: .mixed),
+        District(x0: 620, x1: 815, z0: -815, z1: 190, kind: .warehouses),         // East Austin by the railway
+        District(x0: 845, x1: 1000, z0: -815, z1: 260, kind: .bungalows),         // East Austin
+        District(x0: 620, x1: 1000, z0: -1062, z1: -842, kind: .apartments),      // Mueller's new streets
+        District(x0: 200, x1: 1000, z0: 480, z1: 600, kind: .apartments),         // Riverside
+        District(x0: 60, x1: 1000, z0: 600, z1: 798, kind: .bungalows),           // Travis Heights
+        District(x0: -1000, x1: -815, z0: -20, z1: 545, kind: .mansions),         // West Lake Hills
+        District(x0: -785, x1: -690, z0: 230, z1: 545, kind: .ranch),             // Barton Hills
+    ]
+
     func compactNeighborhoods() {
-        let districts: [District] = [
-            District(x0: -1000, x1: -615, z0: -1262, z1: -1012, kind: .bungalows),    // Rosedale
-            District(x0: -585, x1: -315, z0: -1262, z1: -1015, kind: .bungalows),     // Hyde Park's streets, west of campus
-            District(x0: -1000, x1: -790, z0: -1000, z1: -770, kind: .mansions),      // Bonnell's north slope
-            District(x0: -770, x1: -615, z0: -1000, z1: 90, kind: .ranch),            // Tarrytown
-            District(x0: -620, x1: 520, z0: -995, z1: -910, kind: .mixed),            // north of the Capitol
-            District(x0: -600, x1: -160, z0: -900, z1: -650, kind: .mixed),           // either side of the Capitol
-            District(x0: 160, x1: 515, z0: -900, z1: -650, kind: .mixed),
-            District(x0: 620, x1: 815, z0: -815, z1: 190, kind: .warehouses),         // East Austin by the railway
-            District(x0: 845, x1: 1000, z0: -815, z1: 260, kind: .bungalows),         // East Austin
-            District(x0: 620, x1: 1000, z0: -1062, z1: -842, kind: .apartments),      // Mueller's new streets
-            District(x0: 200, x1: 1000, z0: 480, z1: 600, kind: .apartments),         // Riverside
-            District(x0: 60, x1: 1000, z0: 600, z1: 798, kind: .bungalows),           // Travis Heights
-            District(x0: -1000, x1: -815, z0: -20, z1: 545, kind: .mansions),         // West Lake Hills
-            District(x0: -785, x1: -690, z0: 230, z1: 545, kind: .ranch),             // Barton Hills
-        ]
         var r = SplitMix(808)
-        for d in districts { district(d, r: &r) }
+        for d in AustinGenerator.compactDistricts { district(d, r: &r) }
         pois.append(PointOfInterest(name: "East Side", center: float3(880, g(880, -330), -330), radius: 230, tier: 1))
         pois.append(PointOfInterest(name: "Hyde Park", center: float3(-450, g(-450, -1140), -1140), radius: 190, tier: 0))
         pois.append(PointOfInterest(name: "Tarrytown", center: float3(-690, g(-690, -420), -420), radius: 230, tier: 0))

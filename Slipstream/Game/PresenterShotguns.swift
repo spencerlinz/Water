@@ -170,6 +170,10 @@ extension Presenter {
             return (WeaponDef.Hold(center: at + float3(0, -0.004, 0), fingers: under.fingers, thumb: under.thumb, shape: under.shape), 1)
         }
         guard forend > 0.0005 else { return nil }
+        if let fit = fittedGrips[w.kind.rawValue] {
+            return (WeaponDef.Hold(center: .zero, fingers: under.fingers, thumb: under.thumb, shape: under.shape,
+                                   fitted: fit.left.shifted(float3(-forend, 0, 0))), 1)
+        }
         return (WeaponDef.Hold(center: w.support + under.center + float3(-forend, 0, 0), fingers: under.fingers, thumb: under.thumb,
                                shape: under.shape), 1)
     }

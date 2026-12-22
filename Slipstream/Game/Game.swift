@@ -313,6 +313,8 @@ final class Game {
 
     // Team-wide bot plan for this round
     var attackSiteIndex = 0
+    /// The attackers have been called to the charge: they leave their lanes and all go where it goes.
+    var chargeCalled = false
     /// Seconds into the round before attackers commit to the site.
     var attackPushTime: Float = 25
     var skill: Float = 0.75 // 0 easy .. 1 hard
@@ -544,6 +546,7 @@ final class Game {
         killFeed.removeAll()
         effects.clear()
         attackSiteIndex = Int.random(in: 0...1)
+        chargeCalled = false
         attackPushTime = randf(18, 48)
         noiseEvents.removeAll()
 
@@ -974,6 +977,7 @@ final class Game {
                 updateTerritory(dt: dt)
             } else {
                 timeLeft -= dt
+                followCharge()
                 if timeLeft <= 0 { endRound(.timeUp) }
             }
         case .planted:
@@ -1517,7 +1521,7 @@ final class Game {
         let p = t.pos
         // Nowhere near them
         let middle = p + float3(0, h * 0.5, 0)
-        guard length(origin + dir * Swift.max(dot(middle - origin, dir), 0) - middle) < 1.6 else { return nil }
+        guard length(origin + dir * Swift.max(dot(middle - origin, dir), 0) - middle) < 1.6 + pad else { return nil }
         var result: (Float, Int)?
         func nearer(_ d: Float?, _ zone: Int) {
             if let d = d, d < (result?.0 ?? maxT) { result = (d, zone) }
@@ -1693,12 +1697,30 @@ final class Game {
             v.hasBomb = false
             bombDropped = true
             bombPos = float3(v.pos.x, world.groundHeight(at: v.pos + float3(0, 0.5, 0)), v.pos.z)
+            bombDroppedBy = v.id
+            bombDroppedAt = time
         }
         if defuser === v { defuser = nil }
         if mode == .royale { royaleDeath(v, by: s) }
     }
 
     // MARK: objective
+
+    /// The attackers go where the charge is. Left on the ground for a moment, it calls the whole team, and if it lies
+    /// by the other site that one becomes the target; so does the site a person carries it into.
+    private func followCharge() {
+        if bombDropped {
+            guard time - bombDroppedAt > 2 else { return }
+            chargeCalled = true
+            func far(_ b: AABB) -> Float { length(float2(b.center.x - bombPos.x, b.center.z - bombPos.z)) }
+            let now = attackSiteIndex == 0 ? far(map.siteA) : far(map.siteB), other = attackSiteIndex == 0 ? far(map.siteB) : far(map.siteA)
+            if other < now * 0.6 { attackSiteIndex = 1 - attackSiteIndex }
+        } else if let c = soldiers.first(where: { $0.alive && $0.hasBomb }), c.brain == nil || (c.isPlayer && !playerAutopilot),
+                  let site = map.isInSite(c.pos), site != attackSiteIndex {
+            attackSiteIndex = site
+            chargeCalled = true
+        }
+    }
 
     private func objective(_ s: Soldier, cmd: UserCmd, dt: Float) {
         // Pick up a dropped charge

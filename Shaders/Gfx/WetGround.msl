@@ -9,7 +9,7 @@ fragment float4 wet_fs(SkyOut in [[stage_in]],
                        depth2d<float> sceneDepth [[texture(6)]]) {
     uint2 px = uint2(in.position.xy);
     float4 c = sceneColor.read(px);
-    float mark = 1.0 - c.a;
+    float mark = max(-c.a, 0.0);
     if (mark < 0.03) discard_fragment();
     float d = sceneDepth.read(px);
     // (The derivatives below want every pixel of a square: those left out go on to the end.)
@@ -57,7 +57,7 @@ fragment float4 wet_fs(SkyOut in [[stage_in]],
         float spread = mix(0.13, 0.004, puddle) * hit.t / (hit.t + camDist);
         float3 seen = smearedScene(sceneColor, hit.uv, spread, puddle > 0.95 ? 1 : (best ? 7 : 5), jitter);
         float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
-        env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.45);
+        env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.6);
         env = wetHorizon(env, R, n, frame) * frame.ambient;
         color += (seen - env) * (F * hit.sure * keep);
         // What it mirrors may be dark, never black: the paving under the water still shows, the more the steeper it is seen.
@@ -69,5 +69,5 @@ fragment float4 wet_fs(SkyOut in [[stage_in]],
         float haze = frame.weather.y * drift * smoothstep(3.0, 30.0, camDist) * open * 0.2 * keep;
         color = mix(color, frame.fogColor * 1.25, haze);
     }
-    return float4(color, 1.0);
+    return float4(color, c.a);
 }

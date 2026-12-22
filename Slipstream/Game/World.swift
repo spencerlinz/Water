@@ -476,6 +476,8 @@ final class World {
     let damage = CityDamage()
     /// The city's doors: nothing but rays meets them (`GameDoors.swift`).
     var doors: DoorField?
+    /// The glass in a city's windows, solid to bodies while it is whole (`Glass.swift`).
+    var glass: GlassField?
     /// Each solid damage has changed, as it was, and how many there were before any was added.
     private var carvedFrom: [Int: AABB] = [:]
     private var carveBase: Int?
@@ -651,7 +653,7 @@ final class World {
         return g
     }
 
-    /// Every solid that might touch a rectangle of the map. One lying across several squares may come up more than once.
+    /// Every solid that might touch a rectangle of the map, windows' whole glass with them. One lying across several squares may come up more than once.
     @inline(__always) func eachSolid(x0: Float, x1: Float, z0: Float, z1: Float, _ body: (AABB) -> Void) {
         let g = currentGrid()
         guard g.nx > 0 else { return }
@@ -660,6 +662,7 @@ final class World {
                 for i in g.cells[z * g.nx + x] { body(solids[Int(i)]) }
             }
         }
+        glass?.eachWhole(x0: x0, x1: x1, z0: z0, z1: z1, body)
     }
 
     /// The index of every solid that might touch a rectangle of the map (into `solids`); one lying across several

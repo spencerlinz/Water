@@ -50,10 +50,16 @@ extension AustinGenerator {
             let f = simd_clamp((t.scale - oldRange.lowerBound) / (oldRange.upperBound - oldRange.lowerBound), 0, 1) * 0.7 + v * 0.3
             t.kind = s.rawValue
             t.scale = s.scales.lowerBound + (s.scales.upperBound - s.scales.lowerBound) * f
+            // A cypress without room for its foot is a pecan: they grow by the same water.
+            if s == .cypress, !b.roomForTree(p.x, p.y, kind: s, scale: t.scale) {
+                let q = TreeSpecies.pecan
+                t.kind = q.rawValue
+                t.scale = q.scales.lowerBound + (q.scales.upperBound - q.scales.lowerBound) * f
+            }
             // Its trunk's foot into the ground all round, for its new size.
             t.position.y = b.treeFoot(t.position.x, t.position.z, kind: t.kind, scale: t.scale)
             c.trees[i] = t
-            counts[Int(s.rawValue)] += 1
+            counts[Int(t.kind)] += 1
         }
         print("\(plan.name): trees by species: " + TreeSpecies.allCases.map { "\($0.name) \(counts[Int($0.rawValue)])" }.joined(separator: ", "))
     }

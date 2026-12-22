@@ -25,6 +25,8 @@ final class LocalNav {
     static let stepUp: Float = 0.47
     static let climbUp: Float = 1.4
     static let headroom: Float = 1.85
+    /// Each square through a window with its glass in costs this many metres more.
+    static let glass: Float = 9
     /// How much every solid is grown across: a little under a body's half width (0.3), so a 1.6 m doorway keeps two
     /// squares open and a 1.4 m window one or two.
     static let body: Float = 0.24
@@ -38,7 +40,8 @@ final class LocalNav {
     /// How many floors each square has, and their heights (layer-major: node = layer * n + square).
     private let count: UnsafeMutablePointer<UInt8>
     private let height: UnsafeMutablePointer<Float>
-    /// Per node: 1 the floor is a solid (only solids can be climbed onto), 2 close to an edge or a wall.
+    /// Per node: 1 the floor is a solid (only solids can be climbed onto), 2 close to an edge or a wall, 4 in a window
+    /// with its glass in.
     private let flag: UnsafeMutablePointer<UInt8>
     private let dist: UnsafeMutablePointer<Float>
     private let from: UnsafeMutablePointer<Int32>
@@ -121,7 +124,9 @@ final class LocalNav {
 
     /// `closed`: points this bot has found it can't get to although the map says it can (`RoyaleMind.jammed`), each
     /// kept out of as though a post stood there.
-    func build(world: World, centre c: float2, low: Float, high: Float, closed: [float3] = []) {
+    /// `from`: the height whoever asks stands at. Where a square has more floors than fit, the lowest and those nearest
+    /// this are kept (the lowest six alone left a tall building's roof off the map of the bot standing on it).
+    func build(world: World, centre c: float2, low: Float, high: Float, from: Float, closed: [float3] = []) {
         let t0 = CACurrentMediaTime()
         defer {
             let dt = CACurrentMediaTime() - t0
@@ -227,10 +232,12 @@ final class LocalNav {
         }
         // Each square's floors: tops (the ground's among them) with nothing in them and room above.
         boxes.withUnsafeBufferPointer { bx in
-            let cap = 48
+            let cap = 192
             let topY = UnsafeMutablePointer<Float>.allocate(capacity: cap)
             let topSolid = UnsafeMutablePointer<Bool>.allocate(capacity: cap)
+            let kept = UnsafeMutablePointer<Int>.allocate(capacity: cap)
             defer {
+                kept.deallocate()
                 topY.deallocate()
                 topSolid.deallocate()
             }
@@ -258,7 +265,7 @@ final class LocalNav {
                 }
                 var layers = 0
                 var last = -Float.greatestFiniteMagnitude
-                for o in 0..<m where layers < L {
+                for o in 0..<m {
                     let y = topY[o]
                     if y - last < 0.05 { continue }
                     var free = true
@@ -271,12 +278,36 @@ final class LocalNav {
                     }
                     guard free else { continue }
                     last = y
-                    let node = layers * n + k
-                    height[node] = y
-                    flag[node] = topSolid[o] ? 1 : 0
+                    kept[layers] = o
                     layers += 1
                 }
+                // More than fit: leaving out, of all but the lowest, whichever of the two ends is further off.
+                var first = 1
+                while layers - first > L - 1 {
+                    if abs(topY[kept[first]] - from) >= abs(topY[kept[layers - 1]] - from) { first += 1 } else { layers -= 1 }
+                }
+                if first > 1 {
+                    for l in first..<layers { kept[l - first + 1] = kept[l] }
+                    layers -= first - 1
+                }
+                for l in 0..<layers {
+                    let node = l * n + k
+                    height[node] = topY[kept[l]]
+                    flag[node] = topSolid[kept[l]] ? 1 : 0
+                }
                 count[k] = UInt8(layers)
+            }
+        }
+        // In a window whose glass is whole: a way through, but one to be broken first, so a door is worth a fair walk.
+        world.glass?.eachWhole(x0: mx, x1: x1, z0: mz, z1: z1) { b in
+            guard b.max.y > lo, b.min.y < hi else { return }
+            let (i0, i1) = span(b.min.x - LocalNav.body, b.max.x + LocalNav.body, mx), (j0, j1) = span(b.min.z - LocalNav.body, b.max.z + LocalNav.body, mz)
+            guard i0 <= i1 && j0 <= j1 else { return }
+            for j in j0...j1 {
+                for i in i0...i1 {
+                    let k = j * s + i
+                    for l in 0..<Int(count[k]) where height[l * n + k] > b.min.y - 0.3 && height[l * n + k] < b.max.y { flag[l * n + k] |= 4 }
+                }
             }
         }
         // Close to a wall or an edge: some square beside has no floor level with this one.
@@ -324,7 +355,7 @@ final class LocalNav {
             let h = height[node]
             if h > y && h - y <= LocalNav.climbUp && flag[node] & 1 != 0 && up < 0 { up = node }
             // No fall hurts: off a roof is a way down (the highest floor below first).
-            if h < y && y - h <= 40 { down = node }
+            if h < y { down = node }
         }
         // Climbing needs room over the climber; dropping, a clear fall from standing height at the top.
         if up >= 0 && columnFree(a, y + 0.02, height[up] + LocalNav.headroom) { return (up, 3) }
@@ -334,7 +365,8 @@ final class LocalNav {
         if down >= 0 && columnFree(k, height[down] + 0.02, y + LocalNav.headroom) {
             let fall = y - height[down]
             if fall <= 1.2 { return (down, 1.5) }
-            if columnFree(k, y + LocalNav.headroom, y + 60) { return (down, 8) }
+            // (Or a long way down, from a ledge under an overhang: no stairwell is that deep.)
+            if fall > 8 || columnFree(k, y + LocalNav.headroom, y + 60) { return (down, 8) }
         }
         return (-1, 0)
     }
@@ -465,6 +497,7 @@ final class LocalNav {
                         if extra != 0 || walkLayer(cj * s + ni, y) < 0 || walkLayer(nj * s + ci, y) < 0 { continue }
                     }
                     if flag[next] & 2 != 0 { extra += 0.6 }
+                    if flag[next] & 4 != 0 { extra += LocalNav.glass }
                     let ng = dist[cur] + (di != 0 && dj != 0 ? diag : cs) + extra
                     if stamp[next] != st || ng < dist[next] {
                         stamp[next] = st

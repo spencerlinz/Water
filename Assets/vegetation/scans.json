@@ -190,5 +190,89 @@
    "url": "https://sketchfab.com/3d-models/realistic-hd-mexican-fan-palm-610-94e5b980cb164cc6a8d56a3d5a004580",
    "license": "CC Attribution"
   }
- ]
+ ],
+ "yard": [
+  {
+   "name": "yaupon_a",
+   "lod0": "yard/yaupon_a_lod0.gltf",
+   "lod1": "yard/yaupon_a_lod1.gltf",
+   "height": 2.5824646949768066,
+   "radius": 1.9527567625045776,
+   "kind": "plant"
+  },
+  {
+   "name": "yaupon_b",
+   "lod0": "yard/yaupon_b_lod0.gltf",
+   "lod1": "yard/yaupon_b_lod1.gltf",
+   "height": 2.6625232696533203,
+   "radius": 2.0016913414001465,
+   "kind": "plant"
+  },
+  {
+   "name": "yaupon_ball",
+   "lod0": "yard/yaupon_ball_lod0.gltf",
+   "lod1": "yard/yaupon_ball_lod1.gltf",
+   "height": 2.423563241958618,
+   "radius": 1.7156466245651245,
+   "kind": "plant"
+  },
+  {
+   "name": "sage_a",
+   "lod0": "yard/sage_a_lod0.gltf",
+   "lod1": "yard/sage_a_lod1.gltf",
+   "height": 2.5583558082580566,
+   "radius": 1.9596761465072632,
+   "kind": "plant"
+  },
+  {
+   "name": "rosemary_a",
+   "lod0": "yard/rosemary_a_lod0.gltf",
+   "lod1": "yard/rosemary_a_lod1.gltf",
+   "height": 2.4812355041503906,
+   "radius": 2.080270767211914,
+   "kind": "plant"
+  },
+  {
+   "name": "lantana_a",
+   "lod0": "yard/lantana_a_lod0.gltf",
+   "lod1": "yard/lantana_a_lod1.gltf",
+   "height": 2.4333739280700684,
+   "radius": 2.1580889225006104,
+   "kind": "plant"
+  },
+  {
+   "name": "agave_a",
+   "lod0": "yard/agave_a_lod0.gltf",
+   "lod1": "yard/agave_a_lod1.gltf",
+   "height": 1.9626786708831787,
+   "radius": 1.7837210893630981,
+   "kind": "plant"
+  },
+  {
+   "name": "sotol_a",
+   "lod0": "yard/sotol_a_lod0.gltf",
+   "lod1": "yard/sotol_a_lod1.gltf",
+   "height": 1.6455360651016235,
+   "radius": 1.7850674390792847,
+   "kind": "plant"
+  }
+ ],
+ "brush": {
+  "fr_bush_a": {
+   "name": "brush_a",
+   "lod0": "yard/brush_a_lod0.gltf",
+   "lod1": "yard/brush_a_lod1.gltf",
+   "height": 1.0,
+   "radius": 1.95,
+   "kind": "plant"
+  },
+  "fr_bush_b": {
+   "name": "brush_b",
+   "lod0": "yard/brush_b_lod0.gltf",
+   "lod1": "yard/brush_b_lod1.gltf",
+   "height": 0.66,
+   "radius": 1.42,
+   "kind": "plant"
+  }
+ }
 }

@@ -1,0 +1,72 @@
+// The small things that grow and lie on the ground (Engine/Plants.swift): wildflowers, reeds, weeds at the foot of walls,
+// fallen leaves, twigs, pebbles. Little meshes with their colour in their vertices, lit and drawn as the grass is
+// (`blade_fs`). Taken in at the end of Vegetation.msl.
+
+struct PlantVertex {
+    packed_float3 pos;
+    packed_float3 nrm;
+    uint color;           // rgb square roots of the linear colour, a how much light comes through
+    float sway;           // how far it goes with the wind, 0 at the ground
+};
+
+struct PlantInstance {
+    float4 posScale;
+    float4 info;          // x yaw, y a number of its own 0..1, z how far off it is drawn (m), w 1 if it lies on the ground
+};
+
+vertex BladeOut plant_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                         constant PlantVertex *verts [[buffer(0)]],
+                         constant FrameUniforms &frame [[buffer(1)]],
+                         constant CityUniforms &city [[buffer(3)]],
+                         constant PlantInstance *inst [[buffer(4)]],
+                         constant BladeFrame &bf [[buffer(5)]],
+                         texture2d<float> heights [[texture(0)]],
+                         texture2d<float> sky [[texture(3)]],
+                         texture2d<float> cover [[texture(6)]]) {
+    BladeOut o;
+    o.position = float4(0.0, 0.0, -2.0, 1.0);
+    o.n = 0.0; o.albedo = 0.0h; o.light = 0.0h; o.view = 0.0h; o.world = 0.0;
+    constant PlantVertex &v = verts[vid];
+    PlantInstance I = inst[iid];
+    float3 root = I.posScale.xyz;
+    float away = length(root - frame.cameraPos);
+    // What lies flat hides nobody: nearer only on the lower steps (`PlantField.prepare`).
+    float reach = I.info.z * (I.info.w > 0.5 && frame.gfx.x < 3.0 ? 0.5 : 1.0);
+    float s = I.posScale.w * smoothstep(reach, reach * 0.8, away);
+    // Fewer of them further off, each a little larger.
+    if (I.info.w < 0.5) s *= 1.0 + 0.6 * smoothstep(8.0, 45.0, away);
+    if (s <= 0.0 || hexRuin(root, frame) > 0.4) return o;
+    float c = cos(I.info.x), sn = sin(I.info.x);
+    float3 p = float3(v.pos), n = float3(v.nrm);
+    p = float3(c * p.x + sn * p.z, p.y, -sn * p.x + c * p.z) * s;
+    n = float3(c * n.x + sn * n.z, n.y, -sn * n.x + c * n.z);
+    float3 world = root + p;
+    if (I.info.w > 0.5) {
+        world.y = groundHeight(world.xz, city, heights) + p.y;
+    } else {
+        float bend = grassWind(root.xz, I.info.y, bf) * 0.55 * v.sway;
+        world += float3(bf.wind.x, 0.0, bf.wind.y) * (bend * p.y);
+        world.y -= abs(bend) * 0.25 * p.y;
+    }
+    o.position = frame.viewProj * float4(world, 1.0);
+    float dist = length(world - frame.cameraPos);
+    float3 V = (frame.cameraPos - world) / max(dist, 1e-3);
+    if (dot(n, V) < 0.0) n = -n;
+    o.n = normalize(n + float3(0.0, 0.35, 0.0));
+    float4 col = unpack_unorm4x8_to_float(v.color);
+    col.rgb *= col.rgb;
+    float vary = I.info.y;
+    col.rgb *= mix(float3(0.78, 0.80, 0.85), float3(1.22, 1.18, 1.10), fract(vary * 7.13));
+    float2 ci = floor((world.xz - city.coverOrigin) / city.coverCell);
+    float open = all(ci >= 0.0) && all(ci < float(cover.get_width())) ? cover.read(uint2(ci)).g : 1.0;
+    if (frame.weather.x > 0.0) col.rgb *= mix(1.0, 0.62, frame.weather.x * smoothstep(0.3, 0.7, open));
+    float ao = I.info.w > 0.5 ? 0.85 : mix(0.4, 1.0, smoothstep(0.0, 0.22, p.y));
+    float sun = mix(ao, 1.0, 0.4);
+    o.world = world;
+    float3 light = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient * mix(0.55, 1.0, open) * ao;
+    if (frame.lampInfo.x > 0.0 || frame.torchInfo.x > 0.0) light += grassLamps(world, o.n, frame) * M_PI_F * ao;
+    o.albedo = half4(half3(col.rgb), half(col.a));
+    o.light = half4(half3(light), half(sun));
+    o.view = half4(half3(V), half(fogAmount(world, dist, frame)));
+    return o;
+}

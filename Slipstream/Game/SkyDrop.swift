@@ -138,7 +138,7 @@ extension Game {
     /// smoke climbing off it, a boom and a shake felt a long way off.
     func skyCrashEffects(_ m: Mech, at p: float3) {
         let ground = p.y
-        effects.addExplosion(at: p + float3(0, 0.5, 0))
+        effects.addExplosion(at: p + float3(0, 0.5, 0), clears: 0.4)
         effects.addRocketBlast(at: p + float3(0, 1, 0), ground: ground)
         effects.addLandingDust(at: p, ground: ground, radius: m.spec.radius * 2.5, strength: 3)
         effects.addSkyCrashSmoke(at: p, ground: ground, radius: m.spec.radius)

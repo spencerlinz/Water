@@ -134,6 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         view?.windowLostFocus()
     }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        view?.windowGotFocus()
+    }
 }
 
 /// Owns the window's Metal view, the mouse capture and the frame loop.
@@ -260,6 +264,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private var reloadPressed = false
     private var lastTime = CACurrentMediaTime()
     private var captured = false
+    /// Out of the match and watching it, with another window in front (`stepAway`).
+    private var watchingFromAway = false
+    private var awayActivity: NSObjectProtocol?
     private static let sensitivityKey = "mouseSensitivity"
     /// Shown a thousand times larger: 0.1 to 6.
     private static let sensitivityRange: ClosedRange<Float> = 0.0001...0.006
@@ -1556,15 +1563,55 @@ final class GameView: MTKView, MTKViewDelegate {
 
     func windowLostFocus() {
         if selfTesting { return }
+        stepAway()
+    }
+
+    func windowGotFocus() {
+        if selfTesting { return }
+        comeBack()
+    }
+
+    /// The player has gone to another window. Alive, the match waits for them in the menu; out of it and only
+    /// watching, it goes on without them, until they are in play again (`pauseIfBackInPlay`).
+    private func stepAway() {
         held.removeAll()
-        if screen == .playing {
+        guard screen == .playing else { return }
+        setCapture(false)
+        if let p = game.player, !p.alive {
+            watchingFromAway = true
+            // Nor may macOS put the game to sleep while its window is covered.
+            awayActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "A match being watched")
+            startNetworkClock()
+        } else {
             screen = .paused
-            setCapture(false)
+        }
+    }
+
+    private func comeBack() {
+        guard watchingFromAway else { return }
+        stopWatchingFromAway()
+        if screen == .playing && !overlayOpen && !downpourPicking { setCapture(true) }
+    }
+
+    private func stopWatchingFromAway() {
+        watchingFromAway = false
+        if let a = awayActivity { ProcessInfo.processInfo.endActivity(a) }
+        awayActivity = nil
+    }
+
+    /// In play again (the next round, or got back up) with the window still not in front: now it waits for them.
+    private func pauseIfBackInPlay() {
+        guard watchingFromAway else { return }
+        if screen != .playing {
+            stopWatchingFromAway()
+        } else if game.player?.alive ?? true {
+            stopWatchingFromAway()
+            screen = .paused
         }
     }
 
     private func setCapture(_ on: Bool) {
-        guard on != captured else { return }
+        guard on != captured, !(on && watchingFromAway) else { return }
         captured = on
         if selfTesting {
             // Synthetic events only: the real cursor belongs to whoever is at the Mac.
@@ -2133,6 +2180,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// because other people are still playing.
     private func simulate(dt: Float) {
         lastSimulation = CACurrentMediaTime()
+        pauseIfBackInPlay()
         // Nothing moves behind the loading screen: the match before is over and the next isn't there yet.
         if loading != nil {
             mouseDelta = .zero
@@ -2323,16 +2371,22 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
-    /// The display link stops for hidden windows. A match with other people in it can't stop with it.
+    /// The display link stops for hidden windows. A match with other people in it can't stop with it, nor one the player
+    /// is out of and has left running.
     private func startNetworkClock() {
         guard networkClock == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            guard let self = self, self.isOnline else { return }
+            guard let self = self, self.isOnline || self.watchingFromAway else { return }
             let now = CACurrentMediaTime()
             let idle = now - self.lastSimulation
             if idle > 0.1 {
                 self.lastTime = now
-                self.simulate(dt: Swift.min(Float(idle), 0.05))
+                // All the time that has gone by, or a hidden match would run slow.
+                var left = Swift.min(Float(idle), 0.25)
+                while left > 0.001 {
+                    self.simulate(dt: Swift.min(left, 0.05))
+                    left -= 0.05
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -5020,6 +5074,21 @@ final class GameView: MTKView, MTKViewDelegate {
             check("a left click moves to someone else in third person", self.presenter.spectateStatus.subject !== watched,
                   "\(watched?.name ?? "nobody") -> \(self.presenter.spectateStatus.subject?.name ?? "nobody")")
             self.presenter.spectateMode = .firstPerson
+            // Leaving the window: only someone in play has the match wait for them.
+            self.stepAway()
+            let before = self.game.time
+            self.simulate(dt: 1 / 60)
+            check("leaving while spectating doesn't pause", self.screen == .playing && self.watchingFromAway && self.game.time > before)
+            self.comeBack()
+            check("and coming back goes on watching", self.screen == .playing && !self.watchingFromAway && self.captured)
+            self.stepAway()
+            self.game.player.alive = true
+            self.simulate(dt: 1 / 60)
+            check("back in play while away, it pauses", self.screen == .paused && !self.watchingFromAway)
+            self.resume()
+            self.stepAway()
+            check("leaving in play pauses", self.screen == .paused)
+            self.resume()
             // The cards between rounds, in the real window ---------------------------------------------------
             let p = self.game.player!
             p.alive = true
@@ -7880,10 +7949,9 @@ extension GameView {
                   return lo.renderScale < hi.renderScale && lo.shadowSize <= hi.shadowSize && lo.shadowDistance <= hi.shadowDistance
                       && lo.treeDetail <= hi.treeDetail && (!lo.ambientOcclusion || hi.ambientOcclusion)
               })
-        check("the M1, M1 Pro and M1 Max start lower; every other Mac at the top",
-              GraphicsQuality.defaultStep(gpuName: "Apple M1") == 1 && GraphicsQuality.defaultStep(gpuName: "Apple M1 Pro") == 2
-              && GraphicsQuality.defaultStep(gpuName: "Apple M1 Max") == 3 && GraphicsQuality.defaultStep(gpuName: "Apple M1 Ultra") == GraphicsQuality.top
-              && GraphicsQuality.defaultStep(gpuName: "Apple M2") == GraphicsQuality.top && GraphicsQuality.defaultStep(gpuName: "Apple M3 Ultra") == GraphicsQuality.top)
+        let starts = ["Apple M1": 0, "Apple M1 Pro": 1, "Apple M1 Max": 2, "Apple M2": 1, "Apple M3 Pro": 1, "Apple M4 Pro": 2, "Apple M4 Max": 3,
+                      "Apple M1 Ultra": GraphicsQuality.top, "Apple M3 Ultra": GraphicsQuality.top]
+        check("a Mac starts at a step its chip can keep up with, an Ultra at the top", starts.allSatisfy { GraphicsQuality.defaultStep(gpuName: $0.key) == $0.value })
         // In a scratch store of settings, never the player's own: the Mac's step until they choose, then theirs for good.
         let scratchName = "com.spencerlinz.Slipstream.graphics-test-\(getpid())"
         if let scratch = UserDefaults(suiteName: scratchName) {
@@ -8036,6 +8104,11 @@ extension GameView {
                 for s in others where s.alive {
                     s.health = 100
                     s.kit.downed = false
+                }
+                // (The others still fight: someone shooting the player as they stand about on foot is not what this checks.)
+                if me.alive {
+                    me.health = 100
+                    me.kit.downed = false
                 }
                 draw(in: self)
             }
@@ -8340,6 +8413,7 @@ extension GameView {
                                 length(float2(m.pos.x - me.pos.x, m.pos.z - me.pos.z)), m.spec.reach, me.pos.y - m.pos.y,
                                 "\(game.hasUseTarget(me))", "\(game.mechToBoard(me).map { $0.id == m.id } ?? false)", "\(game.canBuy(me))",
                                 "\(m.pilot.map(String.init) ?? "none")", me.boardCool)
+                useWhy += "; landed \(m.landed), away \(m.away.map { "\($0)" } ?? "no"), wrecked \(m.wrecked), hopping \(m.hopping), contested \(m.contestBy.map { "\($0)" } ?? "no"), alive \(me.alive), downed \(me.kit.downed), theirs \(m.owner == me.id || m.squad == me.squad), in \(me.mechID.map { "\($0)" } ?? "none"), health \(Int(me.health))"
                 _ = acts(.reload, pad: pad, hold: 0.08, after: 0.2) { me.mechID == m.id }
                 if hud.showBuy { useWhy += "; the shop opened"; hud.showBuy = false }
                 for _ in 0..<Int((m.spec.embarkTime + 1) * 60) where me.mechID == m.id && m.embarkT < 1 { frame() }

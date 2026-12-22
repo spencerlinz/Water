@@ -141,10 +141,7 @@ enum PhasmTest {
             }
             return t
         }
-        let station = r.stations.first { st in
-            let out = float3(sin(st.yaw), 0, cos(st.yaw))
-            return world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: out, maxT: 40) == nil
-        } ?? r.stations[0]
+        let station = LevelGround.stations(r, world).first { LevelGround.open(world, $0) } ?? r.stations[0]
 
         // MARK: buying
 
@@ -225,7 +222,7 @@ enum PhasmTest {
 
         // Open ground to work on: the first station with a long clear way from it.
         var field: (at: float3, yaw: Float)?
-        for st in r.stations where field == nil {
+        for st in LevelGround.stations(r, world) where field == nil {
             for d in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] where field == nil {
                 let p = st.pos + d * 25
                 if !game.mechBlocked(p, m.spec), let y = lane(from: p, length: 90) { field = (p, y) }
@@ -696,6 +693,54 @@ enum PhasmTest {
         }
         check("50 m off, its pellets only hurt someone on foot", farHurt > 0 && !farKilled,
               String(format: "%.0f of their 100 health from the shot that struck, after %d", farHurt, farShots))
+        // Its rounds are big, for someone on foot: one that only just misses them strikes them all the same, and one
+        // into the ground by them hurts them; a clear miss does nothing. The pistol, and then the shotgun, aimed.
+        func shootBeside(_ at: Float, off: Float, ground: Bool, pistol: Bool) -> Float {
+            place(fieldAt, yaw: fieldYaw)
+            put(foe, fieldAt + fwd(fieldYaw) * at)
+            foe.kit.downed = false
+            (foe.kit.plate, foe.kit.shield, foe.health) = (0, 0, 100)
+            m.phasm.pistol = pistol
+            (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+            let side = float3(cos(fieldYaw), 0, -sin(fieldYaw))
+            let to = (ground ? foe.pos + float3(0, 0.05, 0) : foe.chest) + side * off
+            step(0.3, aimAt(to))
+            foe.health = 100
+            ends.removeAll()
+            var c = aimAt(to)
+            c.fire = true
+            step(dt, c)
+            step(0.1, aimAt(to))
+            let hurt = foe.alive && !foe.kit.downed ? 100 - foe.health : 100
+            if hurt < 1 && off < 3 {
+                print("     \(m.phasm.ammo) rounds left, foe at \(foe.pos), chest \(foe.chest), aimed at \(to), \(m.phasm.pistol ? "pistol" : "shotgun")")
+                for e in ends { print(String(format: "     landed %.2f m from their feet, %.2f from their chest, in sight %@", length(e - foe.pos), length(e - foe.chest), game.world.lineOfSight(e + float3(0, 0.1, 0), foe.chest) ? "yes" : "no")) }
+            }
+            m.phasm.pistol = false
+            return hurt
+        }
+        let sighted = me.scoped
+        if !sighted { step(dt, cmd { $0.scopeToggle = true }) }
+        let graze = shootBeside(40, off: 0.6, ground: false, pistol: true), slugNear = shootBeside(40, off: 1.8, ground: true, pistol: true)
+        let slugWide = shootBeside(40, off: 6, ground: true, pistol: true), loadNear = shootBeside(30, off: 1.2, ground: true, pistol: false)
+        let loadWide = shootBeside(30, off: 7, ground: true, pistol: false)
+        check("the pistol's slug strikes someone it only just misses", graze >= 100, String(format: "%.0f of 100, 0.6 m off", graze))
+        check("and bursts: badly hurt 1.8 m from where it lands, nothing 6 m off", slugNear > 45 && slugNear < 100 && slugWide < 1, String(format: "%.0f, %.2f", slugNear, slugWide))
+        check("the shotgun's load too: hurt 1.2 m from where it is aimed, nothing 7 m off", loadNear > 45 && loadWide == 0, String(format: "%.0f, %.0f", loadNear, loadWide))
+        // From all over: each gun, near and far, either side of them.
+        for pistol in [true, false] {
+            var said: [String] = [], struck = 0, tries = 0
+            for at: Float in [15, 20, 25, 30, 35, 40] {
+                for off: Float in [-1.2, 1.2] {
+                    let h = shootBeside(at, off: off, ground: true, pistol: pistol)
+                    tries += 1
+                    if h > 25 { struck += 1 }
+                    said.append(String(format: "%.0f m %.0f", at, h))
+                }
+            }
+            check("the \(pistol ? "pistol" : "shotgun") hurts someone it lands 1.2 m beside, from 15 to 40 m off", struck >= tries - 1, "\(struck) of \(tries): " + said.joined(separator: ", "))
+        }
+        if !sighted { step(dt, cmd { $0.scopeToggle = true }) }
         game.onNetEvent = nil
         put(foe, fieldAt + fwd(fieldYaw) * 400)
         foe.kit.downed = false
@@ -879,8 +924,11 @@ enum PhasmTest {
             check("and its pilot can't climb out there", me.mechID == m.id, "")
             // Holding on, a shot doesn't shove it off.
             (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
-            let wallFrom = m.pos
+            // (Where it is, not climbing on: the wall may step in or out above.)
             var shot = up
+            shot.forward = 0
+            step(0.3, shot)
+            let wallFrom = m.pos
             shot.fire = true
             step(dt, shot)
             step(0.3, up)

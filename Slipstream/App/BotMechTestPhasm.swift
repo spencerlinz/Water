@@ -63,6 +63,14 @@ extension BotMechTest {
             check("a tall building with open ground in front of it, for the bot's PHASM to climb", false, "")
             return
         }
+        // (The ring round where it is now, held wide open: outside it, it would rightly hurry in and not wait on a wall.)
+        let ring = game.royale.map { ($0.radius, $0.center, $0.shrinking, $0.nextRadius, $0.nextCenter) }
+        defer { if let r = ring { (game.royale!.radius, game.royale!.center, game.royale!.shrinking, game.royale!.nextRadius, game.royale!.nextCenter) = r } }
+        game.royale?.radius = 1e5
+        game.royale?.center = float2(s.stand.x, s.stand.z)
+        game.royale?.shrinking = false
+        game.royale?.nextRadius = 1e5
+        game.royale?.nextCenter = float2(s.stand.x, s.stand.z)
         m.pos = s.stand
         m.vel = .zero
         m.yaw = atan2(s.n.x, s.n.z)

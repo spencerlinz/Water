@@ -53,6 +53,8 @@ final class CityBuilder {
     let occSize: Int
 
     static let wall: Float = 0.3
+    /// Whether its buildings are made for streets on hills (`BuildingBase.swift`): Austin's are.
+    var onSlopes = false
 
     init(city: CityModel, terrain: Terrain, seed: UInt64) {
         self.city = city
@@ -136,6 +138,19 @@ final class CityBuilder {
 
     func tree(_ x: Float, _ z: Float, kind: UInt8, scale: Float) {
         city.trees.append(CityTree(position: float3(x, treeFoot(x, z, kind: kind, scale: scale), z), kind: kind, scale: scale, yaw: rng.range(0, 2 * .pi)))
+    }
+
+    /// Whether a tree has room for its trunk's foot: nothing built or put there already, and no other such tree.
+    func roomForTree(_ x: Float, _ z: Float, kind: TreeSpecies, scale: Float) -> Bool {
+        let r = kind.room * scale
+        guard r > 0 else { return true }
+        for k in 0..<16 {
+            let a = Float(k) * .pi / 8, q = r * (k % 2 == 0 ? 1 : 0.55)
+            if occupancy(x + cos(a) * q, z + sin(a) * q) != 0 { return false }
+        }
+        for p in city.props where abs(p.position.x - x) < r + 2 && abs(p.position.z - z) < r + 2 { return false }
+        for t in city.trees where t.kind == kind.rawValue && length(float2(t.position.x - x, t.position.z - z)) < (r + kind.room * t.scale) * 0.8 && t.position.x != x { return false }
+        return true
     }
 
     /// Where a tree's trunk stands: a little under the lowest ground round its foot, so on a slope the downhill side of
@@ -244,7 +259,7 @@ final class CityBuilder {
         let style = s.facade.style
         let fh = style.fh
         let (glo, ghi) = groundRange(s.x0 - 1, s.x1 + 1, s.z0 - 1, s.z1 + 1)
-        guard ghi - glo < 3.5 else { return nil }
+        guard ghi - glo < steepestLot(s.x0, s.x1, s.z0, s.z1) else { return nil }
         let base = ghi + 0.25
         let n = s.floors
         let alongX = s.x1 - s.x0 >= s.z1 - s.z0
@@ -269,7 +284,7 @@ final class CityBuilder {
         }
 
         // Foundation, whose top is the ground floor, and the finish laid on it.
-        box(s.x0, s.x1, s.z0, s.z1, glo - 0.6, base, .concrete, tint: CityTint.darkConcrete, flags: CityBox.solid | CityBox.noBottom)
+        plinth(s.x0, s.x1, s.z0, s.z1, low: glo, top: base, wall: s.wallMat, tint: s.wallTint)
         box(s.x0 + t, s.x1 - t, s.z0 + t, s.z1 - t, base, base + 0.02, s.floorMat, flags: interior | CityBox.noBottom)
 
         // Stairs: two lanes against the far long wall at the A0 end, switching back each floor.
@@ -366,6 +381,11 @@ final class CityBuilder {
             if s.doors.contains(side) {
                 var candidates = centres.isEmpty ? [Float(0)] : centres.sorted { abs($0) < abs($1) }
                 if !candidates.contains(0) { candidates.insert(0, at: 0) }
+                // Where the street falls away along the wall, up at the end of it where the ground is highest.
+                let threshold = { (c: Float) -> Float in
+                    base - (xWall ? self.ground(mid + c, side == .north ? s.z0 - 0.8 : s.z1 + 0.8) : self.ground(side == .west ? s.x0 - 0.8 : s.x1 + 0.8, mid + c))
+                }
+                if onSlopes && threshold(0) > 1.3 { candidates.sort { threshold($0) + abs($0) * 0.02 < threshold($1) + abs($1) * 0.02 } }
                 for c in candidates {
                     let at = mid + c
                     // In local coordinates, is the inside of this door in the stairwell?
@@ -395,28 +415,10 @@ final class CityBuilder {
                 }
                 if f == 0, let d = doorAt {
                     openings.append((mid + d - 0.8, mid + d + 0.8, y0 - 0.01, y0 + Swift.min(2.5, fh - 0.4)))
-                    // Steps up to it from the ground outside.
-                    let out: Float = side == .north || side == .west ? -1 : 1
-                    let gx = xWall ? mid + d : (side == .west ? s.x0 - 0.8 : s.x1 + 0.8)
-                    let gz = xWall ? (side == .north ? s.z0 - 0.8 : s.z1 + 0.8) : mid + d
-                    let drop = base - ground(gx, gz)
+                    // Steps up to it from the ground outside (`BuildingBase.swift`).
                     structure.current = foundationPart
-                    if drop > 0.28 {
-                        let count = Int((drop / 0.24).rounded(.up))
-                        for k in 0..<count {
-                            let h = base - Float(k + 1) * drop / Float(count + 1)
-                            let d0 = Float(k) * 0.32, d1 = Float(k + 1) * 0.32
-                            if xWall {
-                                let z = side == .north ? s.z0 : s.z1
-                                box(mid + d - 1.0, mid + d + 1.0, out < 0 ? z - d1 : z + d0, out < 0 ? z - d0 : z + d1, glo - 0.4, h, .concrete,
-                                    tint: CityTint.lightConcrete, flags: CityBox.solid | CityBox.small | CityBox.noBottom)
-                            } else {
-                                let x = side == .west ? s.x0 : s.x1
-                                box(out < 0 ? x - d1 : x + d0, out < 0 ? x - d0 : x + d1, mid + d - 1.0, mid + d + 1.0, glo - 0.4, h, .concrete,
-                                    tint: CityTint.lightConcrete, flags: CityBox.solid | CityBox.small | CityBox.noBottom)
-                            }
-                        }
-                    }
+                    doorSteps(side, at: mid + d, wall: side == .north ? s.z0 : side == .south ? s.z1 : side == .west ? s.x0 : s.x1, lo: lo, hi: hi,
+                              base: base, bottom: glo - 0.4)
                 }
                 wall(alongX: xWall, w0: w0, w1: w1, lo: lo, hi: hi, y0: y0, y1: y1, openings: openings, s.wallMat, tint: s.wallTint, flags: solidDetail,
                      part: part(.pier, storey: f, side: UInt8(Side.allCases.firstIndex(of: side)!)))
@@ -613,7 +615,7 @@ final class CityBuilder {
         let si = structure.beginBuilding(x0: x0, x1: x1, z0: z0, z1: z1, base: base, fh: levelHeight, storeys: 0, alongX: x1 - x0 >= z1 - z0,
                                          wallMat: mat, tower: true)
         structure.current = structure.add(PartInfo(building: si, kind: .foundation, storey: 0, side: 255))
-        box(x0, x1, z0, z1, glo - 0.6, base, .concrete, tint: CityTint.darkConcrete, flags: CityBox.solid | CityBox.noBottom)
+        plinth(x0, x1, z0, z1, low: glo, top: base, wall: mat, tint: tint)
         var level = 0
         /// A box of the tower cut into sections (one, if `whole`), its windows drawn as if it were still the one box;
         /// with `roof`, the top ones' share of the parapet and the roof put on them (riding on them).

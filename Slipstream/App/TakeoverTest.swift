@@ -72,31 +72,41 @@ enum TakeoverTest {
         for (i, s) in fighters.enumerated() where s !== me { put(s, r.stations[0].pos + float3(Float(i % 8) * 3, 0, 500 + Float(i / 8) * 3)) }
         // Somewhere open: level ground with room for the biggest mech to walk, sixty metres each way along a line.
         var field: (at: float3, yaw: Float)?
-        func clear(_ p: float3, _ yaw: Float, _ length: Float) -> Bool {
+        func clear(_ p: float3, _ yaw: Float, _ length: Float, level: Float) -> Bool {
             let y0 = game.mechGround(p + float3(0, 3, 0))
             var d: Float = -6
             while d <= length {
                 for side in [Float(-12), 0, 12] {
                     var q = p + viewForward(yaw: yaw, pitch: 0) * d + float3(cos(yaw), 0, -sin(yaw)) * side
                     q.y = game.mechGround(q + float3(0, 3, 0))
-                    if abs(q.y - y0) > 1.2 || game.mechBlocked(q, .cleric) { return false }
+                    if abs(q.y - y0) > level || game.mechBlocked(q, .cleric) { return false }
                 }
                 d += 3
             }
+            // (And nothing in the way of a grapple fired up at a mech's hull forty metres along.)
+            let ahead = viewForward(yaw: yaw, pitch: 0)
+            var from = p + ahead * 14, to = p + ahead * 40
+            from.y = game.mechGround(from + float3(0, 3, 0)) + 1.6
+            to.y = game.mechGround(to + float3(0, 3, 0))
+            for h in [Float(4), 7, 10, 13] {
+                let q = to + float3(0, h, 0)
+                if map.world.raycast(origin: from, dir: normalize(q - from), maxT: simd_length(q - from)) != nil { return false }
+            }
             return true
         }
-        for st in r.stations where field == nil {
+        // (As level as there is.)
+        for level in [Float(0.3), 0.6, 1.2] where field == nil { for st in r.stations where field == nil {
             for ring in [Float(25), 45, 70, 100] where field == nil {
                 for k in 0..<12 where field == nil {
                     let a = Float(k) * .pi / 6
                     let p = st.pos + float3(cos(a), 0, sin(a)) * ring
                     for j in 0..<8 where field == nil {
                         let yaw = Float(j) * .pi / 4
-                        if clear(p, yaw, 70) { field = (p, yaw) }
+                        if clear(p, yaw, 70, level: level) { field = (p, yaw) }
                     }
                 }
             }
-        }
+        } }
         guard let field else {
             check("somewhere open to fight", false)
             return false

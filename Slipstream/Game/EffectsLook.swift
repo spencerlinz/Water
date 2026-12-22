@@ -79,13 +79,22 @@ extension Effects {
             frame.fx.marks.append(EffectMark(center: float4(d.center, Float(d.mark.rawValue)), right: float4(d.right * k, d.seed), up: float4(d.up * k, hot), color: d.color))
         }
         for t in tracers {
-            let k = saturate(t.life / 0.05)
+            let k = saturate(t.life / t.whole)
             let d = t.b - t.a
             guard length_squared(d) > 0.01 else { continue }
             // Thin and hot, the light trailing off behind it.
-            frame.fx.sharp.append(EffectSprite(pos: float4(t.b, 0.011), axis: float4(d, 0), color: float4(8.5, 4.6, 1.6, 0) * k,
+            frame.fx.sharp.append(EffectSprite(pos: float4(t.b, t.width), axis: float4(d, 0), color: float4(8.5, 4.6, 1.6, 0) * k,
                                                look: float4(3, 0, 0, 0)))
         }
+    }
+
+    /// How much of its thickness a weapon's blast still has: it thins fast where people look through it, less once it has
+    /// climbed over their heads. (The same on every step of the graphics slider: nothing here or in its shader asks.)
+    private func veil(_ p: Particle) -> Float {
+        guard p.clears > 0 else { return 1 }
+        let gone: Float = smoothstep(0.35, 1, p.age / p.clears)
+        let over: Float = smoothstep(0, 1, (p.pos.y - 0.7 * p.size - p.eyeline) / 1.5)
+        return 1 - gone * (1 - p.keepsLow - (p.keepsHigh - p.keepsLow) * over)
     }
 
     private func draw(_ p: Particle, _ f: inout EffectFrame) {
@@ -108,14 +117,19 @@ extension Effects {
             var c = float3(p.color.x, p.color.y, p.color.z)
             if auto { c = simd_min(c / Swift.max(a, 0.02), float3(repeating: 0.72)) }
             let come: Float = Swift.min(1, p.age / 0.05)
-            let go: Float = 1 - smoothstep(0.35, 1, t)
-            let thick: Float = -log(1 - a) * 1.5 * come * go
+            let go: Float = auto ? 1 - t : 1 - smoothstep(0.35, 1, t)
+            // (One that doesn't say hides what it always hid, however it is drawn: at its thickest `a` of what is behind it,
+            // told as a minus.)
+            let thick: Float = (auto ? -a : -log(1 - a) * 1.5) * come * go
+            // (How far it has cleared, in what is left over of its kind.)
+            let cleared: Float = 0.4 * (1 - veil(p))
             // The book opens on a burst; what is already a cloud starts a little way in.
             var page: Float = auto ? 0.12 + 0.7 * t : p.page + (0.92 - p.page) * t
             let glow: Float = p.fire * Swift.max(0, 1 - p.age / Swift.max(p.cools, 0.01))
             var axis = float4(p.seed * 41 + p.turn, 1, 0, 0)
             // The small ones are wisps, drawn out along the way they go, and open where the book's burst has come apart.
-            let thin: Float = 1 - smoothstep(0.22, 0.6, p.size)
+            let thin: Float = p.flat < 1 ? 0 : 1 - smoothstep(0.22, 0.6, p.size)
+            if p.flat < 1 { axis = float4((p.seed - 0.5) * 0.4, p.flat, 1, 0) }
             if thin > 0.02 {
                 let v: Float = length(p.vel)
                 let drawn: Float = 1 + thin * Swift.min(1.3, v * 0.4)
@@ -124,7 +138,7 @@ extension Effects {
                 let from: Float = 0.26 + 0.2 * p.seed
                 page = Swift.max(page, thin * (from + (0.92 - from) * t))
             }
-            f.soft.append(EffectSprite(pos: float4(p.pos, p.size * (1.25 + 0.35 * thin)), axis: axis, color: float4(c, thick), look: float4(0, page, glow, p.seed)))
+            f.soft.append(EffectSprite(pos: float4(p.pos, p.size * ((auto ? 1.1 : 1.25) + 0.35 * thin)), axis: axis, color: float4(c, thick), look: float4(cleared, page, glow, p.seed)))
         case .fireball:
             let auto = p.look == .auto
             let heat: Float = auto ? 0.95 : p.fire
@@ -132,7 +146,7 @@ extension Effects {
             let thick: Float = (auto ? 0.8 : p.color.w) * (1 - smoothstep(0.72, 1, t))
             let turn: Float = (p.seed - 0.5) * (auto ? 6 : 0.7) + p.turn
             let page: Float = auto ? 0.06 + 0.6 * t : p.page + (1 - p.page) * t
-            f.soft.append(EffectSprite(pos: float4(p.pos, p.size * (auto ? 1.15 : 1)), axis: float4(turn, 1, auto ? 0 : 1, 0), color: float4(c, thick), look: float4(1, page, heat, p.seed)))
+            f.soft.append(EffectSprite(pos: float4(p.pos, p.size * (auto ? 1.15 : 1)), axis: float4(turn, 1, auto ? 0 : 1, 0), color: float4(c, thick), look: float4(1 + 0.4 * (1 - veil(p)), page, heat, p.seed)))
         case .flame:
             let k: Float = smoothstep(0, 0.15, t) * (1 - smoothstep(0.6, 1, t))
             let page: Float = p.seed * 5 + p.age * 0.47 / Swift.max(p.size, 0.3).squareRoot()
@@ -221,7 +235,9 @@ extension Effects {
     /// Its smoke and embers.
     func feed(_ fire: Fire, flame: Float, smoke: Float, dt: Float) {
         let k = fire.size
-        if fx(0, 1) < dt * (2.2 + 5.5 * smoke) {
+        // (What a bomblet or a barrel leaves burning a few seconds smokes little: it burns where people fight.)
+        let small = fire.maxLife < 12
+        if fx(0, 1) < dt * (2.2 + 5.5 * smoke) * (small ? 0.5 : 1) {
             let grey = fx(0.035, 0.07) + (1 - flame) * 0.06
             var p = Particle(pos: fire.pos + float3(fx(-0.35, 0.35), 0.45 + 0.65 * flame, fx(-0.35, 0.35)) * k,
                              vel: float3(fx(-0.25, 0.25), fx(1.9, 3.0), fx(-0.25, 0.25)) + Effects.wind * 0.4,
@@ -232,6 +248,11 @@ extension Effects {
             p.fire = 0.9 * flame
             p.cools = 0.55
             p.drift = 0.5
+            if small {
+                p.color.w *= 0.4
+                p.growth *= 0.6
+                p.life *= 0.6
+            }
             put(p)
         }
         if flame > 0.1, fx(0, 1) < dt * 14 * flame {
@@ -253,8 +274,11 @@ extension Effects {
     /// from it; bits flung out, some trailing smoke; sparks and embers; dark smoke rolling up out of it all, lit at first
     /// by the fire in it.
     func blast(at p: float3, ground: Float?, size s: Float, smoke: Int, smokeLife: Float, bits: Int, sparks: Int, dust: Int, plumes: Int,
-               soil: float3 = float3(0.36, 0.32, 0.26), heat: Float = 1.12) {
+               soil: float3 = float3(0.36, 0.32, 0.26), heat: Float = 1.12, bulges: Int = 4, clears: Float = 0) {
         let floor = ground ?? p.y - 3
+        let eyeline = Swift.max(p.y + 0.7 * s, (ground ?? p.y) + 2.2)
+        // (Each of two dozen at once has to thin much further, for all of them together to be seen through.)
+        let low: Float = heat < 1.05 ? 0.03 : 0.1
         // The flash. (A cooler one is one of two dozen at once, PHASM's bomblets: together they are to be fire, not white.)
         let glare: Float = heat < 1.05 ? 0.25 : 1
         var f = Particle(pos: p + float3(0, 0.25 * s, 0), vel: .zero, life: 0.05, maxLife: 0.05, size: s * 0.85, growth: s * 8, color: float4(5, 3.6, 2, 0) * glare, gravity: 0, drag: 0)
@@ -274,11 +298,15 @@ extension Effects {
             b.fire = hot
             b.wait = wait
             b.turn = fx(-0.25, 0.25)
+            b.clears = clears > 0 ? clears - wait : 0
+            b.eyeline = eyeline
+            b.keepsLow = low
+            if heat < 1.05 { b.keepsHigh = 0.2 }
             put(b)
         }
         let pace = 0.75 + 0.22 * s
         ball(.zero, s * 1.75, wait: 0, life: 1.05 * pace, vel: float3(0, s * 0.5, 0), hot: heat)
-        for k in 0..<4 {
+        for k in 0..<bulges {
             let a = Float(k) * 1.57 + fx(-0.5, 0.5)
             let d = float3(cos(a), fx(0.05, 0.75), sin(a))
             ball(d * s * 0.42, s * fx(0.8, 1.2), wait: fx(0, 0.06), life: fx(0.65, 0.95) * pace, vel: d * s * fx(1.0, 1.9), hot: heat * fx(0.85, 1.05))
@@ -294,6 +322,16 @@ extension Effects {
             b.look = .puff
             b.page = 0.12
             b.wait = 0.1 + 0.35 * pace * Float(k) / Float(Swift.max(smoke, 1))
+            if clears > 0 {
+                // A weapon's goes up over people's heads at once, and is thin until it is there.
+                b.pos.y += 0.6 * s
+                b.vel.y *= 2.2
+                b.gravity = -2.2
+                if heat < 1.05 { b.keepsHigh = 0.22 }
+                b.clears = Swift.max(0.02, clears - b.wait)
+                b.eyeline = eyeline
+                b.keepsLow = low
+            }
             b.fire = 2.2
             b.cools = 0.55 * pace
             b.drift = 0.4
@@ -315,6 +353,16 @@ extension Effects {
                 b.wait = 0.02
                 b.fire = 0.8
                 b.cools = 0.25
+                if clears > 0 {
+                    // A weapon's lies low and wide, and is thinner once it has run out: a person stands up out of it.
+                    b.flat = 0.5
+                    b.size *= 0.62
+                    b.growth *= 0.5
+                    b.vel.y *= 0.4
+                    b.clears = clears
+                    b.eyeline = 1e6
+                    b.keepsLow = heat < 1.05 ? 0.06 : 0.42
+                }
                 put(b)
             }
             // Earth thrown up in fingers and falling back.
@@ -328,6 +376,9 @@ extension Effects {
                                      size: s * (0.26 - 0.13 * q), growth: s * 0.24, color: float4(soil * fx(0.45, 0.65), 0.8 - 0.3 * q), gravity: 7.5, drag: 0.9, floor: g + 0.05)
                     b.look = .puff
                     b.page = 0.05
+                    b.clears = clears
+                    b.eyeline = eyeline
+                    b.keepsLow = low
                     put(b)
                 }
             }

@@ -472,12 +472,19 @@ final class BotBrain {
                 if let carrierCandidate = nearestToDropped(g), carrierCandidate === me {
                     return (g.bombPos, nil, false)
                 }
+                // The rest of the team with them, spread out round it, looking outward.
+                if g.chargeCalled {
+                    let place = g.sharedPlace(g.placesAroundBomb(), index: teamIndex, of: teamSize) ?? g.bombPos + wanderOffset * 1.8
+                    let close = length(float2(me.pos.x - place.x, me.pos.z - place.z)) < 1.5
+                    let out = float3(place.x - g.bombPos.x, 0, place.z - g.bombPos.z)
+                    return (place, close && length(out) > 0.5 ? me.eye + normalize(out) * 8 : nil, close)
+                }
             }
             let siteBox = g.attackSiteIndex == 0 ? g.map.siteA : g.map.siteB
             let plantPoint = float3(siteBox.center.x, 0, siteBox.center.z)
             // Early round: walk a lane before heading for the site.
             let laneWay = g.map.lanes.isEmpty ? [] : g.map.lanes[lane % g.map.lanes.count]
-            if waypointStage < laneWay.count {
+            if !g.chargeCalled && waypointStage < laneWay.count {
                 let w = laneWay[waypointStage]
                 if length(float2(me.pos.x - w.x, me.pos.z - w.z)) < 4 {
                     waypointStage += 1
@@ -486,7 +493,7 @@ final class BotBrain {
                 return (w + wanderOffset, nil, false)
             }
             // Hold at the end of the lane until the team commits, unless a teammate is already fighting.
-            if Game.roundTime - g.timeLeft < g.attackPushTime && lastSeenAge > 4 {
+            if !g.chargeCalled && Game.roundTime - g.timeLeft < g.attackPushTime && lastSeenAge > 4 {
                 let places = g.laneEndPlaces.indices.contains(lane) ? g.laneEndPlaces[lane] : []
                 guard !places.isEmpty else { return (nil, nil, true) }
                 let place = places[queueIndex % places.count]

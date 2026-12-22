@@ -87,6 +87,9 @@ struct WallMarks {
     static let part: Float = 0.5
     /// A piece of a building come loose.
     static let loose: Float = 0.6
+    /// Where a piece broke, and the bed of grit a heap of rubble lies in (`Shaders/Gfx/Debris.msl`).
+    static let broken: Float = 0.7
+    static let bed: Float = 0.8
     // An outer wall: how high it is, metres (1 or more), and `fh` the height of its top.
 
     /// How each building with insides is finished: its walls, and what is on its roof.

@@ -34,6 +34,14 @@ final class Effects {
         /// The size of the puffs of smoke it leaves behind it, 0 for none, and how far it has gone since the last.
         var trail: Float = 0
         var trailed: Float = 0
+        /// For a weapon's blast, which must not go on hiding what it went off against: how long until what hides of it is
+        /// thin, 0 for never; the share of itself it keeps then, and the share over a height, where nobody looks through it.
+        var clears: Float = 0
+        var eyeline: Float = 0
+        var keepsLow: Float = 0.1
+        var keepsHigh: Float = 0.5
+        /// Lies low: how high it stands for how wide it is, 1 for as high.
+        var flat: Float = 1
         /// The way a ring faces.
         var way = float3(0, 1, 0)
         /// How bright it still is, by how much of `maxLife` is left.
@@ -64,6 +72,9 @@ final class Effects {
         var a: float3
         var b: float3
         var life: Float
+        /// Half its thickness, and how long it lasts in all.
+        var width: Float = 0.011
+        var whole: Float = 0.05
     }
 
     /// SYLVARA's shot (`MechSylvara.swift`): a bolt of blue-white light from the rifle to where it landed, fading.
@@ -105,6 +116,9 @@ final class Effects {
     var seenFrom: float3?
     /// Where the last blast's particles start, for one that takes its place (a rocket's, on top of a grenade's).
     var lastBlast: (at: float3, from: Int)?
+
+    /// How many bomblets have gone off just now: past a few, each is a smaller part of one great blast.
+    private var crowd: Float = 0
 
     private(set) var particles: [Particle] = []
     private(set) var tracers: [Tracer] = []
@@ -152,6 +166,7 @@ final class Effects {
             i += 1
         }
         for k in decals.indices where decals[k].hot > 0 { decals[k].age += dt }
+        crowd *= exp(-1.5 * dt)
         for t in tracers.indices { tracers[t].life -= dt }
         tracers.removeAll { $0.life <= 0 }
         for k in beams.indices { beams[k].life -= dt }
@@ -173,7 +188,7 @@ final class Effects {
             let t = p.age * 2.3 + p.seed * 50
             particles[i].vel += float3(sin(t * 1.3 + p.seed * 9), 0.6 * sin(t * 1.9), cos(t * 1.1)) * (p.drift * dt)
         }
-        if p.trail > 0, p.age < 1.1, particles.count < 1300 {
+        if p.trail > 0, p.age < 1.1, particles.count < 700 {
             let went = p.trailed + length(p.vel) * dt
             guard went > p.trail * 2.2 else { particles[i].trailed = went; return }
             particles[i].trailed = 0
@@ -357,9 +372,9 @@ final class Effects {
         }
     }
 
-    func addTracer(from a: float3, to b: float3) {
+    func addTracer(from a: float3, to b: float3, width: Float = 0.011, life: Float = 0.05) {
         if tracers.count > 64 { tracers.removeFirst() }
-        tracers.append(Tracer(a: a, b: b, life: 0.05))
+        tracers.append(Tracer(a: a, b: b, life: life, width: width, whole: life))
     }
 
     /// The marks within `r` of a point go (a door's, as it swings away from under them).
@@ -460,11 +475,12 @@ final class Effects {
         }
     }
 
-    func addExplosion(at p: float3) {
+    /// (`clears`: how soon what hides of it is thin, for one that goes off on someone rather than as a wreck; 0 for its heavy smoke.)
+    func addExplosion(at p: float3, clears: Float = 0) {
         addLight(p + float3(0, 1.5, 0), color: float3(40, 25, 10), radius: 36, life: 0.55)
         burn(960)
         let (g, soil) = under(p)
-        blast(at: p, ground: g, size: 3.6, smoke: 14, smokeLife: 4.6, bits: 26, sparks: 60, dust: 18, plumes: 0, soil: soil)
+        blast(at: p, ground: g, size: 3.6, smoke: 14, smokeLife: 4.6, bits: 26, sparks: 60, dust: 18, plumes: 0, soil: soil, clears: clears)
     }
 
     /// Mech Royale's bomb on a hex (`HexGame.swift`): a fireball the size of a city block rising as it burns, a column
@@ -519,7 +535,7 @@ final class Effects {
         burn(650)
         let (g, soil) = under(p)
         lastBlast = (p, particles.count)
-        blast(at: p, ground: g, size: 1.5, smoke: 6, smokeLife: 2.1, bits: 18, sparks: 46, dust: 12, plumes: 6, soil: soil)
+        blast(at: p, ground: g, size: 1.5, smoke: 6, smokeLife: 2.1, bits: 18, sparks: 46, dust: 12, plumes: 6, soil: soil, clears: 0.32)
     }
 
     /// On top of a grenade's blast, for a launcher's or a mech's rocket: a fireball twice the size, burning pieces
@@ -531,7 +547,7 @@ final class Effects {
         // (In place of the grenade's, not on top of it.)
         if let l = lastBlast, length(l.at - p) < 1, l.from < particles.count, particles[l.from].age == 0 { particles.removeSubrange(l.from...) }
         lastBlast = nil
-        blast(at: p, ground: ground, size: 2.5, smoke: 11, smokeLife: 4.4, bits: 24, sparks: 60, dust: 16, plumes: 7, soil: under(p).soil)
+        blast(at: p, ground: ground, size: 2.5, smoke: 11, smokeLife: 4.4, bits: 24, sparks: 60, dust: 16, plumes: 7, soil: under(p).soil, clears: 0.36)
     }
 
     func addScorch(at p: float3, normal: float3, size: Float = 0.8) {
@@ -547,7 +563,10 @@ final class Effects {
         addLight(p + float3(0, 2, 0), color: float3(28, 15, 5), radius: 28, life: 0.55)
         burn(ground == nil ? 944 : 1124)
         // (Few of each: there are two dozen of these at once.)
-        blast(at: p, ground: ground, size: 2.7, smoke: 3, smokeLife: 7.5, bits: 14, sparks: 22, dust: 8, plumes: 5, soil: under(p).soil, heat: 1.02)
+        let many = crowd > 5
+        crowd += 1
+        blast(at: p, ground: ground, size: 2.7, smoke: many ? 1 : 3, smokeLife: 7.5, bits: many ? 7 : 14, sparks: many ? 14 : 22, dust: many ? 4 : 8, plumes: many ? 2 : 5,
+              soil: under(p).soil, heat: 1.02, bulges: many ? 2 : 4, clears: 0.36)
     }
 
     /// The ground close under a point, if it is, and the colour of its dust.
@@ -610,6 +629,17 @@ final class Effects {
         guard surface else { return }
         // (The scorch's rim stays hot a moment.)
         addDecal(at: p, normal: n, size: 0.45, color: float4(0, 0, 0, 0.8), mark: .scorch, hot: 1.1, cools: 0.9)
+    }
+
+    /// A mech's round bursting (`Game.presentMechRound`), `s` 1 for the biggest: a hot flash that lights what is round it,
+    /// sparks thrown all ways and a puff of dust. (Few of each: a cannon lands a dozen a second.)
+    func addRoundBurst(at p: float3, size s: Float) {
+        addLight(p, color: float3(16, 9, 3) * s, radius: 4 + 8 * s, life: 0.12 + 0.1 * s)
+        flash(at: p, size: 0.25 + 0.6 * s, life: 0.05 + 0.03 * s, color: float4(8, 4.2, 1.4, 0))
+        sprayOfSparks(3 + Int(16 * s), at: p, dir: float3(0, 1, 0), wide: 1.3, speed: 4...(8 + 9 * s), life: 0.12...0.42, size: 0.016, color: float4(8, 4.2, 1.4, 0), floor: p.y - 4)
+        for _ in 0..<(1 + Int(3 * s)) {
+            wisp(at: p, vel: spread(float3(0, 1, 0), 0.9) * fx(0.6, 2.4), life: fx(0.5, 1.2), size: 0.2 + 0.35 * s, growth: 0.9, color: float3(0.33, 0.3, 0.26), thick: 0.28, drag: 2.2, gravity: -0.2)
+        }
     }
 
     /// The ANVIL's cannons venting: `amount` puffs of steam (fractions carry over at random) blown out along `dir`, lit

@@ -239,11 +239,12 @@ struct FacadeMesher {
         switch kind {
         case .near, .far:
             let lod = kind == .near ? 0 : 1
-            for p in set.pieces[set.pieceRanges[chunk]] {
+            for i in set.pieceRanges[chunk] {
+                let p = set.pieces[i]
                 if lod == 1 && p.flags & FacadePiece.nearOnly != 0 { continue }
                 if cell >= 0 && FacadeMesher.cell(city, chunk, p.origin.x, p.origin.z) != cell { continue }
                 if down.has(box: p.part) { continue }
-                if p.module.windowUnit != nil { WindowKit.emit(p, lod: lod, seed: seed(WindowKit.dicePoint(p)), into: &d) } else { emit(piece: p, lod: lod, into: &d) }
+                if p.module.windowUnit != nil { WindowKit.emit(p, lod: lod, seed: seed(WindowKit.dicePoint(p)), broken: city.glass?.broken(piece: i) ?? false, into: &d) } else { emit(piece: p, lod: lod, into: &d) }
             }
             for b in set.boxes[set.boxRanges[chunk]] {
                 if !b.drawn || (lod == 1 && b.nearOnly) { continue }
@@ -254,8 +255,11 @@ struct FacadeMesher {
         case .glass:
             let zones = down.isEmpty ? [] : downZones(chunk)
             func gone(_ p: float3) -> Bool { zones.contains { $0.contains(p) } }
-            for p in set.pieces[set.pieceRanges[chunk]] where !down.has(box: p.part) {
-                if p.module.windowUnit != nil { WindowKit.emitGlass(p, seed: seed(WindowKit.dicePoint(p)), into: &d) } else { emitGlass(piece: p, into: &d) }
+            for i in set.pieceRanges[chunk] where !down.has(box: set.pieces[i].part) {
+                let p = set.pieces[i]
+                if p.module.windowUnit != nil, city.glass?.broken(piece: i) ?? false {
+                    WindowKit.emitShards(p, seed: seed(WindowKit.dicePoint(p)), into: &d)
+                } else if p.module.windowUnit != nil { WindowKit.emitGlass(p, seed: seed(WindowKit.dicePoint(p)), into: &d) } else { emitGlass(piece: p, into: &d) }
             }
             for p in set.panes[set.paneRanges[chunk]] where !gone(p.origin + float3(0, p.height * 0.5, 0)) { emit(pane: p, into: &d) }
             for decal in set.decals[set.decalRanges[chunk]] where !gone(decal.origin + decal.face.right * (decal.width * 0.5) + float3(0, decal.height * 0.5, 0)) {
@@ -568,7 +572,7 @@ final class FacadeStream {
                 }
             }
             d.depthAttachmentPixelFormat = .depth32Float
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+            do { return try device.makeLitPipeline(d) } catch {
                 print("facade pipeline \(vs)/\(fs ?? "-") failed: \(error)")
                 return nil
             }
@@ -596,12 +600,13 @@ final class FacadeStream {
 
     /// Parts of buildings have come down in these boxes (`WorldStream.syncDamage`): the meshes of what is fixed to them
     /// are built again, the old ones drawn till then.
-    func markStale(_ boxes: [AABB]) {
+    func markStale(_ boxes: [AABB], glassOnly: Bool = false) {
         let cellsPer = FacadeMesher.cells * FacadeMesher.cells
         func hits(_ b: AABB) -> Bool { b.min.x <= b.max.x && boxes.contains { $0.min.x <= b.max.x && $0.max.x >= b.min.x && $0.min.z <= b.max.z && $0.max.z >= b.min.z } }
         lock.lock()
         for c in meshes.indices where !set.isEmpty(chunk: c) && hits(set.bounds[c]) {
-            for kind in [FacadeMesher.Kind.far, .glass] {
+            // (Far off, a broken window's bars are too fine to miss.)
+            for kind in glassOnly ? [FacadeMesher.Kind.glass] : [.far, .glass] {
                 keyGen[key(c, kind), default: 0] += 1
                 built[c][kind.rawValue] = false
             }
@@ -702,6 +707,8 @@ final class FacadeStream {
     /// Works out this frame's draws: `full` are the chunks `WorldStream` is drawing in full detail.
     func prepare(eye: float3, viewProj m: float4x4, full: [Int], shadowReach: Float) {
         frame += 1
+        // Windows broken, or mended for a new match.
+        if let ks = city.glass?.takeChanged(), !ks.isEmpty { markStale(ks, glassOnly: true) }
         lock.lock()
         let done = completed
         completed.removeAll()
@@ -826,7 +833,7 @@ final class FacadeStream {
         var holed = false
         for (m, hs) in shadowDraws {
             if let hs, let p = pShadowHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+                enc.setLitPipeline(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
                 holed = true
@@ -847,7 +854,7 @@ final class FacadeStream {
         stats.drawCalls = 0
         stats.triangles = 0
         guard !opaqueDraws.isEmpty else { return }
-        enc.setRenderPipelineState(pOpaque)
+        enc.setLitPipeline(pOpaque)
         enc.setCullMode(.back)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 6)
         enc.setFragmentTexture(kit.albedo, index: 8)
@@ -857,12 +864,12 @@ final class FacadeStream {
         var holed = false
         for d in opaqueDraws {
             if let hs = d.holes, let p = pOpaqueHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+                enc.setLitPipeline(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
                 holed = true
             } else if holed {
-                enc.setRenderPipelineState(pOpaque)
+                enc.setLitPipeline(pOpaque)
                 holed = false
             }
             var fade = d.fade
@@ -877,7 +884,7 @@ final class FacadeStream {
     /// Glass and weathering, blended over what's drawn. Depth is tested, not written.
     func encodeGlass(_ enc: MTLRenderCommandEncoder, cityUniforms: MTLBuffer) {
         guard !glassDraws.isEmpty else { return }
-        enc.setRenderPipelineState(pGlass)
+        enc.setLitPipeline(pGlass)
         enc.setCullMode(.none)
         enc.setFragmentTexture(signs, index: 11)
         enc.setFragmentBuffer(cityUniforms, offset: 0, index: 3)
@@ -885,12 +892,12 @@ final class FacadeStream {
         var holed = false
         for (m, hs) in glassDraws {
             if let hs, let p = pGlassHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+                enc.setLitPipeline(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
                 holed = true
             } else if holed {
-                enc.setRenderPipelineState(pGlass)
+                enc.setLitPipeline(pGlass)
                 holed = false
             }
             enc.setVertexBuffer(m.vb, offset: 0, index: 0)

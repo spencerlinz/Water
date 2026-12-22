@@ -111,6 +111,18 @@ if let i = arguments.firstIndex(of: "--mech-gait"), i + 1 < arguments.count {
 if arguments.contains("--street-light-test") {
     exit(StreetLightTest.run() ? 0 : 1)
 }
+if arguments.contains("--glass-test") {
+    exit(GlassTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--glass-shots") {
+    // (Without a folder it would go on to open the game.)
+    guard i + 1 < arguments.count else {
+        print("--glass-shots needs a folder")
+        exit(64)
+    }
+    GlassShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--door-test") {
     exit(DoorTest.run() ? 0 : 1)
 }
@@ -201,6 +213,10 @@ if let i = arguments.firstIndex(of: "--seat-views"), i + 1 < arguments.count {
     SeatViews.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--mech-look-shots"), i + 1 < arguments.count {
+    MechLookShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--cockpit-shots"), i + 1 < arguments.count {
     CockpitShots.run(directory: arguments[i + 1])
     exit(0)
@@ -271,6 +287,14 @@ if let i = arguments.firstIndex(of: "--melee-shots"), i + 1 < arguments.count {
     MeleeShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--roof-test") {
+    RoofTest.run()
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--end-shots"), i + 1 < arguments.count {
+    EndShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
 }
@@ -336,6 +360,10 @@ if let i = arguments.firstIndex(of: "--pieces-shots"), i + 1 < arguments.count {
     PiecesShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--debris-shots"), i + 1 < arguments.count {
+    DebrisShots.run(directory: arguments[i + 1], only: i + 2 < arguments.count ? arguments[i + 2] : nil)
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--overpass-shots"), i + 1 < arguments.count {
     CollapseShots.run(directory: arguments[i + 1], overpass: true)
     exit(0)
@@ -397,6 +425,10 @@ if let i = arguments.firstIndex(of: "--sim") {
 }
 if let i = arguments.firstIndex(of: "--anim-shots"), i + 1 < arguments.count {
     Headless.animShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--hand-shots"), i + 1 < arguments.count {
+    HandCheck.run(directory: arguments[i + 1])
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--pose-shots"), i + 1 < arguments.count {
@@ -621,6 +653,15 @@ if let i = arguments.firstIndex(of: "--spectate-shots"), i + 1 < arguments.count
     Headless.spectateShots(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--charge-test") {
+    exit(ChargeTest.run() ? 0 : 1)
+}
+if arguments.contains("--territory-test") {
+    exit(TerritoryTest.run() ? 0 : 1)
+}
+if arguments.contains("--trunk-test") {
+    exit(TrunkTest.run() ? 0 : 1)
+}
 if arguments.contains("--bench-fight") {
     Headless.fightBench()
     exit(0)
@@ -666,6 +707,14 @@ if let i = arguments.firstIndex(of: "--fx-shots") {
         exit(1)
     }
     EffectShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--blast-shots") {
+    guard i + 1 < arguments.count else {
+        print("usage: --blast-shots <dir>")
+        exit(1)
+    }
+    BlastShots.run(directory: arguments[i + 1])
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--gfx-shots") {

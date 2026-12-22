@@ -199,7 +199,7 @@ enum EdgeTest {
                 // The trees by it: which, how far, and how far their trunks reach.
                 for t in map.city?.trees ?? [] where length(float2(t.position.x - c.at.x, t.position.z - c.at.z)) < 4 {
                     var reach: Float = 0
-                    for o in TreeTrunks.footprint(t) { for q in o.outline { reach = Swift.max(reach, length(q - float2(t.position.x, t.position.z))) } }
+                    for o in TreeTrunks.footprint(t, ground: { map.city!.heightAt($0, $1) }) { for q in o.outline { reach = Swift.max(reach, length(q - float2(t.position.x, t.position.z))) } }
                     let model = ((TreeTrunks.model(t) ?? "?") as NSString).lastPathComponent
                     line += String(format: "; %@ %.1f m off, its trunk reaching %.2f m", model, length(float2(t.position.x - c.at.x, t.position.z - c.at.z)), reach)
                 }
@@ -448,7 +448,11 @@ enum EdgeTest {
                 let got = dot(rig.s.pos - f.start, f.along) - from
                 result.metres += Swift.max(got, 0)
                 result.seconds += time
-                if !ended && dot(rig.s.pos - f.start, f.along) < to - 0.3 { result.stuck += 1 }
+                if !ended && dot(rig.s.pos - f.start, f.along) < to - 0.3 {
+                    result.stuck += 1
+                    let what = pending.last.map { String(format: "%@, %.2f m out, top %.2f m", $0.what, $0.proud, $0.top - $0.at.y) } ?? "no stop"
+                    print(String(format: "  stuck at (%.1f, %.1f, %.1f): ", rig.s.pos.x, rig.s.pos.y, rig.s.pos.z) + what)
+                }
                 let sorted = speeds.sorted()
                 let free = sorted.isEmpty ? 0 : sorted[sorted.count * 9 / 10]
                 if free > 1 { result.slowSeconds += Float(speeds.dropFirst(36).filter { $0 < free * 0.5 }.count) / 60 }
@@ -621,7 +625,7 @@ enum EdgeTest {
         let neighbours = Neighbours(city)
         for ti in sampleTrees(city, perSpecies: perSpecies) {
             let t = city.trees[ti]
-            let outlines = TreeTrunks.footprint(t).map(\.outline)
+            let outlines = TreeTrunks.footprint(t, ground: { city.heightAt($0, $1) }).map(\.outline)
             guard !outlines.isEmpty, let kind = TreeSpecies(rawValue: t.kind) else { continue }
             let others = neighbours.near(ti)
             let c = float2(t.position.x, t.position.z)
@@ -708,7 +712,7 @@ enum EdgeTest {
             let t = city.trees[ti]
             guard let mesh = TreeTrunks.mesh(t) else { continue }
             let others = neighbours.near(ti)
-            let outlines = TreeTrunks.footprint(t).map(\.outline)
+            let outlines = TreeTrunks.footprint(t, ground: { city.heightAt($0, $1) }).map(\.outline)
             let c = float2(t.position.x, t.position.z)
             var reach: Float = 0.3
             for o in outlines { for q in o { reach = Swift.max(reach, length(q - c)) } }

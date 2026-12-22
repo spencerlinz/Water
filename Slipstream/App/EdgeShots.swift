@@ -112,7 +112,7 @@ enum EdgeShots {
             guard let kind = TreeSpecies(rawValue: t.kind), let model = TreeTrunks.model(t) else { continue }
             let key = kind == .cypress ? model : kind.name
             guard !shown.contains(key) else { continue }
-            let outlines = TreeTrunks.footprint(t).map(\.outline)
+            let outlines = TreeTrunks.footprint(t, ground: { city.heightAt($0, $1) }).map(\.outline)
             guard !outlines.isEmpty else { continue }
             let c = float2(t.position.x, t.position.z)
             var reach: Float = 0
@@ -272,7 +272,7 @@ enum EdgeShots {
         }
         if p.tree >= 0 && p.tree < city.trees.count {
             let t = city.trees[p.tree]
-            for stem in TreeTrunks.footprint(t) {
+            for stem in TreeTrunks.footprint(t, ground: { city.heightAt($0, $1) }) {
                 for h in [Float(0.3), 1.6] {
                     for k in stem.outline.indices {
                         let a = stem.outline[k], b = stem.outline[(k + 1) % stem.outline.count]

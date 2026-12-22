@@ -204,6 +204,8 @@ final class GameMap {
         // What gets destroyed is the world's; the city's renderer draws it from there.
         city?.damage = world.damage
         world.doors = DoorStream.off ? nil : city?.doors
+        city?.glass = city.flatMap { GlassField($0, world: world) }
+        world.glass = city?.glass
         prepareShots()
     }
 

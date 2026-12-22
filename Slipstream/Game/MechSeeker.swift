@@ -527,8 +527,8 @@ extension Game {
         meleeSparks(at: at, dir: -d, size: 1.2)
         onNetEvent?(.grenadeBlast(id: Game.rockDustID, pos: at, kind: .frag))
         // Lumps of the wall knocked out of it, and dust; one big enough to pick up and throw left at its foot.
-        rockBurst(at: at, dir: -d, brick: Game.brickAt(at), big: false)
-        dropLump(at: at - float3(d.x, 0, d.z) * 1.5, brick: Game.brickAt(at))
+        rockBurst(at: at, dir: -d, brick: brickAt(at), big: false)
+        dropLump(at: at - float3(d.x, 0, d.z) * 1.5, brick: brickAt(at))
         if let me = player, me.alive { shake = Swift.max(shake, 0.35 * saturate(1 - length(me.pos - at) / 40)) }
     }
 
@@ -565,7 +565,7 @@ extension Game {
             takeLump(i)
         } else if Game.rubbleDepth(world.damage.current.fallen.values, at: at) > Mech.rubbleDeep {
             // A chunk pulled out of a heap of rubble: there is always more.
-            brick = Game.brickAt(at)
+            brick = brickAt(at)
         } else { return }
         m.seeker.rock = brick ? 2 : 1
         m.seeker.swings = Mech.rockSwings
@@ -673,7 +673,7 @@ extension Game {
     /// A client told a piece was picked up: the one lying there.
     func lumpTaken(at p: float3) {
         guard let i = collapse.lumps.indices.min(by: { length(collapse.lumps[$0].at - p) < length(collapse.lumps[$1].at - p) }),
-              length(collapse.lumps[i].at - p) < 1 else { return }
+              length(float2(collapse.lumps[i].at.x - p.x, collapse.lumps[i].at.z - p.z)) < 1 else { return }
         collapse.lumps.remove(at: i)
     }
 
@@ -719,10 +719,28 @@ extension Game {
         if let me = player, me.alive { shake = Swift.max(shake, 0.5 * saturate(1 - length(me.pos - p) / 45)) }
     }
 
-    /// Whether the wall at `at` is brick or concrete: no material is kept for a building's parts, so it is chosen from
-    /// where it is, the same on every Mac.
-    static func brickAt(_ at: float3) -> Bool {
-        (Int(at.x.rounded()) &* 73_856_093 ^ Int(at.z.rounded()) &* 19_349_663) & 2 != 0
+    static func isBrick(_ m: CityMat) -> Bool { m == .brick || m == .sootbrick }
+
+    /// Whether the building at `at`, or whose rubble lies there, is of brick: the same on every Mac.
+    func brickAt(_ at: float3) -> Bool {
+        guard let s = map.city?.structure else { return false }
+        let r = AABB(min: at - 3, max: at + 3)
+        var best: (d: Float, brick: Bool)?
+        for b in s.buildings(near: r, margin: 3) where !s.buildings[Int(b)].piece && !s.buildings[Int(b)].bridge {
+            let bd = s.buildings[Int(b)]
+            let d = length(float2(at.x - simd_clamp(at.x, bd.x0, bd.x1), at.z - simd_clamp(at.z, bd.z0, bd.z1)))
+            if best == nil || d < best!.d { best = (d, Game.isBrick(bd.wallMat)) }
+        }
+        return best?.brick ?? false
+    }
+
+    /// Lumps lying in `r` come down onto what is under them now: a floor has gone from under them, or a heap has landed.
+    func settleLumps(in r: AABB) {
+        for i in collapse.lumps.indices {
+            let p = collapse.lumps[i].at
+            guard p.x > r.min.x, p.x < r.max.x, p.z > r.min.z, p.z < r.max.z else { continue }
+            collapse.lumps[i].at.y = world.groundHeight(at: p + float3(0, 1.5, 0), radius: 0.5)
+        }
     }
 
     /// A boulder breaking up: lumps of it flying, dust. Seen here only.
@@ -730,10 +748,11 @@ extension Game {
         var rng = SplitMix(UInt64(bitPattern: Int64(Int(p.x * 13) ^ Int(p.z * 7) &* 31)) &+ 0x5EE4)
         let mat: CityMat = brick ? .brick : .concrete
         let info = UInt32(mat.rawValue)
-        let core = Game.rubbleCore(mat)
+        let core = Game.brokenInside(mat, 0)
         let floor = world.groundHeight(at: p, radius: 0.5)
         for _ in 0..<(big ? 22 : 12) {
-            let half = float3(rng.range(0.25, 0.7), rng.range(0.2, 0.55), rng.range(0.25, 0.7)) * (big ? 1 : 0.8)
+            let most = 0.12 + 0.75 * rng.float() * rng.float()
+            let half = float3(most, most * rng.range(0.5, 0.9), most * rng.range(0.6, 1)) * (big ? 1 : 0.8)
             let out = normalize(float3(rng.range(-1, 1), rng.range(0.2, 1.2), rng.range(-1, 1)) + dir * 0.4)
             let c = p + out * rng.range(0.3, 1.5) + float3(0, 0.4, 0)
             let rot = simd_quatf(angle: rng.range(0, 3), axis: normalize(float3(rng.range(-1, 1), 1, rng.range(-1, 1))))
@@ -741,6 +760,7 @@ extension Game {
                                     spin: float3(rng.range(-6, 6), rng.range(-4, 4), rng.range(-6, 6)), origin: c, info: info, core: core,
                                     outer: UInt8(rng.int(64)), floor: Swift.max(floor, c.y - 40), sampledAt: float2(c.x, c.z), hub: float2(p.x, p.z))
             chunk.linger = 5
+            breakUp(&chunk)
             collapse.debris.append(chunk)
         }
         if collapse.debris.count > Game.maxDebris { collapse.debris.removeFirst(collapse.debris.count - Game.maxDebris) }
@@ -852,7 +872,7 @@ extension Game {
         blastCars(at: m.pos + fwd * (Mech.shoveReach * 0.7), reach: 6, by: s)
         if wallStruck {
             let side = float3(cos(m.yaw), 0, -sin(m.yaw))
-            for x: Float in [-3, 3] { dropLump(at: m.pos + fwd * (Mech.shoveReach * 0.6) + side * x, brick: Game.brickAt(at + side * x)) }
+            for x: Float in [-3, 3] { dropLump(at: m.pos + fwd * (Mech.shoveReach * 0.6) + side * x, brick: brickAt(at + side * x)) }
         }
         if struck {
             rockDust(at: at, dir: fwd, big: true)

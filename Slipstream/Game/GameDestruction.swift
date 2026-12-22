@@ -161,7 +161,7 @@ extension Game {
         let p = city.props[Int(prop)]
         let base = p.position.y
         let f = Game.wreckFlatten
-        let model = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
+        let model = float4x4(translation: p.position) * p.turn * float4x4(scale: p.stretch * p.scale)
         let flat = float4x4(translation: float3(0, base, 0)) * float4x4(scale: float3(1, f, 1)) * float4x4(translation: float3(0, -base, 0)) * model
         for i in car.solids where Int(i) < world.solids.count {
             let b = world.solids[Int(i)]
@@ -180,6 +180,7 @@ extension Game {
         onSound?(.explosion(c))
         effects.addExplosion(at: c - float3(0, 0.2, 0))
         effects.addCarWreckage(at: c)
+        throwPanels(from: c)
         effects.addFire(at: c + float3(0, 0.25, 0), size: 1, life: 26)
         if let g = world.raycast(origin: c + float3(0, 0.3, 0), dir: float3(0, -1, 0), maxT: 3) {
             effects.addScorch(at: g.position, normal: g.normal)
@@ -559,10 +560,14 @@ extension Game {
         return mesh
     }
 
-    /// Lumps of the wall, on the floor inside and the ground outside under the hole: most of it blown in.
+    /// Lumps of the wall, on the floor inside and the ground outside under the hole: most of it blown in. Bullets meet each as a rough box;
+    /// what is seen is a broken shape of that size in its place.
     private func rubble(_ mesh: inout HoleMesh, _ s: HoleShape, info: UInt32) {
         let h = s.hole
         var rng = SplitMix(UInt64(h.seed) &+ 0xD1B5_4A32_D192_ED03)
+        let core = CityMat(rawValue: h.mat).map { Game.brokenInside($0, h.tint) } ?? info
+        var looks = SplitMix(UInt64(h.seed) &+ 0x51A9_0D3B)
+        var solid = HoleMesh(), seen = HoleMesh()
         let small = h.weapon == WallHole.frag || h.weapon == WallHole.laser
         let count = small ? 8 : 13
         let bottom = Swift.max(h.yMin, h.center.y - s.rMax)
@@ -578,6 +583,8 @@ extension Game {
             let half = float3(rng.range(0.05, 0.16), rng.range(0.035, 0.1), rng.range(0.05, 0.14)) * k
             let m = float4x4(translation: float3(p.x, floor + half.y * 0.55, p.z)) * float4x4(rotationY: rng.range(0, 2 * .pi))
                 * float4x4(rotationX: rng.range(-0.3, 0.3))
+            BrokenShape.add(looks.chance(0.4) ? .plate : .lump, looks.int(BrokenShape.variants), to: &seen, m, half, face: UInt32(h.mat) | UInt32(h.tint) << 8, core: core,
+                            ao: 0.7, rich: false)
             var corner: [float3] = []
             for c in 0..<8 {
                 let sgn = float3(c & 1 == 0 ? -1 : 1, c & 2 == 0 ? -1 : 1, c & 4 == 0 ? -1 : 1)
@@ -593,10 +600,14 @@ extension Game {
                     let q = corner[i]
                     return CityVertex(px: q.x, py: q.y, pz: q.z, nx: nrm.x, ny: nrm.y, nz: nrm.z, u: q.x + q.z, v: q.y, ao: 0.7, info: info, fw: WallMarks.building(info) ? WallMarks.loose : 0, fh: 0)
                 }
-                mesh.add(v(a), v(b), v(c))
-                mesh.add(v(a), v(c), v(d))
+                solid.add(v(a), v(b), v(c))
+                solid.add(v(a), v(c), v(d))
             }
         }
+        mesh.vertices += seen.vertices
+        mesh.tris += solid.tris
+        mesh.bounds.min = simd_min(mesh.bounds.min, solid.bounds.min)
+        mesh.bounds.max = simd_max(mesh.bounds.max, solid.bounds.max)
     }
 
     /// Everything you see and hear of a wall giving way, on the host and on clients alike: dust out both sides, lumps of

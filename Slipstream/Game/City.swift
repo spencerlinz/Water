@@ -274,6 +274,8 @@ struct CityProp {
     var flags: UInt8 = 0
     /// Why it may be walked through, when it may: otherwise it collides as its shape (`CityModel.addCollision`).
     var walk: WalkThrough?
+    /// Its pitch and roll, for a car on a hill (`PropLean.swift`).
+    var tilt = SIMD2<Float>(0, 0)
 
     static let interior: UInt8 = 1
     /// Car paints, linear RGB: white, silver, graphite, black, red, blue, green, tan, yellow, orange, maroon, sky blue,
@@ -402,6 +404,8 @@ final class CityModel {
     var facades: FacadeSet?
     /// The doors in its doorways (`Doors.swift`).
     var doors: DoorField?
+    /// Its windows' glass (`Glass.swift`).
+    var glass: GlassField?
     /// The buildings' insides, as they are lit and finished (`Interiors.swift`). Decoration only.
     var interiors: Interiors?
     /// Model names for `CityProp.model`, and for each tree kind.
@@ -423,6 +427,10 @@ final class CityModel {
     let coverSize: Int
     var cover: [UInt8]
     var shade: [UInt8]
+    /// What was painted on `cover`, as asked for: the streets are drawn from it (`RoadPlan`).
+    private(set) var strokes: [GroundStroke] = []
+    /// Grass the streets are drawn over, run on to meet each other (x0, x1, z0, z1): nothing grows there.
+    var roadGaps: [(Float, Float, Float, Float)] = []
 
     var waterLevel: Float = 4
     /// Pools above the river: rectangle in x/z and their surface.
@@ -504,6 +512,9 @@ final class CityModel {
         let i0 = Swift.max(0, Int((x0 - coverOrigin.x).rounded())), i1 = Swift.min(coverSize, Int((x1 - coverOrigin.x).rounded()))
         let j0 = Swift.max(0, Int((z0 - coverOrigin.y).rounded())), j1 = Swift.min(coverSize, Int((z1 - coverOrigin.y).rounded()))
         guard i0 < i1, j0 < j1 else { return }
+        if type == .asphalt || type == .parking || type == .sidewalk {
+            strokes.append(GroundStroke(points: [float2(x0, z0), float2(x1, z1)], width: 0, type: type, yielding: unless != nil))
+        }
         for j in j0..<j1 {
             for i in i0..<i1 {
                 let k = j * coverSize + i
@@ -516,6 +527,9 @@ final class CityModel {
     /// Paints a band `width` wide along a line through the points.
     func paintLine(_ pts: [float2], width: Float, _ type: GroundType, unless: ((GroundType) -> Bool)? = nil, skip: ((Float, Float) -> Bool)? = nil) {
         guard pts.count >= 2 else { return }
+        if type == .asphalt || type == .sidewalk || type == .dirt || type == .plaza {
+            strokes.append(GroundStroke(points: pts, width: width, type: type, yielding: unless != nil))
+        }
         let r = width * 0.5
         for s in 0..<(pts.count - 1) {
             let a = pts[s], b = pts[s + 1]
@@ -746,7 +760,7 @@ final class CityModel {
         for t in trees {
             world.foliage.addTree(TreeSpecies(rawValue: t.kind) ?? .liveOak, at: t.position, scale: t.scale)
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
-            if let fitted = TreeTrunks.boxes(t) {
+            if let fitted = TreeTrunks.boxes(t, ground: { self.heightAt($0, $1) }) {
                 for b in fitted { world.addSolid(b, tag: SolidTag.tree) }
                 continue
             }
@@ -909,6 +923,7 @@ extension CityModel {
         let p = props[i]
         let name = propModels[Int(p.model)]
         if CityModel.scanned[name] != nil { return nil }
+        if p.tilt != .zero { return leaningProp(p, CityModel.localShape(name)) }
         let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
         return CityModel.localShape(name).map { pr in
             Prism(points: pr.points.map { let w = m.transformPoint(float3($0.x, 0, $0.y)); return float2(w.x, w.z) },
@@ -928,7 +943,7 @@ extension CityModel {
             let pitch = RockSeat.tilt(name, p.position.x, p.position.z, yaw: p.yaw, scale: p.scale) { self.groundAt($0, $1) }
             m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(rotationX: pitch) * float4x4(scale: float3(repeating: p.scale))
         } else {
-            m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
+            m = float4x4(translation: p.position) * p.turn * float4x4(scale: p.stretch * p.scale)
         }
         guard !local.isEmpty else { return nil }
         var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo

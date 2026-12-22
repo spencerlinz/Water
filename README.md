@@ -213,6 +213,9 @@ gun the knife is held ready in the left hand, the right up on guard; the trigger
 crosshair is a dot. You can throw away your last gun too. Bots buy a P9 with their first $800 (or now and then the
 Desert Eagle), go for a gun lying nearby, and with only the knife run at anyone within 16 m.
 
+**Territory points.** A side loses points only while the other holds every territory: 100 every ten seconds. Holding
+some of them, or most, costs nobody anything; it only gives the ground.
+
 **Territory classes** (`Game/Territory.swift`): nobody buys in a territory match. The buy key opens the loadout, and
 any of the four classes can be taken at any time: there and then during the freeze, otherwise the next time you come
 back. Choosing the rifleman or the sniper is choosing its gun: the rifleman with the AKM or the M4 (whichever side you
@@ -493,6 +496,12 @@ wide, 4.75 m tall) on their trucks, their doors slid back on both sides, a two-s
 inside; their couplers don't touch, so each breaks on its own.
 `--pieces-test` checks it headless and `--pieces-shots <dir>` films it (with its sound) and takes stills.
 
+**What things break into** (`Game/BrokenShapes.swift`, `Shaders/Gfx/Debris.msl`): pieces of themselves. A table comes
+apart into its own planks, a crate into boards, stone and concrete into uneven lumps and slabs, sheet metal into bent
+sheets; a bin or a cone stays one thing, crushed. A fallen building lies in a heap of its own brick or concrete, with
+slabs, boards and bits of wall that still have their face on. Only what a SEEKER digs or punches out leaves one of its
+boulders (`--pieces-test`, `--debris-shots`).
+
 ### Doors
 
 Every doorway in Austin and Hill Country, some nineteen thousand with the ones between rooms, has a pair of leaves hung in
@@ -761,6 +770,18 @@ terrain including scenery beyond the play area), laid out roughly as the real ci
 - **Mount Bonnell**, **West Lake Hills** and **Tarrytown** to the west: the high, hilly part, up to about 120 m above
   the river.
 - **Mueller** in the northeast: the old airport's apron, a hangar and the control tower.
+
+The land is made first (`Game/Maps/AustinGround.swift`): a valley with the river along the bottom. Congress climbs 27 m
+from the lake to a brow at Sixth Street, dips at Eighth, climbs 33 m more to the Capitol, and past the campus goes on up
+to Hyde Park, 90 m over the lake; the cross streets fall away on both sides to Shoal Creek and Waller Creek, open draws
+through the grid with a culvert under every street. The east side is a ridge over the interstate and, past the railway,
+a long hillside up to 110 m; South Congress goes up over three hills to 106 m; Tarrytown and Barton Hills climb to an
+escarpment by MoPac; and ranges of hills stand all round past the edge of the map. Every street is then cut and filled into that along its own line, at most 14.5% in the city (24% in the western
+hills), level from kerb to kerb, and the blocks go up and down with the streets round them. Rows of lots step up the
+hillsides with banks, garden walls or, where it is two storeys and more, bluffs of bare rock between them, and public
+steps up those (`Game/Maps/AustinCreeks.swift`). Buildings stand on plinths, with garage doors where the plinth is a
+storey tall and steps down along the wall (`Game/BuildingBase.swift`), and parked
+cars lean with the street (`Game/PropLean.swift`).
 
 Mid-rises, shops, houses, the Capitol, the UT Main Building and the Mueller hangar can be entered: floors,
 switchback stairs, door and window openings, inner walls with doorways, furniture, and loot on every floor and on
@@ -1120,10 +1141,18 @@ sequence, so the rest of the city is built exactly as before.
   trunks as they were before the trees were made anew (`Tools/freeze_trunks.py`), and the team maps' simple models are
   still in `Assets/models/` for theirs. New trunks are wrapped round the same lines.
 - **Shrubs, weeds and flowers**: Poly Haven's shrubs, weeds and dandelions (`Tools/build_veg_scans.py`, decimated
-  by Blender, two levels each) and a generated yard shrub, scattered from the cover map: along house foundations, at
-  park edges and roadsides, under trees and on the forest floor (about 120,000, visual only).
-- **Grass**: cards round the camera, on grass, dry grass and turf only and never where anything is built (a mask made
-  from the city's boxes at launch), thinning and shrinking into the ground by 46 m.
+  by Blender, two levels each) and the yards' own yaupon, Texas sage, rosemary, lantana, century plants and sotol
+  (`Tools/build_yard_shrubs.py`), scattered from the cover map: along house foundations, at park edges and roadsides,
+  under trees and on the forest floor (about 140,000, visual only).
+- **Grass**: drawn blade by blade round the camera (`Engine/Grass.swift`, `Shaders/Gfx/Grass.msl`), each blade placed
+  by the GPU from its 4 m tile and its number: lawns, mown fields, meadows gone to seed and dry bunch grass, on grass
+  only and never where anything is built (a mask made from the city's boxes at launch). Fewer and wider blades are
+  drawn further off and on the slider's lower steps, so it hides as much on every step; it sinks into the ground by
+  50 m, and the ground is painted from the same colour (`Shaders/Gfx/GrassGround.msl`), so there is no edge. Clipped
+  hedges and round bushes built of boxes and domes grow leaves the same way (`Leaves.msl`, `LeafSkin.msl`).
+- **Small things** (`Engine/Plants.swift`): bluebonnets, paintbrush, Indian blanket and daisies in drifts, reeds and
+  sedge on the banks, weeds at the foot of walls and in the paving, fallen leaves, acorns, twigs and pebbles, worked out
+  a tile at a time as the camera comes near.
 - **Limestone**: Poly Haven's layered rock face, made pale, closed into whole rocks (no cut face or open back) laid on
   their flattest side, and textured by position with a tiling limestone, as ledges down Mount Bonnell's flanks, the
   greenbelt's and Hill Country's slopes, and as the boulders, drawn out to 1 km.
@@ -1138,6 +1167,24 @@ Without `Assets/vegetation/` the old simple trees are drawn. Sources and licence
 `--veg-shots <dir>` photographs it close up.
 
 ### Frame times
+
+Since the graphics pass a frame costs more, most of all at the top step (Apple M3 Ultra, 2560×1440, offscreen, from one
+frame to the next, `--quality-bench`):
+
+| Graphics step | Street, before | Street, now | Over the city, before | Over the city, now |
+| --- | --- | --- | --- | --- |
+| 4 (top) | 7.8 ms | 15.2 ms | 6.4 ms | 13.1 ms |
+| 3 | 7.3 ms | 14.3 ms | 6.2 ms | 12.4 ms |
+| 2 | 6.5 ms | 7.6 ms | 5.7 ms | 7.1 ms |
+| 1 | 5.5 ms | 6.7 ms | 5.0 ms | 6.3 ms |
+| 0 | 5.2 ms | 6.4 ms | 4.8 ms | 5.9 ms |
+
+A Mac starts at a step to suit its chip (`GraphicsQuality.defaultStep`), until its player picks one. Nothing in the scene
+may read the shadow map at a corner (a vertex shader): it makes the whole scene, and the next frame, wait for the shadows.
+Grass that did cost 2 ms on every step.
+
+The tables below are from before the pass.
+
 
 Apple M3 Ultra, Release build, offscreen. `--frame-bench` flies a scripted path with no soldiers. p50 / p95 / p99 /
 max, in milliseconds:

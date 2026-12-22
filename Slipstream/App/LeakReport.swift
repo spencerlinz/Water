@@ -174,7 +174,12 @@ enum LeakReport {
                 }
                 x += 0.2
             }
-            if columns > 0 && blocked * 10 > columns { walled += 1 }
+            if columns > 0 && blocked * 10 > columns {
+                walled += 1
+                let q = city.props[i].position
+                print(String(format: "  something solid over the parked car at (%.1f, %.1f, %.1f), %d of %d places: ", q.x, q.y, q.z, blocked, columns)
+                    + city.boxes.filter { $0.aabb.overlaps(AABB(min: d.bounds.min, max: d.bounds.max + float3(0, 0.5, 0))) }.prefix(6).map { "\($0.mat) \($0.max - $0.min)" }.joined(separator: ", "))
+            }
         }
         return (cars, walled)
     }

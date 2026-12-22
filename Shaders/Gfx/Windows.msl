@@ -222,12 +222,12 @@ static float4 windowJoinery(FacadeOut in, constant FrameUniforms &frame, constan
         metal *= 1.0 - soot;
         emit *= 1.0 - soot;
     }
-    float3 color = shadeWorld(albedo, clamp(rough, 0.08, 1.0), metal, specular, occl * mix(0.55, 1.0, ao), ao, N, Ng, in.world, frame, sky, shadowMap);
+    float4 color = shadeWorldLit(albedo, clamp(rough, 0.08, 1.0), metal, specular, occl * mix(0.55, 1.0, ao), ao, N, Ng, in.world, frame, sky, shadowMap);
     if (any(emit > 0.0)) {
         float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
-        color += emit * keep;
+        color.rgb += emit * keep;
     }
-    return float4(color, 1.0);
+    return color;
 }
 
 // ------------------------------------------------------------------ glass
@@ -484,6 +484,18 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
         float4 c = windowCloth(in, pat, look, seed, outside, Ng, camDist, frame, sky, shadowMap, on, lamp);
         if (c.a <= 0.0) discard_fragment();
         return float4(applyFog(c.rgb / c.a, in.world, camDist, frame) * c.a, c.a);
+    }
+
+    if ((low & 0x40u) != 0u) {
+        // A tooth of broken glass left in the frame: green where it is seen through edge on, catching the light.
+        float2 at = in.uv * size.xy;
+        float3 R = reflect(-V, outside ? Ng : -Ng);
+        float tone = 0.75 + 0.5 * facadeNoise2(at * 23.0 + seed);
+        float3 light = skyAmbient(Ng, sky) * frame.ambient + frame.sunColor * saturate(abs(dot(Ng, frame.sunDir))) * 0.12;
+        float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, max(R.y, 0.05), R.z))), level(2.0)).rgb * frame.ambient;
+        float3 c = float3(0.50, 0.66, 0.60) * light * tone + env * 0.18;
+        float a = 0.55;
+        return float4(applyFog(c, in.world, camDist, frame) * a, a);
     }
 
     uint low5 = uint(in.ao * 255.0 + 0.5);

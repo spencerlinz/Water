@@ -232,6 +232,7 @@ extension BotBrain {
             if me.id == BotBrain.traceID && mind.lootTarget != lootBefore {
                 print(String(format: "loot t=%.2f %d -> %d mode %@ why %@", r.time, lootBefore ?? -1, mind.lootTarget ?? -1, royaleMind.mode, mind.why))
             }
+            mind.mode = royaleMind.mode
             royaleMind = mind
         }
         mind.lootGiveUp -= dt
@@ -424,6 +425,15 @@ extension BotBrain {
             return (lead.pos, nil, false)
         }
         mind.following = false
+        // Up on a roof with the person leading: about it, near them, not off across the city.
+        if let lead = leadOnRoof(g) {
+            if mind.wanderT <= 0 || mind.wander.map({ length($0 - lead.pos) > 14 }) ?? true {
+                mind.wanderT = randf(5, 11)
+                mind.wander = roofSpot(g, near: lead) ?? me.pos
+            }
+            note(me.primary == nil ? "roof-unarmed" : "roof", dt)
+            return (mind.wander, nil, false)
+        }
         if mind.wander == nil || mind.wanderT <= 0 || length(float2(mind.wander!.x, mind.wander!.z) - me2) < 4 {
             mind.wanderT = randf(20, 40)
             let a = randf(0, 2 * .pi)
@@ -437,6 +447,36 @@ extension BotBrain {
         note(me.primary == nil ? "wander-unarmed" : "wander", dt)
         mind.exactGoal = false
         return (mind.wander, nil, false)
+    }
+
+    /// The person this bot follows, if both are up on one roof, well above the street.
+    private func leadOnRoof(_ g: Game) -> Soldier? {
+        guard let lead = g.soldiers.first(where: { $0.squad == me.squad && $0.alive && $0 !== me && $0.isPlayer }),
+              abs(lead.pos.y - me.pos.y) < 9, length(lead.pos - me.pos) < 60,
+              // (On a ledge or the next step of the same roof, not in the street under it.)
+              me.pos.y - (g.world.terrain?.height(me.pos.x, me.pos.z) ?? me.pos.y) > 6,
+              lead.pos.y - (g.world.terrain?.height(lead.pos.x, lead.pos.z) ?? lead.pos.y) > 8 else { return nil }
+        return lead
+    }
+
+    /// Somewhere on the roof near the person leading, with the roof under it all the way there from here: the top of a tower
+    /// is small, and a few strides any way go over its edge.
+    private func roofSpot(_ g: Game, near lead: Soldier) -> float3? {
+        for _ in 0..<12 {
+            let a = randf(0, 2 * .pi)
+            let to = float3(lead.pos.x, me.pos.y, lead.pos.z) + float3(cos(a), 0, sin(a)) * randf(2, 11)
+            let way = float2(to.x - me.pos.x, to.z - me.pos.z), n = Swift.max(1, Int((length(way) / 0.6).rounded(.up)))
+            var y = me.pos.y, good = true
+            // (And a stride past it, not to stop with its toes over the edge.)
+            for k in 1...(n + 2) {
+                let p = float2(me.pos.x, me.pos.z) + way * (Float(k) / Float(n))
+                let h = g.world.groundHeight(at: float3(p.x, y + 0.7, p.y), radius: 0.2)
+                if abs(h - y) > 0.4 { good = false; break }
+                y = h
+            }
+            if good { return float3(to.x, y, to.z) }
+        }
+        return nil
     }
 
     /// The nearest downed squadmate within reach of a run that nobody else is reviving.
@@ -491,6 +531,9 @@ extension BotBrain {
     /// the bot, and any that can't be got at from here are passed over for good.
     private func bestLoot(_ g: Game, _ r: RoyaleState, skipping: inout Set<Int>) -> Int? {
         var cands: [(i: Int, value: Float, d: Float)] = []
+        // Armed, and up on a roof with the person leading: nothing down in the street is worth leaving them for, for
+        // there may be no way back up.
+        let up = me.primary != nil && leadOnRoof(g) != nil
         r.eachLoot(near: me.pos, within: 45) { i in
             // (Not what it put down itself for something better, a moment ago.)
             guard !skipping.contains(i) && !r.unreachable.contains(i) && !me.kit.dropped.contains(i) else { return }
@@ -534,13 +577,14 @@ extension BotBrain {
                 cands.append((i, value, length(item.pos - me.pos)))
             }
         }
+        if up { cands.removeAll { abs(r.loot[$0.i].pos.y - me.pos.y) > 1.5 || $0.d > 30 } }
         guard !cands.isEmpty else { return nil }
         cands.sort { $0.value / (1 + $0.d * 0.08) > $1.value / (1 + $1.d * 0.08) }
         let local = r.local
         var checked = false
         if r.localLeft > 0 {
             r.localLeft -= 1
-            local.build(world: g.world, centre: float2(me.pos.x, me.pos.z), low: me.pos.y - 2, high: me.pos.y + 12)
+            local.build(world: g.world, centre: float2(me.pos.x, me.pos.z), low: me.pos.y - 2, high: me.pos.y + 12, from: me.pos.y)
             checked = local.spread(from: me.pos)
             if !checked { BotBrain.lootChecks[2] += 1 }
         }
@@ -557,6 +601,9 @@ extension BotBrain {
                     continue
                 }
                 walk = w
+            } else if up {
+                // (Maybe on the next roof over.)
+                continue
             } else if let nav = r.nav, !nav.passable(item.pos) {
                 continue
             }
@@ -771,6 +818,12 @@ extension BotBrain {
             while m.pathIndex < m.path.count - 1 && length(float2(m.path[m.pathIndex].x, m.path[m.pathIndex].z) - me2) < 3 {
                 m.pathIndex += 1
             }
+            // It has run out, and the goal is still far off (up on a ledge the city's map knows no way down from, it ends where
+            // it starts): straight for it, by whatever the fine map finds, rather than stand here having got there.
+            if let end = m.path.last, m.pathIndex >= m.path.count - 1, length(float2(end.x, end.z) - me2) < 3, length(end - goal) > 12 {
+                m.path = []
+                m.pathIndex = 0
+            }
             // The furthest point along the coarse path that the fine map round the bot still takes in.
             if m.pathIndex < m.path.count {
                 var k = m.pathIndex
@@ -798,7 +851,7 @@ extension BotBrain {
             let ty = exact ? target.y : me.pos.y
             m.jammed.removeAll { r.time - $0.at > BotBrain.jamMemory }
             r.local.build(world: g.world, centre: (me2 + t2) * 0.5, low: Swift.min(me.pos.y, ty) - 2, high: Swift.max(me.pos.y, ty) + 2,
-                          closed: m.jammed.map(\.pos))
+                          from: me.pos.y, closed: m.jammed.map(\.pos))
             let found = r.local.findPath(from: me.pos, to: target, anyLevel: !exact)
             m.local = found?.steps ?? []
             m.localReached = found?.reached ?? false

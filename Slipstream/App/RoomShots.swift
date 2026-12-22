@@ -6,9 +6,10 @@ import simd
 /// two others standing in the room, one six metres off and one across it. By day, at sunset, by night and under cloud
 /// (`NN_<room>_<weather>.png`). For looking at the light on people and guns indoors (`roomLight`, Interiors.msl), and prints
 /// how much each of the two stands out: the difference in brightness between them and what is right behind them, from two
-/// pictures, with them there and without.
+/// pictures, with them there and without. With `gpu` after the directory: no pictures, the GPU time of each room at each
+/// step of the graphics slider instead.
 enum RoomShots {
-    static func run(directory: String) {
+    static func run(directory: String, timing: Bool = false) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let map = GameMap(id: .austin)
@@ -32,11 +33,13 @@ enum RoomShots {
             if v !== me, !others.contains(where: { $0 === v }) { v.alive = false }
         }
         let W = 1920, H = 1080
+        var gpu: Double = 0
         func render() -> Bool {
             renderer.ui.begin(size: float2(Float(W), Float(H)))
             guard let cb = renderer.render(frame: frame, width: W, height: H) else { return false }
             cb.commit()
             cb.waitUntilCompleted()
+            gpu = (cb.gpuEndTime - cb.gpuStartTime) * 1000
             return true
         }
         func luminance() -> [Float] {
@@ -49,7 +52,7 @@ enum RoomShots {
             guard let (eye, at) = InteriorBuilding.corner(of: kind, n, floor: floor, in: map.city) else { continue }
             let ahead = simd_normalize(float3(at.x - eye.x, 0, at.z - eye.z)), right = float3(-ahead.z, 0, ahead.x)
             let feet = eye.y - 1.65
-            for weather in [Weather.midday, .goldenHour, .night, .overcast] {
+            for weather in timing ? [Weather.midday, .night] : [Weather.midday, .goldenHour, .night, .overcast] {
                 map.setWeather(weather)
                 renderer.apply(environment: map.environment, area: map.playArea)
                 me.pos = float3(eye.x, feet, eye.z)
@@ -79,10 +82,26 @@ enum RoomShots {
                         if ws.isSettled && ws.stats.fallbacks == 0 { calm += 1 } else { calm = 0 }
                         if calm >= 4 && k > 20 { break }
                     }
-                    seen.append(luminance())
+                    if !timing { seen.append(luminance()) }
                 }
                 shot += 1
                 let name = "\(String(format: "%02d", shot))_\(kind)_\(weather.key)"
+                if timing {
+                    var line = name.padding(toLength: 26, withPad: " ", startingAt: 0)
+                    for step in (0...GraphicsQuality.top).reversed() {
+                        renderer.quality = .preset(step)
+                        var times: [Double] = []
+                        for k in 0..<130 {
+                            presenter.buildFrame(frame, dt: 1 / 60)
+                            guard render() else { return }
+                            if k >= 40 { times.append(gpu) }
+                        }
+                        line += String(format: "  step %d: %.2f ms", step, times.sorted()[times.count / 2])
+                    }
+                    renderer.quality = .preset(GraphicsQuality.top)
+                    print(line)
+                    continue
+                }
                 renderer.savePNG(to: "\(directory)/\(name).png")
                 // Where the picture changed, away from the gun: the people. How bright they and what they hide are.
                 var with: Float = 0, without: Float = 0, off: Float = 0, count: Float = 0

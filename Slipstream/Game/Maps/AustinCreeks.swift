@@ -52,7 +52,7 @@ extension AustinGenerator {
                     b.occ[k] = 4
                     let ragged = 1.6 * Noise.value(x / 5, z / 7, seed: 91)
                     if off < d.floor - 0.8 + ragged { c.cover[k] = GroundType.gravel.rawValue }
-                    else if off < d.floor + 5 + ragged * 2 { c.cover[k] = GroundType.forest.rawValue }
+                    else if off < d.floor + 1.8 + ragged * 1.5 { c.cover[k] = GroundType.forest.rawValue }
                 }
             }
         }

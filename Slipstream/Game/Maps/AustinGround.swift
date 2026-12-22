@@ -53,29 +53,53 @@ struct LandProfile {
 enum AustinRelief {
     // Heights north to south (z): Congress Avenue and the hills it runs over; Shoal Creek's valley, by Lamar; Waller
     // Creek's, by the interstate; South Congress and the creeks either side of it; Pleasant Valley; the railway.
-    static let congress = LandProfile([(-2048, 42), (-1900, 43), (-1650, 38), (-1480, 43), (-1330, 54), (-1225, 60), (-1170, 59), (-1060, 48),
-                                       (-1000, 46), (-930, 52), (-860, 63), (-790, 66), (-735, 65), (-640, 57.5), (-555, 48.5), (-470, 39.5),
-                                       (-385, 34), (-300, 34.5), (-215, 38), (-130, 37), (-45, 32), (40, 25), (125, 18.6), (200, 15.8), (300, 15.4)])
+    static let congress = LandProfile([(-2048, 44), (-1960, 50), (-1840, 68), (-1770, 68), (-1640, 47), (-1540, 40), (-1430, 43), (-1320, 55), (-1225, 60),
+                                       (-1170, 59), (-1060, 46), (-1000, 43), (-930, 50), (-860, 63), (-790, 66), (-735, 65), (-640, 56), (-555, 45),
+                                       (-470, 35), (-385, 32.5), (-300, 38), (-215, 43), (-130, 41.5), (-45, 34), (40, 25), (125, 18), (200, 15.8), (300, 15.4)])
     static let shoal = LandProfile([(-2048, 36), (-1650, 33), (-1400, 31), (-1000, 27.5), (-640, 23), (-300, 19.5), (0, 17), (200, 15.8), (300, 15.4)])
     static let waller = LandProfile([(-2048, 30), (-1650, 27), (-1400, 24.5), (-950, 19), (-640, 18.2), (-300, 17.4), (0, 16.6), (200, 15.8), (300, 15.4)])
     /// Across downtown, how much of the way up from the creeks to Congress's own height each street is.
     static let acrossWest = LandProfile([(-600, 0), (-510, 0.13), (-425, 0.42), (-340, 0.72), (-255, 0.74), (-170, 0.86), (-85, 0.98), (0, 1)])
     static let acrossEast = LandProfile([(0, 1), (85, 0.95), (170, 0.80), (255, 0.68), (340, 0.47), (425, 0.22), (515, 0)])
-    static let soco = LandProfile([(300, 15.4), (480, 15.8), (530, 18), (620, 26.5), (700, 31.5), (780, 30.5), (880, 25.5), (960, 26), (1080, 35),
-                                   (1180, 41.5), (1260, 42), (1370, 36), (1470, 33), (1560, 36), (1690, 45), (1800, 49), (1900, 49), (2048, 52)])
-    static let bouldin = LandProfile([(300, 15.4), (480, 15.4), (700, 17), (900, 19), (1200, 25), (1500, 29), (1800, 37), (2048, 42)])
-    static let blunn = LandProfile([(300, 15.4), (470, 15.4), (560, 17), (700, 18.5), (900, 20), (1200, 26), (1500, 30), (1800, 36), (2048, 42)])
-    static let pleasant = LandProfile([(300, 15.4), (480, 15.6), (700, 19), (1000, 24), (1300, 27), (1600, 31), (1900, 35), (2048, 38)])
+    static let soco = LandProfile([(300, 15.4), (480, 15.8), (530, 20), (620, 34), (710, 47), (770, 49), (840, 43), (930, 34), (990, 33), (1080, 44),
+                                   (1180, 58), (1250, 60), (1340, 52), (1440, 42), (1500, 41), (1610, 55), (1720, 69), (1800, 71), (1900, 68), (2048, 66)])
+    static let bouldin = LandProfile([(300, 15.4), (480, 15.4), (700, 19), (900, 23), (1200, 31), (1500, 36), (1800, 43), (2048, 48)])
+    static let blunn = LandProfile([(300, 15.4), (470, 15.4), (560, 17.5), (700, 22), (900, 26), (1200, 32), (1500, 36), (1800, 41), (2048, 46)])
+    static let pleasant = LandProfile([(300, 15.4), (480, 15.6), (700, 21), (1000, 24), (1300, 27), (1600, 31), (1900, 35), (2048, 38)])
     static let railFull = LandProfile([(-2048, 38), (-1500, 31), (-1000, 27.5), (-740, 22.5), (-60, 22.5), (210, 18.8), (300, 18.5), (480, 18.5),
-                                       (700, 20), (1200, 27), (1700, 34), (2048, 38.5)])
-    static let railCompact = LandProfile([(-2048, 34), (-1300, 24.5), (-1000, 24), (-740, 22.5), (-60, 22.5), (210, 18.8), (300, 18.5), (480, 18.5),
-                                          (700, 20), (1200, 27), (2048, 38.5)])
+                                       (700, 22), (1200, 27), (1700, 34), (2048, 38.5)])
+    // (Compact's railway climbs with the whole of its East Side, a hillside over the interstate.)
+    static let railCompact = LandProfile([(-2048, 46), (-1300, 40), (-1000, 41), (-780, 42), (-560, 39), (-360, 33.5), (-120, 26.5), (80, 20.5), (210, 18.8),
+                                          (300, 18.5), (480, 18.5), (560, 20), (700, 23.5), (900, 28), (2048, 44)])
+    // How high each of the hills stands, north to south, with the saddles the crossing streets take between them. East
+    // Austin has a ridge over the interstate and, past the railway, one great hill; so has the south-east. Tarrytown and
+    // Barton Hills climb from Lamar to the escarpment by MoPac, and Bouldin and Travis Heights look down on their creeks.
+    static let ridge1 = LandProfile([(-2048, 12), (-1830, 30), (-1600, 13), (-1330, 26), (-1080, 12), (-850, 31), (-640, 12), (-450, 33), (-280, 15), (-90, 30),
+                                     (90, 14), (200, 5), (300, 2)])
+    static let eastHill = LandProfile([(-2048, 30), (-1880, 40), (-1700, 14), (-1080, 6), (-940, 14), (-700, 40), (-470, 60), (-340, 60), (-120, 32), (40, 16), (170, 7), (300, 2)])
+    static let tarry = LandProfile([(-2048, 34), (-1850, 48), (-1620, 28), (-1380, 54), (-1120, 34), (-860, 58), (-660, 50), (-460, 36), (-280, 30), (-120, 14), (40, 3), (130, 0)])
+    static let ridgeBouldin = LandProfile([(478, 0), (600, 9), (700, 15), (860, 18), (1040, 24), (1220, 13), (1430, 25), (1650, 15), (1850, 24), (2048, 20)])
+    static let bartonHills = LandProfile([(990, 0), (1170, 14), (1400, 38), (1640, 22), (1880, 44), (2048, 36)])
+    static let ridgeTravis = LandProfile([(478, 0), (560, 9), (660, 19), (760, 22), (930, 12), (1100, 24), (1290, 12), (1480, 25), (1680, 13), (1880, 23), (2048, 18)])
+    static let ridge4 = LandProfile([(478, 0), (560, 11), (680, 26), (790, 29), (980, 12), (1190, 34), (1400, 14), (1620, 35), (1830, 16), (2048, 26)])
+    static let southEastHill = LandProfile([(478, 0), (560, 9), (700, 22), (900, 38), (1120, 58), (1230, 60), (1450, 36), (1620, 22), (1840, 42), (2048, 34)])
+    // Austin Compact's: there the East Side is one long hillside, the railway half way up it.
+    static let compactEast = LandProfile([(-2048, 6), (-1000, 3), (-860, 8), (-720, 11), (-600, 3), (-450, 11), (-300, 3), (-140, 13), (0, 14), (130, 7), (230, 2), (300, 1)])
+    static let compactFarEast = LandProfile([(-2048, 20), (-1000, 14), (-800, 26), (-620, 14), (-440, 30), (-280, 17), (-110, 32), (40, 24), (180, 9), (300, 3)])
+    static let compactTarry = LandProfile([(-2048, 14), (-1270, 15), (-1110, 25), (-960, 14), (-800, 22), (-660, 24), (-520, 15), (-360, 26), (-240, 19), (-130, 9), (0, 5), (110, 0)])
     /// Where the airfield is level: Mueller, and how wide the slopes down to it are.
-    static let airfield: Float = 24
+    static let airfield: Float = 24, airfieldCompact: Float = 40
+
+    /// 0 to 1 from `a` to `b` (either way round) as a hillside climbs: rounded at the foot and at the brow, one even
+    /// slope between, so it is no steeper anywhere than it must be.
+    @inline(__always) static func climb(_ a: Float, _ b: Float, _ x: Float) -> Float {
+        let t = simd_clamp((x - a) / (b - a), 0, 1), r: Float = 0.2, k = 1 / (2 * r * (1 - r))
+        return t < r ? k * t * t : t > 1 - r ? 1 - k * (1 - t) * (1 - t) : (t - r * 0.5) / (1 - r)
+    }
 
     /// 0 at `a` and at `b`, 1 at `c` between them: a ridge's cross-section.
     @inline(__always) static func hump(_ x: Float, _ a: Float, _ c: Float, _ b: Float) -> Float {
-        x <= a || x >= b ? 0 : x < c ? smoothstep(a, c, x) : 1 - smoothstep(c, b, x)
+        x <= a || x >= b ? 0 : x < c ? climb(a, c, x) : climb(b, c, x)
     }
 
     /// A noise along one line, `size` metres to a step.
@@ -93,7 +117,7 @@ enum AustinRelief {
         var crest: Float = 0, west: Float = 0, east: Float = 0, rail: Float = 0, vale: Float = 0
         // Ridges: how high, and where their crests (or the creeks between them) are.
         var h0: Float = 0, h1: Float = 0, h2: Float = 0, h3: Float = 0, w0: Float = 0
-        var c0: Float = 0, c1: Float = 0, c2: Float = 0, c3: Float = 0, c5: Float = 0, k: Float = 0
+        var c0: Float = 0, c1: Float = 0, c2: Float = 0, c3: Float = 0, k: Float = 0
 
         init(_ z: Float, compact c: Bool) {
             self.z = z
@@ -104,78 +128,66 @@ enum AustinRelief {
                 crest = AustinRelief.congress(z)
                 west = AustinRelief.shoal(z)
                 east = AustinRelief.waller(z)
-                let riv = smoothstep(230, 20, z), q = 0.35 + 0.65 * riv
                 if c {
-                    h0 = (9.5 + 3 * Noise.value(z / 300, 1.5, seed: 31)) * riv
-                    c0 = -700 + wander(z, 28, 420, 43.84, 32)
-                    w0 = 8 * riv
-                    h1 = (10 + 2.5 * Noise.value(z / 300, 2.5, seed: 35)) * q
-                    c1 = 712 + wander(z, 22, 300, 49.32, 36)
-                    h2 = (12 + 3 * Noise.value(z / 320, 4.5, seed: 37)) * q
-                    c2 = 962 + wander(z, 25, 300, 52.06, 38)
+                    h0 = AustinRelief.compactTarry(z)
+                    h1 = AustinRelief.compactEast(z)
+                    c1 = 716 + wander(z, 12, 300, 49.32, 36)
+                    h2 = AustinRelief.compactFarEast(z)
                 } else {
-                    h0 = (17 + 5 * Noise.value(z / 420, 1.5, seed: 31)) * riv
-                    c0 = -860 + wander(z, 70, 420, 43.84, 32)
-                    w0 = (9 + 4 * Noise.value(z / 500, 7.5, seed: 33)) * riv
-                    h1 = (13.5 + 4 * Noise.value(z / 380, 2.5, seed: 35)) * q
-                    c1 = 800 + wander(z, 55, 420, 49.32, 36)
-                    h2 = (14 + 4 * Noise.value(z / 430, 4.5, seed: 37)) * q
-                    c2 = 1270 + wander(z, 50, 420, 52.06, 38)
-                    h3 = (15 + 4 * Noise.value(z / 400, 6.5, seed: 39)) * q
-                    c3 = 1735 + wander(z, 45, 420, 54.8, 40)
-                    c5 = 1500 + wander(z, 45, 520, 57.54, 42)
-                    vale = rail + 3 + 3 * Noise.value(z / 600, 8.5, seed: 41)
+                    h0 = AustinRelief.tarry(z)
+                    h1 = AustinRelief.ridge1(z)
+                    c1 = 812 + wander(z, 30, 420, 49.32, 36)
+                    h2 = AustinRelief.eastHill(z)
+                    c2 = 1478 + wander(z, 45, 420, 52.06, 38)
                 }
             } else {
                 crest = AustinRelief.soco(z)
                 west = AustinRelief.bouldin(z)
                 east = AustinRelief.blunn(z)
                 vale = AustinRelief.pleasant(z)
-                let n = smoothstep(468, 600, z)
                 c0 = -330 + wander(z, 35, 420, 71.24, 52)
                 k = 235 + wander(z, 28, 420, 79.46, 58)
-                h0 = (9 + 4 * Noise.value(z / 330, 3.5, seed: 51)) * n
-                h1 = (13 + 5 * Noise.value(z / 360, 5.5, seed: 53)) * n
-                c1 = 415 + wander(z, 20, 420, 82.2, 60)
-                if c {
-                    h2 = (11 + 3 * Noise.value(z / 300, 9.5, seed: 55)) * n
-                    h3 = (12 + 3 * Noise.value(z / 300, 11.5, seed: 57)) * n
-                } else {
-                    h2 = (13 + 5 * Noise.value(z / 400, 9.5, seed: 55)) * n
-                    c2 = 795 + wander(z, 55, 420, 87.68, 64)
-                    h3 = (14 + 5 * Noise.value(z / 380, 11.5, seed: 57)) * n
-                    c3 = 1270 + wander(z, 50, 420, 90.42, 66)
-                    c5 = 1500 + wander(z, 45, 420, 84.94, 62)
+                h0 = AustinRelief.ridgeBouldin(z)
+                h1 = AustinRelief.ridgeTravis(z)
+                c1 = 400 + wander(z, 20, 420, 82.2, 60)
+                h2 = AustinRelief.ridge4(z)
+                h3 = AustinRelief.southEastHill(z)
+                w0 = AustinRelief.bartonHills(z)
+                if !c {
+                    c2 = 800 + wander(z, 35, 420, 87.68, 64)
+                    c3 = 1490 + wander(z, 45, 420, 90.42, 66)
                 }
             }
         }
 
         /// The land before the hills in the west and the rolling of the ground.
         @inline(__always) func city(_ x: Float) -> Float {
+            let R = AustinRelief.self
             if north {
                 if x > 600 {
-                    if compact {
-                        return east + (rail - east) * smoothstep(610, 820, x) + h1 * AustinRelief.hump(x, 608, c1, 820) + h2 * smoothstep(842, c2, x)
-                    }
-                    let floor = x < 1050 ? east + (rail - east) * smoothstep(610, 1050, x)
-                        : x < 1500 ? rail + (vale - rail) * smoothstep(1060, 1500, x) : vale + 4 * smoothstep(1500, 1960, x)
-                    return floor + h1 * AustinRelief.hump(x, 608, c1, 1036) + h2 * AustinRelief.hump(x, 1064, c2, c5)
-                        + h3 * smoothstep(c5 + 4, c3, x) * (1 - 0.4 * smoothstep(c3, 1960, x))
+                    // (Compact's hillside goes on climbing past the edge of the game.)
+                    if compact { return east + (rail - east) * smoothstep(606, 822, x) + h1 * R.hump(x, 606, c1, 822) + h2 * R.climb(840, 1012, x) }
+                    let floor = x < 1050 ? east + (rail - east) * smoothstep(610, 1050, x) : rail + 4 * smoothstep(1100, 1900, x)
+                    return floor + h1 * R.hump(x, 604, c1, 1038) + h2 * R.hump(x, 1062, c2, 1985)
                 }
-                if x >= 0 { return east + (crest - east) * AustinRelief.acrossEast(x) }
-                if x >= -600 { return west + (crest - west) * AustinRelief.acrossWest(x) }
-                if compact { return west + h0 * AustinRelief.hump(x, -792, c0, -606) + smoothstep(-705, -800, x) * w0 }
-                return west + h0 * AustinRelief.hump(x, -1125, c0, -605) + smoothstep(c0, -1130, x) * w0
+                if x >= 0 { return east + (crest - east) * R.acrossEast(x) }
+                if x >= -600 { return west + (crest - west) * R.acrossWest(x) }
+                // (Compact's is a bluff over the river: from Lamar up to a brow by MoPac.)
+                if compact { return west + h0 * R.climb(-608, -776, x) }
+                return west + h0 * R.climb(-607, -1120, x) * (1 - 0.65 * smoothstep(-1150, -1420, x))
             }
-            if x < 0 { return west + (crest - west) * smoothstep(c0, -28, x) + h0 * smoothstep(c0, -520, x) }
-            if x < k { return east + (crest - east) * smoothstep(k, 30, x) }
-            if x < 560 { return east + h1 * AustinRelief.hump(x, k, c1, 560) }
+            if x < 0 {
+                let h = west + (crest - west) * R.climb(c0, -28, x) + h0 * R.climb(c0, -520, x)
+                return compact || x > -620 ? h : h + w0 * R.climb(-620, -1110, x) * (1 - 0.65 * smoothstep(-1150, -1420, x))
+            }
+            if x < k { return east + (crest - east) * R.climb(k, 28, x) }
+            if x < 556 { return east + h1 * R.hump(x, k, c1, 556) }
             if compact {
-                if x < 830 { return east + (rail - east) * smoothstep(566, 820, x) + h2 * AustinRelief.hump(x, 572, 705, 820) }
-                return rail + h3 * smoothstep(842, 960, x)
+                if x < 822 { return east + (rail - east) * smoothstep(566, 820, x) + 0.6 * h2 * R.hump(x, 566, 700, 822) }
+                return rail + 0.72 * h3 * R.climb(840, 1000, x)
             }
-            if x < 1050 { return east + (rail - east) * smoothstep(560, 1050, x) + h2 * AustinRelief.hump(x, 575, c2, 1036) }
-            return rail + (vale - rail) * smoothstep(1060, 1500, x) + h3 * (AustinRelief.hump(x, 1064, c3, c5) + smoothstep(c5, 1740, x))
+            if x < 1050 { return east + (rail - east) * smoothstep(560, 1050, x) + h2 * R.hump(x, 566, c2, 1038) }
+            return rail + (vale - rail) * smoothstep(1060, 1500, x) + h3 * R.hump(x, 1062, c3, 1985)
         }
 
         /// The land's height there.
@@ -195,10 +207,10 @@ enum AustinRelief {
             }
             // The hill country in the west, and Mount Bonnell: a long ridge, its river side a cliff.
             if compact {
-                let wf = smoothstep(-815, -1130, x)
+                let wf = smoothstep(-812, -1080, x)
                 if wf > 0 {
                     let (r, k) = AustinRelief.ridges(x / 0.7, z / 0.7)
-                    h += (16 + 34 * r + 14 * k) * wf
+                    h += (20 + 42 * r + 18 * k) * wf
                 }
                 h += 16 * smoothstep(600, 760, z) * smoothstep(-700, -840, x)
                 h += 82 * AustinRelief.gauss(x + 900, z + 620, x < -900 ? 75 : 60, 120)
@@ -210,17 +222,22 @@ enum AustinRelief {
                 }
                 h += 100 * AustinRelief.gauss(x + 1560, z + 820, x < -1560 ? 95 : 105, 235)
             }
-            // Hills past the edge of the map close the view.
+            // Past the edge of the map the ground climbs into ranges of hills that close the view all round, the highest
+            // in the west.
             let e: Float, near: Float, far: Float
             if compact {
                 let b = AustinCompactLand.box
-                (e, near, far) = (Swift.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1), 50, 950)
+                (e, near, far) = (Swift.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1), 40, 560)
             } else {
-                (e, near, far) = (Swift.max(abs(x), abs(z)), 1950, 2900)
+                (e, near, far) = (Swift.max(abs(x), abs(z)), 1930, 2520)
             }
-            if e > near { h += smoothstep(near, far, e) * (30 + 70 * (0.5 + 0.5 * Noise.fbm(x / 500, z / 500, octaves: 3, seed: 11))) }
+            if e > near {
+                let r = 1 - abs(Noise.fbm(x / 820 + 7.3, z / 700 - 3.1, octaves: 3, seed: 11)) * 1.9, k = Noise.fbm(x / 360, z / 360, octaves: 2, seed: 13)
+                let west = smoothstep(200, -1500, x)
+                h += smoothstep(near, far, e) * Swift.max(18, 34 + 22 * west + (50 + 34 * west) * r + 22 * k)
+            }
             // The airfield.
-            return compact ? AustinRelief.level(h, x, z, (615, 1060, -1300, -1030), 60, AustinRelief.airfield)
+            return compact ? AustinRelief.level(h, x, z, (622, 1060, -1300, -1030), 44, AustinRelief.airfieldCompact)
                 : AustinRelief.level(h, x, z, (880, 1850, -1700, -1100), 150, AustinRelief.airfield)
         }
     }
@@ -289,9 +306,9 @@ struct AustinFeatures {
 
     /// Knolls in the parks: where, how high, how wide.
     static func knolls(compact: Bool) -> [(at: float2, height: Float, width: Float)] {
-        compact ? [(float2(-215, 437), 4, 15), (float2(-330, 500), 7, 26), (float2(-230, 650), 6, 24), (float2(-560, 600), 5, 20)]
-            : [(float2(-215, 437), 4, 15), (float2(-690, 900), 13, 42), (float2(-1060, 560), 11, 38), (float2(-760, 480), 5, 22),
-               (float2(-1050, 940), 8, 30), (float2(-700, 700), 5, 20)]
+        compact ? [(float2(-215, 437), 4, 15), (float2(-330, 500), 8, 26), (float2(-230, 650), 8, 26), (float2(-560, 600), 6, 20)]
+            : [(float2(-215, 437), 4, 15), (float2(-690, 900), 17, 42), (float2(-1060, 560), 15, 40), (float2(-760, 480), 6, 22),
+               (float2(-1050, 940), 11, 32), (float2(-700, 700), 7, 22)]
     }
 
     /// The great lawn of Zilker Park.
@@ -331,7 +348,7 @@ struct AustinFeatures {
             guard d.kind != .mixed, !streets.isEmpty else { return nil }
             let pitch = AustinGenerator.rowPitch(d.kind)
             let n = Int((d.x1 - d.x0) / 2) + 2
-            return Rows(x0: d.x0, x1: d.x1, z0: d.z0, z1: d.z1, pitch: pitch, flat: pitch * 0.5 - (d.kind == .mansions ? 35 : d.kind == .warehouses ? 15 : 10),
+            return Rows(x0: d.x0, x1: d.x1, z0: d.z0, z1: d.z1, pitch: pitch, flat: pitch * 0.5 - (d.kind == .mansions ? 35 : d.kind == .warehouses ? 13 : 9),
                         keep: d.kind == .mansions ? 0.3 : 0.22, walled: d.kind != .mansions, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
         }
     }
@@ -516,6 +533,9 @@ final class AustinGrading {
         }
     }
 
+    /// The steepest a street in town goes.
+    static let steepest: Float = 0.145
+
     var streets: [Street] = []
 
     /// Works out every street's height: the wider first, the narrower meeting them.
@@ -602,8 +622,9 @@ final class AustinGrading {
         each(g, reach: AustinGrading.follow, { r, _, at, d, s in
             guard r.leads else { return }
             let w = 1 - smoothstep(0, AustinGrading.follow, d), o = Swift.max(d, 0) / 6
-            let q = w * w / (1 + o * o)
-            weight[at] = float3(weight[at].x + q, weight[at].y + q * r.moved(s), Swift.max(weight[at].z, w))
+            let q = w * w / (1 + o * o), m = r.moved(s)
+            // (Beside a street cut through a brow, more than half the way down: the rest is the cutting's banks.)
+            weight[at] = float3(weight[at].x + q, weight[at].y + q * (m < 0 ? m * 0.6 : m), Swift.max(weight[at].z, w))
         }, then: { for i in $0 where weight[i].x > 0 { g.h[i] += weight[i].y / weight[i].x * weight[i].z } })
     }
 
@@ -645,7 +666,7 @@ extension AustinGenerator {
             let highway = r.width >= 30 && r.walk == 0
             // (On Austin, Barton Springs Road goes down across Zilker's lawn and up again.)
             let low = !compact && r.points[0] == float2(-1100, 465)
-            let s = AustinGrading.Street(r.points, width: r.width, walk: r.walk, weight: low ? 0.01 : r.width * r.width, grade: highway ? 0.08 : hills ? 0.24 : 0.11,
+            let s = AustinGrading.Street(r.points, width: r.width, walk: r.walk, weight: low ? 0.01 : r.width * r.width, grade: highway ? 0.08 : hills ? 0.24 : AustinGrading.steepest,
                                          deepest: hills ? 7 : 12, land: low ? { AustinFeatures.lawn(land($0), $0.x, $0.y, compact: false) } : land)
             s.leads = !low
             pinBridge(s)
@@ -655,7 +676,7 @@ extension AustinGenerator {
         for d in districts {
             let hills = (d.x0 + d.x1) * 0.5 < (compact ? -820 : -1160)
             let own = AustinGenerator.streets(of: d).map {
-                AustinGrading.Street($0, width: AustinGenerator.streetWidth(d.kind), walk: 0, weight: 60, grade: hills ? 0.24 : 0.11, deepest: hills ? 7 : 12, land: land)
+                AustinGrading.Street($0, width: AustinGenerator.streetWidth(d.kind), walk: 0, weight: 60, grade: hills ? 0.24 : AustinGrading.steepest, deepest: hills ? 7 : 12, land: land)
             }
             lots.append((d, Array(own.prefix(AustinGenerator.rowStreets(d).count))))
             grading.streets += own

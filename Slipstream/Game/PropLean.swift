@@ -11,8 +11,7 @@ extension CityProp {
 }
 
 extension CityModel {
-    /// Leans every car standing on open ground to the ground under its wheels. (Its collision stays upright: at the grades
-    /// there are streets on, that is within a hand's breadth of it.)
+    /// Leans every car standing on open ground to the ground under its wheels.
     func leanCars() {
         for i in props.indices where props[i].flags & CityProp.interior == 0 {
             let name = propModels[Int(props[i].model)], p = props[i]
@@ -24,5 +23,45 @@ extension CityModel {
             props[i].tilt = SIMD2(simd_clamp(-atan((f - b) / 2.8), -0.4, 0.4), simd_clamp(atan((r - l) / 1.6), -0.4, 0.4))
             props[i].position.y += (f + b + r + l) * 0.25 - groundAt(p.position.x, p.position.z)
         }
+    }
+
+    /// What a leaning car collides as: its upright prisms cut across into lengths, each lifted or lowered to where the
+    /// lean puts it, so they climb the hill with it in steps no higher than a dozen centimetres.
+    func leaningProp(_ p: CityProp, _ local: [Prism]) -> [Prism] {
+        let scale = p.stretch * p.scale
+        let m = float4x4(translation: p.position) * p.turn * float4x4(scale: scale)
+        var out: [Prism] = []
+        for pr in local where pr.points.count > 2 {
+            let lo = pr.points.reduce(pr.points[0]) { simd_min($0, $1) }, hi = pr.points.reduce(pr.points[0]) { simd_max($0, $1) }
+            let nz = Swift.max(1, Int(((hi.y - lo.y) * scale.z * abs(tan(p.tilt.x)) / 0.12).rounded(.up)))
+            let nx = Swift.max(1, Int(((hi.x - lo.x) * scale.x * abs(tan(p.tilt.y)) / 0.12).rounded(.up)))
+            let mid = (pr.y0 + pr.y1) * 0.5
+            for k in 0..<nz {
+                let z0 = lo.y + (hi.y - lo.y) * Float(k) / Float(nz), z1 = lo.y + (hi.y - lo.y) * Float(k + 1) / Float(nz)
+                let row = CityModel.clip(CityModel.clip(pr.points, axis: 1, at: z0, above: true), axis: 1, at: z1, above: false)
+                for i in 0..<nx {
+                    let x0 = lo.x + (hi.x - lo.x) * Float(i) / Float(nx), x1 = lo.x + (hi.x - lo.x) * Float(i + 1) / Float(nx)
+                    let cell = nx == 1 ? row : CityModel.clip(CityModel.clip(row, axis: 0, at: x0, above: true), axis: 0, at: x1, above: false)
+                    guard cell.count > 2 else { continue }
+                    let c = cell.reduce(.zero, +) / Float(cell.count)
+                    out.append(Prism(points: cell.map { let w = m.transformPoint(float3($0.x, mid, $0.y)); return float2(w.x, w.z) },
+                                     y0: m.transformPoint(float3(c.x, pr.y0, c.y)).y, y1: m.transformPoint(float3(c.x, pr.y1, c.y)).y))
+                }
+            }
+        }
+        return out
+    }
+
+    /// The part of an outline on one side of a line across it.
+    private static func clip(_ p: [float2], axis: Int, at v: Float, above: Bool) -> [float2] {
+        guard p.count > 2 else { return [] }
+        let s: Float = above ? 1 : -1
+        var out: [float2] = []
+        for i in p.indices {
+            let a = p[i], b = p[(i + 1) % p.count], da = (a[axis] - v) * s, db = (b[axis] - v) * s
+            if da >= 0 { out.append(a) }
+            if (da > 0 && db < 0) || (da < 0 && db > 0) { out.append(a + (b - a) * (da / (da - db))) }
+        }
+        return out
     }
 }

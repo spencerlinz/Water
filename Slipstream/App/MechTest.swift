@@ -138,7 +138,7 @@ enum MechTest {
 
         // Buying a mech.
         for s in npcs { s.alive = false }
-        guard let station = r.stations.first(where: { st in
+        guard let station = LevelGround.stations(r, map.world).first(where: { st in
             map.world.groundHeight(at: st.pos + float3(9, 3, 0), radius: 1) - st.pos.y < 1
         }) ?? r.stations.first else {
             check("a station to buy a mech at", false)

@@ -78,7 +78,7 @@ enum BotMechTest {
             return t
         }
         /// A station with open street in front of it, away from the parked crowd.
-        let station = r.stations.filter { st in
+        let station = LevelGround.stations(r, map.world).filter { st in
             length(st.pos - parking) > 300 && nav.passable(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 14)
                 && map.world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: float3(sin(st.yaw), 0, cos(st.yaw)), maxT: 40) == nil
         }.first ?? r.stations[0]

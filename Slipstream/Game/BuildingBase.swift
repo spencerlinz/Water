@@ -8,7 +8,8 @@ extension CityBuilder {
     /// How much the ground may fall under a building before the place is no good for it: a house's lot less than a
     /// block of flats', whose lowest storey can be all plinth on the downhill side.
     func steepestLot(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float) -> Float {
-        onSlopes && Swift.min(x1 - x0, z1 - z0) > 15 ? 6.2 : 3.5
+        let across = Swift.min(x1 - x0, z1 - z0)
+        return !onSlopes ? 3.5 : across > 15 ? 8 : across > 12 ? 6.2 : 4.6
     }
 
     /// The foundation, from under the lowest ground up to the ground floor.

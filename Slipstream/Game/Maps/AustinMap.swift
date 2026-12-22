@@ -1042,7 +1042,7 @@ final class AustinGenerator {
 
     func mueller() {
         var r = SplitMix(606)
-        let gy: Float = 24
+        let gy = plan.kind == .compact ? AustinRelief.airfieldCompact : AustinRelief.airfield
         // Where Austin has it, plus how far the compact map moves it; the runway's ends in Austin's own x.
         let o = plan.muellerShift, rw = plan.runway
         // The old runway and apron, kept open, with the control tower and a hangar still standing.
@@ -1289,6 +1289,8 @@ final class AustinGenerator {
     }
 
     func district(_ d: District, r: inout SplitMix) {
+        let n0 = b.records.count, c0 = b.buildingCount
+        defer { print("DISTRICT \(d.kind) \(d.x0) \(d.z0): built \(b.records.count - n0) of \(b.buildingCount - c0)") }
         let c = city!
         // Local streets: east-west every so often, a north-south one every few hundred metres.
         let rowPitch = AustinGenerator.rowPitch(d.kind)

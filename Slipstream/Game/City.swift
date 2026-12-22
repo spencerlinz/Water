@@ -880,6 +880,7 @@ extension CityModel {
         let p = props[i]
         let name = propModels[Int(p.model)]
         if CityModel.scanned[name] != nil { return nil }
+        if p.tilt != .zero { return leaningProp(p, CityModel.localShape(name)) }
         let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
         return CityModel.localShape(name).map { pr in
             Prism(points: pr.points.map { let w = m.transformPoint(float3($0.x, 0, $0.y)); return float2(w.x, w.z) },

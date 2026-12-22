@@ -3,7 +3,7 @@ import Metal
 import QuartzCore
 import simd
 
-/// `--collapse-shots <dir>`: buildings coming down on Big Austin, rendered with no window, and heard. A clip with the
+/// `--collapse-shots <dir> [--weather night]`: buildings coming down on Big Austin, rendered with no window, and heard. A clip with the
 /// game's own sound (`collapse.mp4`: rockets into the ground floor of a building, a moment of groaning, then all of it
 /// above coming down in a roar of dust, and the heap it leaves), stills from it (`NN_name.png`), the heap close up and
 /// from afar; then a stretch of wall on another building brought down alone, the rest of it left standing; then a
@@ -19,6 +19,7 @@ enum CollapseShots {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let map = GameMap(id: .austin)
+        if let key = GfxShots.value("--weather") { map.setWeather(Weather(key: key)) }
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         let game = Game(map: map)
         simRandom.state = 8

@@ -111,7 +111,7 @@ static float3 towerLampColour(float h, bool homes) {
 static float towerFloorLit(float j, float seed, bool homes) {
     float h = towerHash(j, seed, 11.0);
     if (homes) return 0.15 + 0.13 * towerHash(seed, 3.0, 5.0) + 0.12 * h;
-    return h < 0.44 ? 0.04 : (h < 0.66 ? 0.22 : (h < 0.84 ? 0.55 : 0.97));
+    return h < 0.40 ? 0.06 : (h < 0.64 ? 0.27 : (h < 0.83 ? 0.58 : 0.97));
 }
 
 // Another tower, as it is seen in a pane: its colour in the light it stands in, its floors, and its windows at night.
@@ -586,7 +586,7 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
                 float hl = towerHash(r.id, 6.0, 5.0);
                 float level = homes ? 0.16 + 1.05 * hl * hl : 0.60 + 0.5 * towerHash(j, seed, 25.0);
                 r.lamp = lobby ? float3(1.0, 0.82, 0.60) * 0.8 : towerLampColour(towerHash(homes ? r.id : 1.0, j, seed + 5.0), homes) * level;
-                r.lamp *= mix(lobby ? 0.42 : 0.13, 0.80, l.cl);
+                r.lamp *= mix(lobby ? 0.42 : 0.13, lobby ? 0.80 : 1.10, l.cl);
 
                 float drop = 0.0;
                 float3 cloth = 0.0;

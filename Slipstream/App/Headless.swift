@@ -1686,6 +1686,19 @@ enum Headless {
         print(String(format: "%@: hands %@, closest %@ at %.1f mm", name, closest.0 < 0 ? "OVERLAP" : "clear", closest.1, closest.0 * 1000))
     }
 
+    /// With `--time`, prints what a picture costs the GPU: the middle of 24 tries.
+    private static func timed(_ name: String, _ renderer: Renderer, _ frame: RenderFrame, _ width: Int, _ height: Int) {
+        guard CommandLine.arguments.contains("--time") else { return }
+        var ms: [Double] = []
+        for _ in 0..<24 {
+            guard let cb = renderer.render(frame: frame, width: width, height: height) else { return }
+            cb.commit()
+            cb.waitUntilCompleted()
+            ms.append((cb.gpuEndTime - cb.gpuStartTime) * 1000)
+        }
+        print(String(format: "gpu %.2f ms  %@", ms.sorted()[ms.count / 2], name))
+    }
+
     static func fpShots(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -1726,6 +1739,7 @@ enum Headless {
                 cb.commit()
                 cb.waitUntilCompleted()
                 renderer.savePNG(to: "\(directory)/\(name).png")
+                timed(name, renderer, frame, W, H)
             }
         }
         func place(_ at: float3, yaw: Float) {
@@ -2200,6 +2214,7 @@ enum Headless {
                 cb.commit()
                 cb.waitUntilCompleted()
                 renderer.savePNG(to: "\(directory)/\(who)_\(name).png")
+                timed("\(who)_\(name)", renderer, frame, 2560, 1440)
             }
         }
         func joint(_ j: Int) -> float3 {

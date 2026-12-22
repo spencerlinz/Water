@@ -8,9 +8,13 @@ enum PeopleMaterial {
     static let skin: Float = 1, eyes: Float = 2, hair: Float = 3, cloth: Float = 4, nylon: Float = 5, hard: Float = 6
     static let leather: Float = 7, gun: Float = 8, glove: Float = 9, sleeve: Float = 10
 
+    /// `--plain-people`, for pictures and timings only: everybody shaded as the rest of the world is.
+    static let off = CommandLine.arguments.contains("--plain-people")
+
     /// By the piece's name in soldier.json, fp_arms.json or custom.json: what it is made of. `arms` for the first-person
     /// ones, whose parts are named by what they are of the arm.
     static func of(_ piece: String) -> Float {
+        if off { return 0 }
         let name = piece.hasPrefix("Soldier.") || piece.hasPrefix("FP.") ? String(piece.split(separator: ".").last ?? "") : piece
         let lower = name.lowercased()
         if lower.hasPrefix("hair") || lower.hasPrefix("afro") || lower.hasPrefix("ponytail") || lower.hasPrefix("eyelash") || lower.hasPrefix("eyebrow") { return hair }
@@ -35,7 +39,7 @@ enum PeopleMaterial {
         "combat_knife", "weapon_light", "weapon_light_pistol", "laser_module", "optic_digital", "optic_digital_mini", "optic_holo",
         "optic_marksman_digital", "optic_mini", "optic_reddot", "optic_sniper", "optic_sniper_digital", "launcher_grenade", "frag_grenade",
     ]
-    static func model(_ name: String) -> Float { held.contains(name) ? gun : name.hasPrefix("bandana_") ? cloth : 0 }
+    static func model(_ name: String) -> Float { off ? 0 : held.contains(name) ? gun : name.hasPrefix("bandana_") ? cloth : 0 }
 }
 
 /// A character's mesh as it is kept in `Assets/human/<id>.bin`: the game's own structs one after another, or packed

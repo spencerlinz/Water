@@ -78,10 +78,7 @@ enum BotMechTest {
             return t
         }
         /// A station with open street in front of it, away from the parked crowd.
-        let station = r.stations.filter { st in
-            length(st.pos - parking) > 300 && nav.passable(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 14)
-                && map.world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: float3(sin(st.yaw), 0, cos(st.yaw)), maxT: 40) == nil
-        }.first ?? r.stations[0]
+        let station = LevelGround.station(r, near: -600, -1640)!
         let front = float3(sin(station.yaw), 0, cos(station.yaw))
 
         // A bot with the money buys a mech and climbs in.
@@ -133,11 +130,14 @@ enum BotMechTest {
             for k in 0..<32 {
                 let side: Float = k % 2 == 0 ? 1 : -1
                 let ang: Float = ahead + Float((k + 1) / 2) * side * (2 * Float.pi / 32)
-                let q = p + float3(cos(ang), 0, sin(ang)) * d
+                var q = p + float3(cos(ang), 0, sin(ang)) * d
+                // (Up or down the street: on the ground there, no further from the mech's level than a street climbs.)
+                let land = map.world.terrain?.height(q.x, q.z) ?? p.y, hill = level < 3 ? 0 : d * 0.15
+                if hill > 0, abs(land - p.y) < hill { q.y = land }
                 let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
                 // Near the mech's own level (`level`: for someone to be reached on foot, not up on a ledge a bot can't
                 // climb), and dry.
-                guard abs(g - p.y) < level, map.world.waterLevel(q.x, q.z) == nil else { continue }
+                guard abs(g - p.y) < level || (hill > 0 && abs(g - q.y) < 0.5 && abs(land - p.y) < hill), map.world.waterLevel(q.x, q.z) == nil else { continue }
                 let pivot = Mech.viewPivot(of: m, yaw: atan2(-(q.x - p.x), -(q.z - p.z)))
                 // (Where the pilot has to see it, from its own eyes: past the street's trees too.)
                 if let h = seeHeight, !map.world.canSee(pilot.eye, float3(q.x, g + h, q.z)) { continue }

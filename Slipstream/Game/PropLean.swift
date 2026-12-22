@@ -74,3 +74,16 @@ extension Placer {
         return p
     }
 }
+
+extension Placer {
+    /// Whether the ground under a long box standing here stays under its floor and over the bottom of its sides.
+    func level(_ u0: Float, _ u1: Float, _ v0: Float, _ v1: Float) -> Bool {
+        for u in [u0, (u0 + u1) * 0.5, u1] {
+            for v in [v0, v1] {
+                let q = world(u, v, 0), d = b.ground(q.x, q.z) - q.y
+                if d > 0.14 || d < -0.42 { return false }
+            }
+        }
+        return true
+    }
+}

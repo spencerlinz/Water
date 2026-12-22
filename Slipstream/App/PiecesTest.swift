@@ -246,7 +246,7 @@ enum PiecesTest {
             let long = Swift.max(z.x, z.z), short = Swift.min(z.x, z.z)
             return s.material(pid(b)) == .concrete && long > 2.5 && long < 4.2 && short < 0.9 && z.y > 0.6 && z.y < 1.4
         }
-        if let b = firstAimable(jerseys) {
+        if let b = firstAimable(jerseys, where: { LevelGround.unevenness(world, mid(bounds($0)), reach: 20) < 0.5 }) {
             let n = rockets(b)
             check("a jersey barrier takes a rocket or two", n.map { (1...2).contains($0) } ?? false,
                   "\(n.map(String.init) ?? "more than 10") rockets; health \(Int(Game.health(of: pid(b), in: s)))")

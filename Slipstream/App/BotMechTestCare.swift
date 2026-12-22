@@ -37,7 +37,7 @@ extension BotMechTest {
             for k in 0..<48 {
                 let ang = Float(k) / 48 * 2 * .pi
                 let q = ground(c + float3(cos(ang), 0, sin(ang)) * d)
-                guard abs(q.y - c.y) < 1.5, w.waterLevel(q.x, q.z) == nil, r.nav?.passable(q) != false else { continue }
+                guard abs(q.y - c.y) < Swift.max(1.5, d * 0.13), w.waterLevel(q.x, q.z) == nil, r.nav?.passable(q) != false else { continue }
                 if w.lineOfSight(c + float3(0, Body.standEye, 0), q + float3(0, 1.2, 0)) && w.lineOfSight(c + float3(0, 0.5, 0), q + float3(0, 0.5, 0)) { return q }
             }
             return nil

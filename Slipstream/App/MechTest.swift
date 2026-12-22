@@ -84,7 +84,8 @@ enum MechTest {
         r.phase = .live
         let me = game.player!
         me.brain = nil
-        for s in fighters where s !== me { s.brain = nil; s.pos = float3(5000, 0, 5000) }
+        for s in fighters where s !== me { s.brain = nil; s.pos = float3(5000, 0, 5000); s.health = 1e7 }
+        // (Out beyond the ring, which burns them: with health to spare, or the match is won while the mechs are tried.)
         func put(_ s: Soldier, _ p: float3) {
             s.pos = float3(p.x, map.world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z)
             s.vel = .zero
@@ -101,7 +102,11 @@ enum MechTest {
         let home = local.npcMind.home
         let face = viewForward(yaw: local.yaw, pitch: 0)
         var spot = home + face * 12
-        for k in 0..<24 where !map.world.lineOfSight(local.eye, spot + float3(0, 1.4, 0)) {
+        func seen(_ p: float3) -> Bool {
+            let g = map.world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2)
+            return abs(g - home.y) < 2 && map.world.lineOfSight(local.eye, float3(p.x, g + 1.4, p.z)) && map.world.lineOfSight(local.eye, float3(p.x, g + 0.9, p.z))
+        }
+        for k in 0..<24 where !seen(spot) {
             let a = Float(k) * 0.5
             spot = home + float3(cos(a), 0, sin(a)) * 10
         }
@@ -138,9 +143,7 @@ enum MechTest {
 
         // Buying a mech.
         for s in npcs { s.alive = false }
-        guard let station = LevelGround.stations(r, map.world).first(where: { st in
-            map.world.groundHeight(at: st.pos + float3(9, 3, 0), radius: 1) - st.pos.y < 1
-        }) ?? r.stations.first else {
+        guard let station = LevelGround.station(r, near: -600, -80) else {
             check("a station to buy a mech at", false)
             return false
         }

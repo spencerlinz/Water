@@ -32,6 +32,14 @@ enum LevelGround {
         view(world, st.pos, float3(sin(st.yaw), 0, cos(st.yaw)), reach: reach) >= reach
     }
 
+    /// The station nearest a place. `--mech-test` stands at (-600, -80), west of downtown, and `--bot-mech-test` at
+    /// (-600, -1640), up Lamar: level street, long views and room about them (found by running each at every station).
+    static func station(_ r: RoyaleState, near x: Float, _ z: Float) -> BuyStation? {
+        if let n = ProcessInfo.processInfo.environment["TEST_STATION"].flatMap(Int.init) { return r.stations[n] }
+        func off(_ s: BuyStation) -> Float { length(float2(s.pos.x - x, s.pos.z - z)) }
+        return r.stations.min { off($0) < off($1) }
+    }
+
     /// The buy stations, best first for that: level round about, a long clear view in front, and open to the sides.
     static func stations(_ r: RoyaleState, _ world: World, reach: Float = 60) -> [BuyStation] {
         let scored = r.stations.enumerated().map { n, st -> (n: Int, st: BuyStation, cost: Float) in

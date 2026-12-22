@@ -359,13 +359,7 @@ enum SuitTest {
         func step(_ seconds: Float, _ cmd: @autoclosure () -> UserCmd) {
             for _ in 0..<Int((seconds / dt).rounded()) { royale.update(dt: dt, playerCmd: cmd()) }
         }
-        let station = r.stations.max { a, b in
-            func room(_ st: BuyStation) -> Float {
-                let d = float3(sin(st.yaw), 0, cos(st.yaw))
-                return austin.world.raycast(origin: st.pos + float3(0, 2, 0) + d * 2, dir: d, maxT: 60)?.t ?? 60
-            }
-            return room(a) < room(b)
-        }!
+        let station = LevelGround.station(r, near: -874, 640)!
         let face = float3(sin(station.yaw), 0, cos(station.yaw))
         put(p, station.pos + face * 1.5)
         p.health = 100

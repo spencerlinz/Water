@@ -14,6 +14,7 @@ struct DoorInstanceGPU {
     var place: SIMD4<Float>     // origin; which way it faces
     var pose: SIMD4<Float>      // leaves' angles; which are gone (1 A, 2 B); its own noise
     var look: SIMD4<UInt32>     // leaf colour and metal; trim colour, wear and paint; signs and lamps; number
+    var fall = SIMD4<Float>(0, 0, 0, 0)  // how far over each leaf has come that is off its hinges
 }
 
 /// `DoorStyleGPU` in Doors.msl.
@@ -59,7 +60,10 @@ final class DoorStream {
     private(set) var shown = 0
 
     /// How far off (as it looks with the ordinary lens) the full model, the plain one and the blocks are drawn.
-    static let near: Float = 12, far: Float = 42, innerReach: Float = 120
+    static let near: Float = 12, far: Float = 42
+    /// For pictures: every door standing open, or every one kicked in (a leaf down, or both).
+    static let ajar = ProcessInfo.processInfo.environment["SLIPSTREAM_DOORS_OPEN"] != nil
+    static let kicked = ProcessInfo.processInfo.environment["SLIPSTREAM_DOORS_DOWN"] != nil
     static let off = ProcessInfo.processInfo.environment["SLIPSTREAM_NO_DOORS"] != nil
 
     init?(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary, city: CityModel) {
@@ -149,11 +153,11 @@ final class DoorStream {
 
     private static func rgb(_ c: SIMD3<UInt8>) -> UInt32 { UInt32(c.x) | UInt32(c.y) << 8 | UInt32(c.z) << 16 }
 
-    private func instance(_ d: CityDoor) -> DoorInstanceGPU {
+    private func instance(_ d: CityDoor, _ stand: DoorPose) -> DoorInstanceGPU {
         let s = d.signs
         let marks = UInt32(s.0 & 31) | UInt32(s.1 & 31) << 5 | UInt32(s.2 & 31) << 10 | UInt32(s.3 & 31) << 15 | UInt32(s.4 & 31) << 20 | (d.lit ? 1 << 25 : 0)
-        return DoorInstanceGPU(place: SIMD4(d.origin, Float(d.face.rawValue)), pose: SIMD4(d.angles.x, d.angles.y, 0, d.seed),
-                               look: SIMD4(DoorStream.rgb(d.leaf) | UInt32(d.metal) << 24, DoorStream.rgb(d.trim) | UInt32(d.wear) << 24 | (d.painted ? 1 << 28 : 0), marks, UInt32(d.number)))
+        return DoorInstanceGPU(place: SIMD4(d.origin, Float(d.face.rawValue)), pose: SIMD4(stand.angles.x, stand.angles.y, Float(stand.gone >> 2 & 3), d.seed),
+                               look: SIMD4(DoorStream.rgb(d.leaf) | UInt32(d.metal) << 24, DoorStream.rgb(d.trim) | UInt32(d.wear) << 24 | (d.painted ? 1 << 28 : 0), marks, UInt32(d.number)), fall: SIMD4(stand.gone & 1 != 0 ? stand.fall.x : 0, stand.gone & 2 != 0 ? stand.fall.y : 0, 0, 0))
     }
 
     /// Works out this frame's doors: those of the chunks drawn in full that are in view, and those near enough to throw a
@@ -170,6 +174,7 @@ final class DoorStream {
         // Through a scope everything is so much nearer.
         let lens = Swift.min(1, 1.6 / Swift.max(length(float3(r1.x, r1.y, r1.z)), 0.1))
         let down = city.damage?.current.down
+        let poses = DoorStream.ajar ? [:] : field.poses
         var lists = [[DoorInstanceGPU]](repeating: [], count: models.count * 3)
         var cast = [[DoorInstanceGPU]](repeating: [], count: models.count * 3)
         for c in full {
@@ -177,12 +182,14 @@ final class DoorStream {
                 let d = field.doors[k]
                 let p = d.origin + float3(0, 1.3, 0)
                 let dist = length(p - eye), eff = dist * lens
-                if d.style.inner && eff > DoorStream.innerReach { continue }
                 let seen = !planes.contains { $0.x * p.x + $0.y * p.y + $0.z * p.z + $0.w < -2.4 }
                 let casts = dist < shadowReach
                 guard seen || casts else { continue }
                 if d.part != 0, let down, down.contains(d.part) { continue }
-                let g = instance(d)
+                var stand = poses[Int32(k)] ?? DoorPose()
+                if DoorStream.ajar { stand.angles = d.angles }
+                if DoorStream.kicked { stand = DoorPose(angles: simd_abs(d.angles) * SIMD2(0, 0.7), gone: k % 2 == 0 ? 1 : 3, fall: SIMD2(1, 1)) }
+                let g = instance(d, stand)
                 let lod = eff < DoorStream.near ? 0 : eff < DoorStream.far ? 1 : 2
                 if seen {
                     lists[Int(d.style.rawValue) * 3 + lod].append(g)

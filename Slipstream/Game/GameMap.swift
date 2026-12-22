@@ -201,6 +201,7 @@ final class GameMap {
         if city == nil { settleCollision() }
         // What gets destroyed is the world's; the city's renderer draws it from there.
         city?.damage = world.damage
+        world.doors = DoorStream.off ? nil : city?.doors
         prepareShots()
     }
 

@@ -141,6 +141,8 @@ enum GameSound {
     /// A street light giving way to a mech (`GameStreetLights.swift`): its pole creaking as it bends, breaking, and
     /// hitting the ground; `size` 0 to 1 by how tall it is.
     case streetLight(float3, StreetLightSound, size: Float)
+    /// A door swinging open, its latch and the shove; or shut, into its frame (`GameDoors.swift`).
+    case door(float3, open: Bool, metal: Bool)
     /// The cleric's bubble going up (its shield breaking into it: a deep swell and a shimmer of bells), or coming down
     /// (`MechCleric.swift`).
     case clericBubble(float3, up: Bool)
@@ -203,6 +205,8 @@ final class Game {
     var collapse = CollapseState()
     /// Street lights bent by mechs or lying where they fell (`GameStreetLights.swift`).
     var streetLights = StreetLightState()
+    /// The city's doors that aren't simply shut (`GameDoors.swift`).
+    var doors = DoorState()
     /// Rubble landed or a building's parts gone in this box: what bots find their way round has changed.
     var rubbleChanged: ((AABB) -> Void)?
     /// For `--destruction-test`, which looks at holes in walls on their own: blasts and blows don't hurt the parts of
@@ -1523,11 +1527,11 @@ final class Game {
     }
 
     /// `barrel` is the barrel work on the gun the bullet came from, when it may not be the one in hand now.
-    func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3, barrel: Int? = nil) {
+    func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3, barrel: Int? = nil, keeps: Float = 1) {
         // A royale has its own numbers: fights there are against health and a shield, and last longer.
         let royaleStats = mode == .royale ? w.royale : nil
         var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[barrel ?? mods(of: s, firing: w).barrel] * Game.rangeScale(w, distance: distance)
-            * classDamage(s, firing: w)
+            * classDamage(s, firing: w) * keeps
         switch zone {
         case 0: dmg *= royaleStats?.head ?? w.headMultiplier
         case 2: dmg *= 0.75

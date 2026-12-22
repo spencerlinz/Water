@@ -16,6 +16,7 @@ struct DoorInstance {
     float4 place;        // origin; which way it faces (north, south, west, east)
     float4 pose;         // the leaves' angles; which are gone (1 A, 2 B); its own noise
     uint4 look;          // leaf colour, metal; trim colour, wear, painted; signs, lamps lit; number
+    float4 fall;         // how far each leaf has come over that is off its hinges: 1 flat on the floor
 };
 
 struct DoorStyle {
@@ -58,6 +59,13 @@ static float3 doorTurn(float3 p, uint part, constant DoorStyle &st, constant Doo
     float3 post = way ? float3(0.0) : float3(part == 1u ? -st.hang.x : st.hang.x, 0.0, st.hang.y);
     float c = cos(a), s = sin(a);
     float3 q = p - post;
+    // Off its hinges: over about its foot, away from the doorway it stood open into, or into the room it shut off.
+    float f = part == 1u ? d.fall.x : d.fall.y;
+    if (f > 0.0) {
+        float side = (part == 1u ? d.pose.x : d.pose.y) < -0.3 ? 1.0 : -1.0;
+        float cf = cos(f * 1.5708), sf = sin(f * 1.5708);
+        q = float3(q.x, q.y * cf - side * q.z * sf + (way ? 0.0 : 0.035 * f), q.z * cf + side * q.y * sf);
+    }
     return post + float3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
 }
 

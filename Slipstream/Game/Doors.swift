@@ -28,6 +28,16 @@ struct DoorSite {
     let paint: UInt8
 }
 
+/// How one door stands, for the renderer and for rays (`GameDoors.swift`).
+struct DoorPose: Equatable {
+    /// Its leaves' angles, A's and B's.
+    var angles = SIMD2<Float>(0, 0)
+    /// Which leaves are off their hinges (1 A, 2 B), and which of those are smashed, nothing of them left (4 and 8).
+    var gone: UInt8 = 0
+    /// How far each of those off its hinges has come over: 0 upright, 1 flat on the floor.
+    var fall = SIMD2<Float>(0, 0)
+}
+
 struct CityDoor {
     var origin: float3
     var face: FacadeFace
@@ -49,7 +59,7 @@ struct CityDoor {
     /// Whether its lamps are lit at night.
     var lit = true
     var seed: Float = 0
-    /// How it stands.
+    /// How far its leaves swing, opened (less than 0, and it goes the other way unless pushed).
     var angles = SIMD2<Float>(0, 0)
 
     var right: float3 { face.right }
@@ -58,10 +68,54 @@ struct CityDoor {
     var middle: float3 { origin + float3(0, 1.1, 0) - out * (style.inner ? 0 : 0.15) }
 }
 
+/// A style's leaves, as they stop a ray: the same numbers as the models are made from (`Tools/build_door_models.py` writes
+/// them to doors.json; `--door-test` holds the two against each other).
+struct DoorLeaves {
+    /// How far out and how deep the posts are; a leaf's foot, head and thickness; how wide leaf A and leaf B are.
+    let hx: Float, hz: Float, y0: Float, y1: Float, thick: Float, a: Float, b: Float
+    /// Where each is glazed: from its post, x0, x1, y0, y1.
+    let holesA: [SIMD4<Float>], holesB: [SIMD4<Float>]
+
+    init(_ hx: Float, _ hz: Float, _ y0: Float, _ y1: Float, _ thick: Float, _ a: Float, _ b: Float, _ holesA: [SIMD4<Float>], _ holesB: [SIMD4<Float>]) {
+        (self.hx, self.hz, self.y0, self.y1, self.thick, self.a, self.b, self.holesA, self.holesB) = (hx, hz, y0, y1, thick, a, b, holesA, holesB)
+    }
+
+    static let all: [DoorLeaves] = [
+        DoorLeaves(0.705, -0.205, 0.07, 2.08, 0.046, 0.703, 0.703, [SIMD4(0.105, 0.598, 0.9, 1.965)], [SIMD4(0.105, 0.598, 0.9, 1.965)]),
+        DoorLeaves(0.705, -0.205, 0.07, 2.08, 0.05, 0.703, 0.703, [SIMD4(0.2096, 0.4934, 1.3781, 1.6619)], [SIMD4(0.2096, 0.4934, 1.3781, 1.6619)]),
+        DoorLeaves(0.735, -0.15, 0.02, 2.09, 0.044, 0.733, 0.733, [SIMD4(0.058, 0.675, 0.27, 2.01)], [SIMD4(0.058, 0.675, 0.27, 2.01)]),
+        DoorLeaves(0.735, -0.15, 0.03, 2.09, 0.046, 0.9021, 0.5639, [SIMD4(0.115, 0.4035, 1.69, 1.965), SIMD4(0.4985, 0.7871, 1.69, 1.965)], []),
+        DoorLeaves(0.735, -0.15, 0.03, 2.09, 0.046, 0.9021, 0.5639, [SIMD4(0.115, 0.7871, 1.56, 1.96)], [SIMD4(0.115, 0.4489, 1.56, 1.96)]),
+        DoorLeaves(0.735, -0.15, 0.02, 2.085, 0.05, 0.733, 0.733, [SIMD4(0.1, 0.633, 0.92, 1.965)], [SIMD4(0.1, 0.633, 0.92, 1.965)]),
+        DoorLeaves(0.735, -0.15, 0.02, 2.09, 0.046, 0.733, 0.733, [SIMD4(0.433, 0.583, 1.28, 1.88)], []),
+        DoorLeaves(0.7, -0.275, 0.08, 2.4, 0.05, 0.698, 0.698, [], []),
+        DoorLeaves(0.7, 0, 0.012, 2.135, 0.04, 0.81, 0.586, [], []),
+        DoorLeaves(0.7, 0, 0.012, 2.135, 0.044, 0.81, 0.586, [SIMD4(0.54, 0.67, 1.06, 1.95)], []),
+        DoorLeaves(0.7, 0, 0.03, 2.1, 0.04, 0.698, 0.698, [SIMD4(0.2286, 0.4694, 1.4296, 1.6704)], [SIMD4(0.2286, 0.4694, 1.4296, 1.6704)]),
+    ]
+}
+
+extension DoorStyle {
+    var leaves: DoorLeaves { DoorLeaves.all[Int(rawValue)] }
+    /// Steel or aluminium: no rifle's round goes on through it.
+    var metal: Bool { self == .steelService || self == .yard || self == .lobbyGlass }
+}
+
 final class DoorField {
     let doors: [CityDoor]
     /// The doors of each chunk (`CityModel.chunkIndex`).
     let ranges: [Range<Int>]
+    /// The doors by where they are, in squares of eight metres: all those that reach into a square, a square after another.
+    private var cells: [Int32] = []
+    private var starts: [Int32] = [0, 0]
+    private var homes: [Int32] = []
+    private var low = float3.zero, high = float3.zero
+    private var across = 1, deep = 1
+    private static let cell: Float = 8
+    /// How those that aren't simply shut stand now (`Game.updateDoors`): the game's to say, and read by the renderer and by
+    /// rays from any thread.
+    private var standing: [Int32: DoorPose] = [:]
+    private let lock = NSLock()
 
     init(_ list: [CityDoor], city: CityModel) {
         let n = city.chunksPerSide * city.chunksPerSide
@@ -77,6 +131,182 @@ final class DoorField {
         }
         doors = all
         ranges = r
+        index()
+    }
+
+    private func index() {
+        guard let first = doors.first else { return }
+        (low, high) = (first.origin, first.origin)
+        for d in doors {
+            low = simd_min(low, d.origin)
+            high = simd_max(high, d.origin)
+        }
+        low -= float3(1, 0.1, 1)
+        high += float3(1, 2.6, 1)
+        across = Int((high.x - low.x) / DoorField.cell) + 1
+        deep = Int((high.z - low.z) / DoorField.cell) + 1
+        var by = [[Int32]](repeating: [], count: across * deep)
+        homes.reserveCapacity(doors.count)
+        for (k, d) in doors.enumerated() {
+            // (A leaf swung wide comes 0.95 m from the middle, one on the floor two and a half: that one stops nothing.)
+            let a = square(d.origin.x - 0.95, d.origin.z - 0.95), b = square(d.origin.x + 0.95, d.origin.z + 0.95), h = square(d.origin.x, d.origin.z)
+            homes.append(Int32(h.1 * across + h.0))
+            for z in a.1...b.1 { for x in a.0...b.0 { by[z * across + x].append(Int32(k)) } }
+        }
+        starts = [0]
+        for l in by {
+            cells += l
+            starts.append(Int32(cells.count))
+        }
+    }
+
+    private func square(_ x: Float, _ z: Float) -> (Int, Int) {
+        let i = Int((x - low.x) / DoorField.cell), j = Int((z - low.z) / DoorField.cell)
+        return (Swift.max(0, Swift.min(across - 1, i)), Swift.max(0, Swift.min(deep - 1, j)))
+    }
+
+    // MARK: as they stand
+
+    /// How door `k` stands now; nil: shut.
+    func show(_ k: Int32, _ pose: DoorPose?) {
+        lock.lock()
+        standing[k] = pose
+        lock.unlock()
+    }
+
+    func showAllShut() {
+        lock.lock()
+        standing.removeAll()
+        lock.unlock()
+    }
+
+    var poses: [Int32: DoorPose] {
+        lock.lock()
+        defer { lock.unlock() }
+        return standing
+    }
+
+    /// Whether the wall a door hangs in has come down.
+    func down(_ d: CityDoor, _ world: World) -> Bool { d.part != 0 && world.damage.current.down.contains(d.part) }
+
+    /// Every door whose middle is within `reach` of `p`, across and up.
+    func near(_ p: float3, reach: Float, _ body: (Int32) -> Void) {
+        guard !doors.isEmpty, p.x > low.x - reach, p.x < high.x + reach, p.z > low.z - reach, p.z < high.z + reach else { return }
+        let a = square(p.x - reach, p.z - reach), b = square(p.x + reach, p.z + reach)
+        for z in a.1...b.1 {
+            for x in a.0...b.0 {
+                let c = z * across + x
+                for i in starts[c]..<starts[c + 1] {
+                    let k = cells[Int(i)]
+                    guard homes[Int(k)] == Int32(c) else { continue }
+                    let o = doors[Int(k)].origin
+                    if abs(o.y + 1.1 - p.y) < reach + 1.3 && simd_length_squared(float2(o.x - p.x, o.z - p.z)) < reach * reach { body(k) }
+                }
+            }
+        }
+    }
+
+    /// What of a door a ray meets first: how far along, which way it faces, which door, and which leaf (0 A, 1 B, -1 its
+    /// frame). The panes let everything by, as the city's windows do.
+    struct Strike {
+        var t: Float
+        var normal: float3
+        var door: Int32
+        var leaf: Int
+    }
+
+    func cast(origin o: float3, dir d: float3, maxT: Float, world: World) -> Strike? {
+        guard !doors.isEmpty else { return nil }
+        // The stretch of it among the doors.
+        var t0: Float = 0, t1 = maxT
+        for a in 0..<3 {
+            if abs(d[a]) < 1e-7 {
+                if o[a] < low[a] || o[a] > high[a] { return nil }
+                continue
+            }
+            let u = (low[a] - o[a]) / d[a], v = (high[a] - o[a]) / d[a]
+            t0 = Swift.max(t0, Swift.min(u, v))
+            t1 = Swift.min(t1, Swift.max(u, v))
+        }
+        guard t0 <= t1 else { return nil }
+        let size = DoorField.cell
+        let s = o + d * t0
+        var (cx, cz) = square(s.x, s.z)
+        let sx = d.x > 0 ? 1 : -1, sz = d.z > 0 ? 1 : -1
+        let stepX = abs(d.x) < 1e-7 ? Float.infinity : size / abs(d.x), stepZ = abs(d.z) < 1e-7 ? Float.infinity : size / abs(d.z)
+        var nextX = stepX.isInfinite ? Float.infinity : (low.x + Float(cx + (sx > 0 ? 1 : 0)) * size - o.x) / d.x
+        var nextZ = stepZ.isInfinite ? Float.infinity : (low.z + Float(cz + (sz > 0 ? 1 : 0)) * size - o.z) / d.z
+        var best: Strike?
+        var poses: [Int32: DoorPose]?
+        while true {
+            let c = cz * across + cx
+            for i in starts[c]..<starts[c + 1] {
+                let k = cells[Int(i)]
+                let door = doors[Int(k)]
+                let q = o - door.origin
+                // Whether it comes by the doorway at all.
+                let flat = Swift.max(d.x * d.x + d.z * d.z, 1e-6), back: Float = -(q.x * d.x + q.z * d.z) / flat
+                let along = Swift.max(0, Swift.min(maxT, back))
+                let nx = q.x + d.x * along, nz = q.z + d.z * along
+                if nx * nx + nz * nz > 1.44 { continue }
+                if poses == nil { poses = self.poses }
+                let pose = poses![k] ?? DoorPose()
+                guard let h = DoorField.meet(door, pose, q, d, best?.t ?? maxT), !down(door, world) else { continue }
+                best = Strike(t: h.t, normal: h.normal, door: k, leaf: h.leaf)
+            }
+            let out = Swift.min(nextX, nextZ)
+            if out > t1 || (best?.t ?? .infinity) <= out { break }
+            if nextX < nextZ {
+                cx += sx
+                nextX += stepX
+                if cx < 0 || cx >= across { break }
+            } else {
+                cz += sz
+                nextZ += stepZ
+                if cz < 0 || cz >= deep { break }
+            }
+        }
+        return best
+    }
+
+    /// Where a ray from `q` (from the door's origin) meets one door standing so, nearer than `maxT`.
+    private static func meet(_ door: CityDoor, _ pose: DoorPose, _ q: float3, _ d: float3, _ maxT: Float) -> (t: Float, normal: float3, leaf: Int)? {
+        let l = door.style.leaves, right = door.right, out = door.out
+        let o = float3(simd_dot(q, right), q.y, simd_dot(q, out)), v = float3(simd_dot(d, right), d.y, simd_dot(d, out))
+        var best = maxT
+        var found: (n: float2, leaf: Int)?
+        for i in 0..<2 where pose.gone & (1 << UInt8(i)) == 0 {
+            let side: Float = i == 0 ? 1 : -1, a = pose.angles[i]
+            let c = cos(a), s = sin(a)
+            // Along the leaf from its post, and square to it.
+            let e = float2(side * c, -s), n = float2(side * s, c)
+            let into = v.x * n.x + v.z * n.y
+            guard abs(into) > 1e-6 else { continue }
+            let from = float2(o.x + side * l.hx, o.z - l.hz)
+            // Its near face, not its middle.
+            let off = simd_dot(from, n)
+            var t = (-off + (into < 0 ? 1 : -1) * l.thick * 0.5) / into
+            if t < 0 && abs(off) < l.thick * 0.5 { t = 0 }
+            guard t >= 0 && t < best else { continue }
+            let u = simd_dot(from + float2(v.x, v.z) * t, e), y = o.y + v.y * t
+            guard u > -0.01 && u < (i == 0 ? l.a : l.b) && y > l.y0 && y < l.y1 else { continue }
+            if (i == 0 ? l.holesA : l.holesB).contains(where: { u > $0.x && u < $0.y && y > $0.z && y < $0.w }) { continue }
+            best = t
+            found = (into < 0 ? n : -n, i)
+        }
+        // The frame round them: the posts, and what is over their heads.
+        if abs(v.z) > 1e-6 {
+            let t = (l.hz - o.z) / v.z
+            if t >= 0 && t < best {
+                let x = abs(o.x + v.x * t), y = o.y + v.y * t
+                if x < 0.8 && y > 0 && y < 2.2 && (x > l.hx + 0.005 || y > l.y1 + 0.01) {
+                    best = t
+                    found = (float2(0, v.z < 0 ? 1 : -1), -1)
+                }
+            }
+        }
+        guard let f = found else { return nil }
+        return (best, right * f.n.x + out * f.n.y, f.leaf)
     }
 
     // MARK: which door goes where

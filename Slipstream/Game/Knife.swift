@@ -342,6 +342,7 @@ extension Game {
 
     /// Where the knife struck something, here and on everyone's screen.
     func knifeEffect(at p: float3, dir: float3, kind: KnifeSound) {
+        if kind == .wall { bladeOnDoor(at: p, dir) }
         presentKnifeHit(at: p, dir: dir, kind: kind)
         onNetEvent?(.knifeHit(pos: p, dir: dir, kind: kind.rawValue))
     }

@@ -436,7 +436,7 @@ static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool ou
             float ph = p.x * 34.0 + facadeNoise1(p.x * 3.0 + seed) * 5.0;
             float lod = saturate(1.0 - px * 30.0);
             shade = steel ? 0.85 : 0.80 + 0.2 * sin(ph) * lod;
-            cloth = steel ? float3(0.40, 0.44, 0.42) : float3(0.60, 0.59, 0.55);
+            cloth = steel ? float3(0.75, 0.82, 0.79) : float3(0.85, 0.85, 0.81);
             float rod = steel ? 0.0 : windowSpan(p.y, net - 0.02, net, px);
             cloth = mix(cloth, float3(0.30, 0.20, 0.08), rod);
             cover = 0.55;
@@ -444,6 +444,11 @@ static float4 windowCloth(FacadeOut in, uint pat, uint look, float seed, bool ou
         }
     }
     if (cover <= 0.0) return float4(0.0);
+    // A net is seen through, so how bright it is decides who is made out behind it: lit just as the old ones were.
+    if ((look & 3u) == 0u) {
+        float3 light = day * 0.55 + frame.sunColor * NoL * 0.18 + (outside ? lamp * on * cl * 0.9 : float3(0.0));
+        return float4(cloth * shade * light * (outside ? 1.0 : 0.8) * cover, cover);
+    }
     // Lit through the glass on the street's side, and what comes through it on the room's.
     float3 front = day * 0.52 * (0.7 + 0.3 * saturate(N.y + 0.5)) + frame.sunColor * saturate(dot(N, frame.sunDir)) * sunlit * 0.42;
     float3 col;
@@ -583,6 +588,9 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
         float3 Vt = float3(dot(V, right), dot(V, up), dot(V, Ng));
         float3 room = windowRoom(p, Vt, size.xy, seed, lamp, kind == 2u || kind == 4u || kind == 3u);
         float cover = 0.7 * cl;
+        // (As bright as that glow was, too, or whoever stands behind it would show up more than they did.)
+        float3 glow = lamp * 0.5 * (0.6 + 0.4 * (1.0 - in.uv.y));
+        room = min(glow * 0.72 + room, max(glow, lamp * 0.9));
         color += room * cover * (1.0 - alpha);
         alpha += cover * (1.0 - alpha);
     }

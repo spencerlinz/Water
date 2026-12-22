@@ -1767,8 +1767,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
     // The streets (Gfx/Roads.msl), over whatever the cover map has there.
-    float tv = floor(fract(frame.cameraPos.x) * 4.0 + 0.02);
-    RoadHit road = tv != 1.0 && tv != 3.0 && roadLook(in.world, c, cover, frame) ? roadFind(in.world, Ng, -10000.0, frame, roads) : roadNone(in.world);
+    RoadHit road = roadLook(in.world, frame) ? roadFind(in.world, Ng, -10000.0, frame, roads) : roadNone(in.world);
     c += road.shift / city.coverCell;
     float2 fl = floor(c);
     float2 f = c - fl;
@@ -1813,6 +1812,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         }
         s.albedo /= total; s.arm /= total; s.ts /= total;
     }
+    if (road.cover < 1.0) s.albedo = roadGrey(s.albedo, ids);
     float2 roadTilt = 0.0;
     if (road.cover > 0.0) {
         RoadSurface r = roadSurface(road, in.world, Ng, frame, roads, albedoArr, roadWear);

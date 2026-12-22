@@ -60,14 +60,15 @@ TEXTURES = os.path.join(MODELS, "prop_textures")
 
 # ------------------------------------------------------------------------------------------------ the catalogue
 def P(name, src=None, keep=None, drop=None, turn=0, scale=1.0, lod0=6000, tex=512, size=None, alpha=(), paint=(),
-      cut=0.5, anchor=None, note=""):
+      cut=0.5, anchor=None, fit=(), note=""):
     """One prop. `keep`/`drop`: regexes on the source's object names. `turn`: quarter turns (counter-clockwise from
     above) to bring its front to +Z. `size`: scale it so its height is this (metres) instead of `scale`. `alpha`:
     material names (regex) drawn alpha-tested. `paint`: material names (regex) made grey so the game can paint them.
     `anchor`: the object (regex) whose middle is the model's origin in x and z, instead of the middle of its bounds
-    (a pole's shaft, so the game can stand it where the box pole stood)."""
+    (a pole's shaft, so the game can stand it where the box pole stood). `fit`: pieces of a kit laid out apart, put
+    together before anything is kept (see `assemble`)."""
     return dict(name=name, src=src or name, keep=keep, drop=drop, turn=turn, scale=scale, lod0=lod0, tex=tex,
-                size=size, alpha=alpha, paint=paint, cut=cut, anchor=anchor, note=note)
+                size=size, alpha=alpha, paint=paint, cut=cut, anchor=anchor, fit=fit, note=note)
 
 
 POLYHAVEN = [
@@ -75,8 +76,16 @@ POLYHAVEN = [
     P("street_lamp_02", tex=512, lod0=5000),
     P("fire_hydrant", keep=[r"^fire_hydrant$", r"^fire_hydrant_cap_0\d$", r"^fire_hydrant_chain$"], lod0=4000, tex=512),
     P("fire_hydrant_aged", src="fire_hydrant", keep=[r"_aged$"], lod0=4000, tex=512),
+    # The kit is laid out exploded: legs 0.2 m out from the seat's ends, armrests 0.1 m above the legs, and the middle
+    # support and crossbar 0.1 m below where they clamp. The seat, its back and back supports are already together.
+    # One bench: a single leg at each end (the right one turned round, so its cradle holds the seat), an armrest on
+    # each, and the support under the middle with the crossbar through the clamps of all three.
     P("street_bench", src="modular_street_seating",
-      keep=[r"^legs_single$", r"^legs_double$", r"^seat$", r"^seat_back$", r"^back_support_[lr]$", r"^arm_rest_0[12]$", r"^crossbar$"],
+      keep=[r"^legs_single$", r"^seat$", r"^seat_back$", r"^back_support_[lr]$", r"^arm_rest_01$",
+            r"^suspended_support_01$", r"^crossbar$"],
+      fit=[("legs_single", (-2.12, 0, 0)), ("legs_single", (-0.20, 0, 0), 1, True),
+           ("arm_rest_01", (-2.12, 0.45, 0)), ("arm_rest_01", (-0.20, 0.45, 0), 0, True),
+           ("suspended_support_01", (-1.16, 0.45, 0)), ("crossbar", (-1.16, 0.265, 0))],
       lod0=5000, tex=512, note="a bench assembled from the modular seating"),
     P("power_pole_a", src="modular_electricity_poles", keep=[r"^preset_01_"], lod0=6000, tex=1024, size=9.6,
       anchor=r"^preset_01_pole$"),
@@ -229,6 +238,27 @@ def base(name):
 
 def mesh_objects():
     return [o for o in bpy.context.scene.objects if o.type == "MESH"]
+
+
+def assemble(fit):
+    """Puts a kit's pieces where they belong. Each entry is (name, (x, y, z)[, half turns[, copy]]): the source object
+    called `name` is moved to (x, y, z) in the source file's own axes (glTF, Y up, metres) and turned that many half
+    turns about the up axis; with `copy`, a copy of it is placed there instead and the original stays."""
+    originals = {base(o.name): o for o in mesh_objects()}
+    for entry in fit:
+        name, at = entry[0], entry[1]
+        half = entry[2] if len(entry) > 2 else 0
+        o = originals.get(name)
+        if o is None:
+            log(f"  fit: no object {name}")
+            continue
+        if len(entry) > 3 and entry[3]:
+            o = o.copy()
+            bpy.context.scene.collection.objects.link(o)
+        o.location = (at[0], -at[2], at[1])
+        o.rotation_mode = "XYZ"
+        o.rotation_euler = (o.rotation_euler[0], o.rotation_euler[1], o.rotation_euler[2] + half * math.pi)
+    bpy.context.view_layer.update()
 
 
 def keep_objects(keep, drop):
@@ -1001,6 +1031,7 @@ def main():
             for spec in specs:
                 reset()
                 import_gltf(path)
+                assemble(spec.get("fit", ()))
                 credit = {"site": "Poly Haven", "id": src, "url": f"https://polyhaven.com/a/{src}", "license": "CC0"}
                 meta = build(spec, path, credit)
                 if meta:

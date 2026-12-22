@@ -254,6 +254,7 @@ extension Game {
     /// On the host: a blow at `p` hurts every part of a building within `reach` of it, most the nearest, and brings
     /// down what it breaks.
     func hurtStructure(at p: float3, damage: Float, reach: Float, by owner: Soldier?) {
+        blastDoors(at: p, damage: damage, reach: reach)
         guard role != .client, !buildingsStand, damage > 0, reach > 0, let s = map.city?.structure else { return }
         let state = world.damage.current
         for b in s.buildings(near: AABB(min: p - reach, max: p + reach)) {
@@ -776,6 +777,7 @@ extension Game {
     /// A new match: every building whole.
     func resetCollapse() {
         resetStreetLights()
+        resetDoors()
         collapse = CollapseState()
         world.damage.change { st in
             st.down = PartBits()
@@ -807,6 +809,7 @@ extension Game {
     /// Each step on every Mac: the pieces in the air, dust sifting from what groans, and heaps landing.
     func updateCollapseEffects(dt: Float) {
         updateStreetLights(dt: dt)
+        updateDoors(dt: dt)
         if !collapse.pendingHeaps.isEmpty {
             var due: [Int32] = []
             for (b, t) in collapse.pendingHeaps {

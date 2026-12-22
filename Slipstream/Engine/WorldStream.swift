@@ -150,6 +150,8 @@ final class WorldStream {
     private var propModels: [Model] = []
     /// The buildings' window units, trim and glass (`FacadeStream`), drawn on the chunks drawn in full.
     private(set) var facades: FacadeStream?
+    /// The doors in the buildings' doorways (`DoorStream`).
+    private(set) var doors: DoorStream?
     private var fullChunks: [Int] = []
     /// The props, drawn by their own renderer (LODs, fades) rather than as the plain instances below.
     private(set) var props: PropField?
@@ -260,6 +262,7 @@ final class WorldStream {
         }
         writeUniforms()
         facades = FacadeStream(device: device, queue: queue, library: library, city: city)
+        doors = DoorStream(device: device, queue: queue, library: library, city: city)
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
         // Every region's far mesh straight away: they are small, and they are what is drawn until anything better is ready.
         lock.lock()
@@ -896,6 +899,7 @@ final class WorldStream {
         groundLOD?.update(nodes)
 
         facades?.prepare(eye: eye, viewProj: viewProj, full: fullChunks, shadowReach: cascadeReach.first ?? 60)
+        doors?.prepare(eye: eye, viewProj: viewProj, full: fullChunks, shadowReach: cascadeReach.first ?? 60) { upload($0) }
 
         // The water's tiles in view, runs of them drawn together.
         waterRanges.removeAll(keepingCapacity: true)
@@ -1273,6 +1277,7 @@ final class WorldStream {
             stats.triangles += d.count / 3
         }
         facades?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
+        doors?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
         bindGround(enc)
         if cascade == 0, let props {
             enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
@@ -1381,6 +1386,11 @@ final class WorldStream {
             stats.drawCalls += f.stats.drawCalls
             stats.triangles += f.stats.triangles
         }
+        if let d = doors {
+            d.encodeScene(enc)
+            stats.drawCalls += d.drawCalls
+            stats.triangles += d.triangles
+        }
         enc.setRenderPipelineState(pInst)
         for batch in sceneInstances {
             enc.setVertexBuffer(batch.model.vertexBuffer, offset: 0, index: 0)
@@ -1414,6 +1424,7 @@ final class WorldStream {
     /// (texture 3) and shadow map (texture 4) are already bound.
     func encodeWater(_ enc: MTLRenderCommandEncoder, sceneColor: MTLTexture?, sceneDepth: MTLTexture?) {
         facades?.encodeGlass(enc, cityUniforms: uniforms)
+        doors?.encodeGlass(enc)
         guard let w = water, let color = sceneColor, let depth = sceneDepth, waterInView else { return }
         enc.setCullMode(.none)
         enc.setVertexBuffer(w.vertexBuffer, offset: 0, index: 0)

@@ -620,6 +620,10 @@ final class AudioSystem {
             guard !under || clock - lastUnderfoot > 0.12 else { return }
             if under { lastUnderfoot = clock }
             placeMech(name, at: pos, volume: (0.55 + 0.45 * saturate(size)) * (under ? 0.45 : 1), pool: .long, range: 160 + 240 * saturate(size), rate: 1.12 - 0.2 * saturate(size))
+        case let .door(pos, open, metal):
+            // The latch, and a hand's shove or the thump of it home: the light switch's click, and a boot on a wall or on boards.
+            if inEarshot(pos, 22) { play3D(buffers["lightClick"]!, at: pos, volume: open ? 0.4 : 0.3) }
+            if inEarshot(pos, 28), let b = buffers[open ? "m.kick" : metal ? "m.hardland" : "m.land"] { play3D(b, at: pos, volume: open ? 0.16 : metal ? 0.13 : 0.2) }
         case let .streetLight(pos, kind, size):
             // A building's creak, quicker and higher for a steel pole; and steel breaking, small and then flat on the road.
             // Quieter, too, from inside the mech that walks into it.

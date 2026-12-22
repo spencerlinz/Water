@@ -89,6 +89,7 @@ final class HillCountryGenerator {
         city.structure = CityStructure(city: city, recorder: b.structure)
         FacadePlanner.plan(b)
         city.structure?.assignFacades(city)
+        DoorField.plan(b)
         finish()
         print(String(format: "hill-country: ground %.2fs, cover and roads %.2fs, places %.2fs, trees and layout %.2fs, finish %.2fs",
                      t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), t3.timeIntervalSince(t2), t4.timeIntervalSince(t3), Date().timeIntervalSince(t4)))

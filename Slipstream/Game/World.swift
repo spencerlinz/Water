@@ -153,6 +153,9 @@ struct RayHit {
     var isMetal: Bool
     /// One of Mech Royale's hex walls (`World.fence`).
     var fence = false
+    /// One of the city's doors (`DoorField`), and which leaf of it (-1 its frame).
+    var door: Int32 = -1
+    var leaf = -1
 }
 
 /// A solid that isn't an axis-aligned box: an outline seen from above, convex, standing straight up from `y0` to `y1`.
@@ -473,6 +476,8 @@ final class World {
 
     /// What has been destroyed (holes in walls, wrecked cars): what bullets and the renderer look at as well as this.
     let damage = CityDamage()
+    /// The city's doors: nothing but rays meets them (`GameDoors.swift`).
+    var doors: DoorField?
     /// Each solid damage has changed, as it was, and how many there were before any was added.
     private var carvedFrom: [Int: AABB] = [:]
     private var carveBase: Int?
@@ -786,9 +791,15 @@ final class World {
     /// buildings as they were then (a shot the shooter fired at a wall still standing on their screen: `GameCollapse`).
     func shotCast(origin: float3, dir: float3, maxT: Float, damage past: CityDamage.State? = nil) -> RayHit? {
         if fence != nil, let wall = fenceHit(origin, dir, maxT) {
-            return shotCastCity(origin: origin, dir: dir, maxT: wall.t, past: past) ?? wall
+            return shotCastDoors(origin: origin, dir: dir, maxT: wall.t, past: past) ?? wall
         }
-        return shotCastCity(origin: origin, dir: dir, maxT: maxT, past: past)
+        return shotCastDoors(origin: origin, dir: dir, maxT: maxT, past: past)
+    }
+
+    private func shotCastDoors(origin: float3, dir: float3, maxT: Float, past: CityDamage.State?) -> RayHit? {
+        let hit = shotCastCity(origin: origin, dir: dir, maxT: maxT, past: past)
+        guard let f = doors, let s = f.cast(origin: origin, dir: dir, maxT: hit?.t ?? maxT, world: self) else { return hit }
+        return RayHit(t: s.t, position: origin + dir * s.t, normal: s.normal, isMetal: f.doors[Int(s.door)].style.metal, door: s.door, leaf: s.leaf)
     }
 
     private func shotCastCity(origin: float3, dir: float3, maxT: Float, past: CityDamage.State? = nil) -> RayHit? {

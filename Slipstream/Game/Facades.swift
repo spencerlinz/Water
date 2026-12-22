@@ -201,6 +201,8 @@ final class FacadeSet {
     var boxes: [FacadeBox] = []
     var panes: [FacadePane] = []
     var decals: [FacadeDecal] = []
+    /// The doorways in the outer walls, for the doors to be hung in (`DoorField.plan`).
+    var doorways: [DoorSite] = []
     private(set) var pieceRanges: [Range<Int>] = []
     private(set) var boxRanges: [Range<Int>] = []
     private(set) var paneRanges: [Range<Int>] = []
@@ -502,6 +504,9 @@ enum FacadePlanner {
                     let y0 = base
                     let h = Swift.min(2.5, fh - 0.4)
                     doorway(w, a: d, y0: y0, height: h, theme: th, rng: &rng, section: section)
+                    set.doorways.append(DoorSite(record: r.id, face: w.face, origin: w.point(d, y0),
+                                                 dressing: th.storefront ? .storefront : th.door == .doorClassic ? .classic : th.door != nil ? .steel
+                                                     : th.window == .winSteelWide ? .yard : .plain, paint: th.paint))
                 }
 
                 // Runs along the wall: plinth and foot grime round the door, string courses, the crown under the parapet.

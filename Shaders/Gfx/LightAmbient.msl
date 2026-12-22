@@ -89,7 +89,7 @@ static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float ro
     light = skyLight(N, frame) * (frame.ambient * reaches) + bounceLight(b, N, skyVis, frame);
     // Where the sky is shut out, walls and ground hand on what they have of it: no direction left, and little of the blue.
     float3 all = float3(frame.skySH[0].w, frame.skySH[1].w, frame.skySH[2].w);
-    light += mix(all, float3(dot(all, float3(0.3, 0.6, 0.1))), 0.6) * float3(1.04, 1.0, 0.94) * (frame.ambient * (0.85 - 0.35 * saturate(N.y) + 0.2 * saturate(-N.y)) * saturate(1.0 - reaches));
+    light += mix(all, float3(dot(all, float3(0.3, 0.6, 0.1))), 0.6) * float3(1.04, 1.0, 0.94) * (frame.ambient * (0.5 - 0.2 * saturate(N.y) + 0.15 * saturate(-N.y)) * saturate(1.0 - reaches));
     light = mix(light, dot(light, float3(0.3, 0.6, 0.1)) * warm.rgb, warm.a) * gain;
     if (frame.lightInfo.z > 0.5) {
         if (frame.lightInfo.z < 1.5) return float3(reaches * 0.5);

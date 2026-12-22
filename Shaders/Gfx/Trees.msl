@@ -57,7 +57,7 @@ static float3 leafAmbient(float3 albedo, float3 N, float3 world, float ao, float
     float3 light = (skyLight(N, frame) * 0.7 + skyLight(-N, frame) * 0.3) * frame.ambient * mix(1.0, skyReaches(b, float3(0.0, 1.0, 0.0), 1.0), 0.5)
         + bounceLight(b, N, 1.0, frame);
     float leaf = max(max(albedo.r, albedo.g), max(albedo.b, 1e-3));
-    return albedo * light * mix(float3(1.0), 0.75 + 0.75 * albedo / leaf, translucency) * mix(0.45, 1.0, ao);
+    return albedo * light * mix(float3(1.0), 0.75 + 0.6 * albedo / leaf, translucency) * (0.72 * mix(0.22, 1.0, ao));
 }
 
 struct LeafLook {

@@ -22,12 +22,14 @@ final class PlantField {
             case .weed: return 40
             }
         }
-        var near: Float { self == .reeds ? 22 : self == .leaves ? 11 : 9 }
+        var near: Float { self == .reeds ? 22 : self == .leaves ? 11 : blooms ? 3.5 : 9 }
+        /// The flowers have a third mesh, of a few triangles, from here on.
+        var mid: Float { blooms ? 14 : .infinity }
         var blooms: Bool { rawValue <= Kind.daisy.rawValue }
         var lies: Bool { self == .leaves || self == .twig || self == .pebbles }
     }
 
-    private static let ranges = Kind.allCases.map { $0.range }, nears = Kind.allCases.map { $0.near }
+    private static let ranges = Kind.allCases.map { $0.range }, nears = Kind.allCases.map { $0.near }, mids = Kind.allCases.map { $0.mid }
     private static let far = ranges.max() ?? 0
 
     private struct VertexGPU { var px, py, pz, nx, ny, nz: Float; var color: UInt32; var sway: Float }
@@ -55,7 +57,7 @@ final class PlantField {
         pPlant = p
         for k in Kind.allCases {
             var levels: [Mesh] = []
-            for lod in 0..<2 {
+            for lod in 0..<(k.blooms ? 3 : 2) {
                 var m = Shape(seed: UInt64(k.rawValue) &* 977 &+ 5)
                 PlantField.make(k, lod, &m)
                 guard !m.idx.isEmpty, let vb = device.makeBuffer(bytes: m.v, length: m.v.count * MemoryLayout<VertexGPU>.stride, options: .storageModeShared),
@@ -142,76 +144,78 @@ final class PlantField {
     private static let green = float3(0.085, 0.135, 0.035), stemGreen = float3(0.12, 0.155, 0.055)
 
     private static func make(_ kind: Kind, _ lod: Int, _ m: inout Shape) {
-        let full = lod == 0
+        let full = lod == 0, least = lod == 2
         func ring(_ t: Float) -> float3 { float3(cos(t), 0, sin(t)) }
         switch kind {
         case .bluebonnet:
             // Two or three spikes of blue florets, white at the tip, over hand-shaped leaves.
-            for s in 0..<(full ? 3 : 2) {
-                let lean = ring(Float(s) * 2.3 + 0.4) * (s == 0 ? 0.015 : 0.075), h: Float = [0.31, 0.25, 0.22][s]
+            for s in 0..<(least ? 2 : 3) {
+                let lean = ring(Float(s) * 2.3 + 0.4) * (s == 0 ? 0.015 : 0.075), h: Float = [0.29, 0.235, 0.205][s]
                 let foot = lean * 0.25, tip = foot + lean + float3(0, h, 0)
-                m.stick(foot, tip, 0.0022, 0.0012, stemGreen)
-                let rings = full ? 17 : 6, per = full ? 6 : 3
+                if least { m.leaf(foot, tip - foot, 0.006, from: stemGreen, to: stemGreen, segs: 1) } else { m.stick(foot, tip, 0.0022, 0.0012, stemGreen) }
+                let rings = [12, 7, 4][lod], per = [4, 4, 3][lod]
                 for i in 0..<rings {
                     let t = Float(i) / Float(rings - 1)
-                    let p = foot + (tip - foot) * (0.44 + 0.56 * t)
-                    let size: Float = (full ? 0.0165 : 0.028) * (1 - 0.66 * t * t)
+                    let p = foot + (tip - foot) * (0.53 + 0.47 * t)
+                    let size: Float = [0.0165, 0.021, 0.031][lod] * (1 - 0.62 * t * t)
+                    // The youngest, at the tip, still white; a fleck of it on the banner of some below.
+                    let young = smoothstep(0.84, 1.0, t)
                     for k in 0..<per {
                         let d = ring(Float(k) / Float(per) * 2 * .pi + Float(i) * 2.4)
-                        let deep = float3(0.042, 0.052, 0.290), pale = float3(0.12, 0.14, 0.47), white = float3(0.52, 0.53, 0.50)
-                        // The youngest, at the tip, still white; a fleck of it on the banner of each below.
-                        let young = smoothstep(0.78, 0.95, t)
-                        let c1 = deep + (pale - deep) * (k % 2 == 0 ? 0.25 : 0.9)
-                        let c0 = deep + (white - deep) * (k % 3 == 0 ? 0.45 : 0)
-                        m.leaf(p, d * size * (1 - 0.35 * young) + float3(0, size * (0.75 + 0.5 * t), 0), size * 1.15, bend: d * size * 0.25 + float3(0, -size * (0.85 - 0.5 * t), 0),
-                               from: c0 + (white - c0) * young, to: c1 + (white - c1) * young, through: 0.5, segs: full ? 3 : 1, widest: 0.62)
+                        let deep = float3(0.030, 0.042, 0.250), pale = float3(0.078, 0.100, 0.400), white = float3(0.50, 0.51, 0.47)
+                        let c1 = deep + (pale - deep) * (k % 2 == 0 ? 0.2 : 0.9)
+                        let c0 = deep + (white - deep) * ((i + k) % 4 == 0 ? 0.4 : 0)
+                        m.leaf(p, d * size * (1 - 0.35 * young) + float3(0, size * (0.75 + 0.5 * t), 0), size * 1.1, bend: d * size * 0.25 + float3(0, -size * (0.85 - 0.5 * t), 0),
+                               from: c0 + (white - c0) * young, to: c1 + (white - c1) * young, through: 0.5, segs: full ? 2 : 1, widest: 0.62)
                     }
                 }
             }
-            for k in 0..<(full ? 7 : 3) {
+            for k in 0..<[7, 4, 3][lod] {
                 let d = ring(Float(k) * 2.4), a = float3(0, 0.03 + 0.02 * Float(k % 4), 0), hub = a + d * 0.055 + float3(0, 0.03, 0)
+                if least { m.leaf(a, d * 0.085 + float3(0, 0.035, 0), 0.05, from: green, to: green * 1.2, segs: 1); continue }
                 m.stick(a, hub, 0.0012, 0.0010, stemGreen)
-                for q in 0..<(full ? 5 : 2) {
-                    let e = ring(Float(k) * 2.4 + (Float(q) - (full ? 2 : 0.5)) * (full ? 0.75 : 1.4))
-                    m.leaf(hub, e * 0.034 + float3(0, 0.008, 0), full ? 0.011 : 0.026, from: green, to: green * 1.25, segs: full ? 2 : 1)
+                for q in 0..<(full ? 5 : 3) {
+                    let e = ring(Float(k) * 2.4 + (Float(q) - (full ? 2 : 1)) * (full ? 0.75 : 1.2))
+                    m.leaf(hub, e * 0.034 + float3(0, 0.008, 0), full ? 0.011 : 0.022, from: green, to: green * 1.25, segs: full ? 2 : 1)
                 }
             }
         case .paintbrush:
-            for s in 0..<(full ? 3 : 2) {
+            for s in 0..<(least ? 2 : 3) {
                 let lean = ring(Float(s) * 2.1) * (s == 0 ? 0.01 : 0.06), h: Float = [0.30, 0.25, 0.27][s]
                 let tip = lean + float3(0, h, 0)
-                m.stick(lean * 0.2, tip, 0.0022, 0.0016, float3(0.16, 0.12, 0.05))
-                for i in 0..<(full ? 38 : 8) {
-                    let t = Float(i) / Float(full ? 37 : 7)
+                if least { m.leaf(lean * 0.2, tip - lean * 0.2, 0.006, from: stemGreen, to: stemGreen, segs: 1) } else { m.stick(lean * 0.2, tip, 0.0022, 0.0016, float3(0.16, 0.12, 0.05)) }
+                let bracts = [38, 18, 7][lod]
+                for i in 0..<bracts {
+                    let t = Float(i) / Float(bracts - 1)
                     let p = lean * (0.6 + 0.4 * t) + float3(0, h * (0.62 + 0.38 * t), 0), d = ring(Float(i) * 2.4)
                     let l: Float = 0.032 * (1 - 0.35 * t)
-                    m.leaf(p, d * l * (0.75 - 0.4 * t) + float3(0, l * 0.85, 0), full ? 0.0085 : 0.022, bend: d * l * 0.18, from: float3(0.17, 0.10, 0.03), to: float3(i % 5 == 0 ? 0.60 : 0.56, i % 5 == 0 ? 0.13 : 0.050, 0.020), through: 0.6, segs: full ? 2 : 1, widest: 0.7)
+                    m.leaf(p, d * l * (0.75 - 0.4 * t) + float3(0, l * 0.85, 0), [0.0085, 0.013, 0.023][lod], bend: d * l * 0.18, from: float3(0.17, 0.10, 0.03), to: float3(i % 5 == 0 ? 0.60 : 0.56, i % 5 == 0 ? 0.13 : 0.050, 0.020), through: 0.6, segs: full ? 2 : 1, widest: 0.7)
                 }
-                for i in 0..<(full ? 8 : 2) {
+                for i in 0..<[8, 4, 1][lod] {
                     m.leaf(lean * 0.4 + float3(0, h * (0.1 + 0.06 * Float(i)), 0), ring(Float(i) * 2.4) * 0.03 + float3(0, 0.025, 0), 0.006, from: green, to: green, segs: 1)
                 }
             }
         case .blanket, .daisy:
             // Heads of petals round a button, on thin stems from a tuft of leaves.
             let warm = kind == .blanket
-            let heads = warm ? (full ? 3 : 2) : (full ? 7 : 4)
+            let heads = warm ? (least ? 2 : 3) : [7, 6, 4][lod]
             for s in 0..<heads {
                 let a = Float(s) * 2.4 + 0.5
                 let h: Float = warm ? 0.27 + 0.05 * Float(s % 3) - 0.03 : 0.13 + 0.03 * Float(s % 3)
                 let at = ring(a) * (warm ? 0.05 + 0.03 * Float(s) : 0.035 + 0.014 * Float(s)) + float3(0, h, 0)
-                m.stick(ring(a) * 0.01, at, 0.0016, 0.0012, stemGreen)
+                if least { m.leaf(ring(a) * 0.01, at - ring(a) * 0.01, 0.004, from: stemGreen, to: stemGreen, segs: 1) } else { m.stick(ring(a) * 0.01, at, 0.0016, 0.0012, stemGreen) }
                 let face = normalize(float3(cos(a) * 0.35, 1, sin(a) * 0.35))
                 let u = normalize(cross(face, float3(0, 0, 1))), w = cross(face, u)
-                let petals = full ? (warm ? 13 : 9) : 6, R: Float = warm ? 0.026 : 0.0145
+                let petals = full ? (warm ? 13 : 9) : least ? 5 : 8, R: Float = warm ? 0.026 : 0.0145
                 for k in 0..<petals {
                     let t = Float(k) / Float(petals) * 2 * .pi
                     let d = u * cos(t) + w * sin(t)
-                    m.leaf(at + d * R * 0.2, d * R + face * R * 0.12, R * (full ? 0.5 : 1.0), bend: face * (-R * 0.3), up: face,
+                    m.leaf(at + d * R * 0.2, d * R + face * R * 0.12, R * [0.5, 0.75, 1.2][lod], bend: face * (-R * 0.3), up: face,
                            from: warm ? float3(0.36, 0.022, 0.012) : float3(0.62, 0.62, 0.58), to: warm ? float3(0.78, 0.42, 0.03) : float3(0.72, 0.72, 0.68), through: 0.5, segs: full ? 2 : 1, widest: 0.72)
                 }
-                m.lump(at + face * R * 0.1, float3(R * 0.36, R * 0.28, R * 0.36), warm ? float3(0.13, 0.03, 0.014) : float3(0.55, 0.32, 0.02), sway: 1)
+                if !least { m.lump(at + face * R * 0.1, float3(R * 0.36, R * 0.28, R * 0.36), warm ? float3(0.13, 0.03, 0.014) : float3(0.55, 0.32, 0.02), sway: 1) }
             }
-            for k in 0..<(full ? 11 : 4) {
+            for k in 0..<[11, 6, 3][lod] {
                 let d = ring(Float(k) * 2.4)
                 m.leaf(d * 0.01, d * 0.07 + float3(0, warm ? 0.05 : 0.035, 0), full ? 0.012 : 0.03, bend: float3(0, -0.03, 0), from: green * 0.8, to: green * 1.2, segs: full ? 2 : 1)
             }
@@ -260,8 +264,8 @@ final class PlantField {
             for k in 0..<(full ? 4 : 2) {
                 let d = ring(Float(k) * 1.9 + 0.7) * 0.16, h = m.r.range(1.05, 1.35)
                 let top = d * 1.5 + float3(0, h, 0)
-                m.stick(d - float3(0, 0.2, 0), top, 0.004, 0.003, float3(0.15, 0.16, 0.06))
-                m.stick(top, top + float3(0, 0.15, 0), 0.012, 0.011, float3(0.105, 0.052, 0.024), sides: full ? 6 : 3)
+                m.stick(d - float3(0, 0.2, 0), top, full ? 0.006 : 0.011, full ? 0.005 : 0.009, float3(0.13, 0.155, 0.055))
+                m.stick(top, top + float3(0, 0.15, 0), 0.012, 0.011, float3(0.062, 0.032, 0.017), sides: full ? 6 : 3)
                 m.stick(top + float3(0, 0.15, 0), top + float3(0, 0.23, 0), 0.0022, 0.001, float3(0.26, 0.20, 0.09))
             }
         case .sedge, .straw:
@@ -462,7 +466,7 @@ final class PlantField {
             tiles = tiles.filter { abs(Int($0.key) % side - ei) <= reach + 8 && abs(Int($0.key) / side - ej) <= reach + 8 }
         }
         var fresh = 0
-        var lists = [[(Int32, Int)]](repeating: [], count: kinds * 2)
+        var lists = [[(Int32, Int)]](repeating: [], count: kinds * 3)
         // Lighter meshes sooner on the lower steps.
         let detail: Float = step >= 3 ? 1 : 0.55
         // Nearest first, so what is new and close is worked out first.
@@ -493,7 +497,8 @@ final class PlantField {
                             while lo < n { let m = (lo + n) / 2; if t[k][m].info.z > d - 3 { lo = m + 1 } else { n = m } }
                             if n == 0 { continue }
                         }
-                        lists[k * 2 + ((d - 2) * zoom < PlantField.nears[k] * detail ? 0 : 1)].append((id, n))
+                        let seen = (d - 2) * zoom
+                        lists[k * 3 + (seen < PlantField.nears[k] * detail ? 0 : seen < PlantField.mids[k] * detail ? 1 : 2)].append((id, n))
                     }
                 }
             }
@@ -503,11 +508,11 @@ final class PlantField {
             guard let (b, o) = buffer(count * stride) else { continue }
             var p = b.contents() + o
             for (id, c) in list {
-                tiles[id]![n / 2].withUnsafeBytes { p.copyMemory(from: $0.baseAddress!, byteCount: c * stride) }
+                tiles[id]![n / 3].withUnsafeBytes { p.copyMemory(from: $0.baseAddress!, byteCount: c * stride) }
                 p += c * stride
             }
-            draws.append(Draw(kind: n / 2, level: n % 2, buffer: b, offset: o, count: count))
-            triangles += count * meshes[n / 2][n % 2].count / 3
+            draws.append(Draw(kind: n / 3, level: n % 3, buffer: b, offset: o, count: count))
+            triangles += count * meshes[n / 3][n % 3].count / 3
         }
     }
 

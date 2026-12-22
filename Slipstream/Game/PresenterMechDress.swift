@@ -108,9 +108,9 @@ extension Presenter {
         for i in 0..<12 {
             let t = (f.time * 0.42 + Float(i) / 12 + Float(m.id % 5) * 0.2), age = t - floor(t)
             let n = Int(t) * 12 + i
-            let drift = float3(age * (0.7 + 0.5 * dice(n, 21)), age * 4.6, age * (0.35 - 0.5 * dice(n, 23)))
-            let a = 0.17 * bad * smoothstep(0, 0.12, age) * (1 - age) * (1 - age), g: Float = 0.022 + 0.03 * age
-            addFlash(to: &f.particles, at: from + drift, size: 0.28 + 1.15 * age, right: right, up: up, color: float4(g * a, g * a, g * a, a))
+            let drift = float3(age * (1.2 + 0.8 * dice(n, 21)), age * 7.5, age * (0.6 - 0.9 * dice(n, 23)))
+            let a = 0.30 * (0.45 + 0.55 * bad) * smoothstep(0, 0.12, age) * (1 - age) * (1 - age), g: Float = 0.022 + 0.03 * age
+            addFlash(to: &f.particles, at: from + drift, size: 0.5 + 2.1 * age, right: right, up: up, color: float4(g * a, g * a, g * a, a))
         }
     }
 

@@ -46,7 +46,7 @@ static float3 cabDisplay(constant MechScreen &d, float2 st, float2 stx, float2 s
     float armour = draw.mechSoot.x, yaw = draw.mechSoot.y, speed = draw.mechSoot.z;
     float heading = -yaw;                                   // clockwise from north, which is -Z
     float degrees_ = fmod(heading * 57.29578 + 3600.0, 360.0);
-    uint packed = uint(draw.mechSoot.w + 0.5);
+    uint packed = uint(draw.mechSoot.w);      // (whole already; all four full, a half more would round to 2^24: all empty)
     float4 ready = float4(packed & 63u, (packed >> 6) & 63u, (packed >> 12) & 63u, (packed >> 18) & 63u) / 63.0;
     float half_ = aspect * 0.5;
     float lit = 0.0;
@@ -183,8 +183,8 @@ static float3 cabDisplay(constant MechScreen &d, float2 st, float2 stx, float2 s
         float bar = step(0.0, s) * step(s, 1.0);
         float3 hue = armour < 0.35 ? low : float3(1.0, 0.58, 0.1);
         more += hue * bar * step(abs(p.y + 0.40), 0.028) * (s < armour ? 0.95 : 0.10);
-        lit = max(lit, 0.9 * cabNumber(decals, p, float2(min(w - 0.12, 0.3), -0.315), 0.10, int(armour * 100.0 + 0.5), 3, px));
-        lit = max(lit, 0.5 * cabWord(decals, p, float2(-min(w - 0.15, 0.25), -0.315), 0.08, 44, px));
+        lit = max(lit, 0.9 * cabNumber(decals, p, float2(min(w - 0.10, 0.3), -0.315), 0.10, int(armour * 100.0 + 0.5), 3, px));
+        lit = max(lit, 0.5 * cabWord(decals, p, float2(-min(w - 0.12, 0.25), -0.315), min(0.08, w * 0.25), 44, px));
     }
     // Lines of the tube, too fine to see from the seat, and a breath of light in the black.
     float scan = 1.0 - 0.22 * (0.5 + 0.5 * cos(st.y * 700.0)) * saturate(1.5 - px * 260.0);

@@ -78,7 +78,28 @@ enum NetTakeoverTest {
         }
         hostGame.playerAutopilot = false
         func ground(_ p: float3) -> float3 { float3(p.x, hostGame.mechGround(p + float3(0, 3, 0)), p.z) }
-        // Open, level ground.
+        // Open, level ground, with nothing in the way of the MK-Ultra Shot or the suit's grapple at a mech standing 30 to
+        // 45 m along it. (A mech walks through what is out in the open, a crate or a post, but a shot stops at it.)
+        let distances: [Float] = [30, 40, 45], offsets: [Float] = [-1.5, 0, 1.5], lows: [Float] = [0.5, 1.6, 5], highs: [Float] = [4, 7, 10]
+        func clearLine(_ a: float3, _ b: float3) -> Bool {
+            let to: float3 = b - a
+            return hostGame.world.shotCast(origin: a, dir: normalize(to), maxT: length(to)) == nil
+        }
+        func inSight(_ p: float3, _ yaw: Float) -> Bool {
+            let ahead: float3 = viewForward(yaw: yaw, pitch: 0)
+            let side = float3(cos(yaw), 0, -sin(yaw))
+            for d in distances {
+                let q: float3 = ground(p + ahead * d)
+                for across in offsets {
+                    let shift: float3 = side * across
+                    for low in lows {
+                        let from: float3 = p + shift + float3(0, low, 0)
+                        for high in highs where !clearLine(from, q + shift + float3(0, high, 0)) { return false }
+                    }
+                }
+            }
+            return true
+        }
         var field: (at: float3, yaw: Float)?
         for st in hr.stations where field == nil {
             for ring in [Float(20), 40, 70] where field == nil {
@@ -94,7 +115,7 @@ enum NetTakeoverTest {
                             ok = abs(q.y - p.y) < 1.5 && !hostGame.mechBlocked(q, .anvil)
                             d += 3
                         }
-                        if ok { field = (p, yaw) }
+                        if ok && inSight(p, yaw) { field = (p, yaw) }
                     }
                 }
             }

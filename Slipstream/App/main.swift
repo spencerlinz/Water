@@ -411,6 +411,10 @@ if let i = arguments.firstIndex(of: "--anim-shots"), i + 1 < arguments.count {
     Headless.animShots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--hand-shots"), i + 1 < arguments.count {
+    HandCheck.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--pose-shots"), i + 1 < arguments.count {
     PoseShots.run(directory: arguments[i + 1])
     exit(0)

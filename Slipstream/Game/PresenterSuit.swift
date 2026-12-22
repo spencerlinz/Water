@@ -194,7 +194,8 @@ extension Presenter {
                                                                   : (a.rArm, a.rFore, a.rHand, a.rMiddle, a.rIndex, a.rPinky)
             // Mirrored for the left hand: the same grip from the other side.
             let mirror = float3(1, 1, left ? -1 : 1)
-            let hold = WeaponDef.Hold(center: grip.center * mirror, fingers: grip.fingers * mirror, thumb: grip.thumb * mirror, shape: grip.shape)
+            let fit = left ? fittedGrips[s.sidearm.rawValue]?.other : nil
+            let hold = WeaponDef.Hold(center: grip.center * mirror, fingers: fit?.along ?? grip.fingers * mirror, thumb: fit?.thumb ?? grip.thumb * mirror, shape: grip.shape)
             // The gun's turn: along the aim, square (not toed in), and kicked up a moment after it fires (the sidearm's is
             // the smaller).
             let kick = left ? kicks.left * 0.14 : kicks.right * 0.3
@@ -220,10 +221,10 @@ extension Presenter {
             // A shot pushes the hand back along the arm.
             wrist -= ahead * (left ? kicks.left * 0.025 : kicks.right * 0.05)
             _ = forearm
-            let frame = float4x4(translation: wrist - turn.transformDir(hold.wrist(leftHand: left))) * turn
+            let frame = float4x4(translation: wrist - turn.transformDir(fit?.wrist ?? hold.wrist(leftHand: left))) * turn
             a.solveTwoBone(upper: upper, lower: lower, end: hand, target: wrist, pole: bend, pose: &pose, globals: &g)
             a.orientHand(hand: hand, middle: middle, index: index, pinky: pinky, fingers: fingers, thumbSide: thumb, pose: &pose, globals: &g)
-            for f in (left ? closedHand(hold.shape) : suitFist) { pose.q[f.joint] = f.q }
+            for f in fit?.fingers ?? (left ? closedHand(hold.shape) : suitFist) { pose.q[f.joint] = f.q }
             a.globals(from: pose, into: &g)
             if left { frames.left = frame } else { frames.right = frame }
         }

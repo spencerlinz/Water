@@ -316,7 +316,7 @@ final class GrassField {
                 let seen = d * zoom
                 let thin = Swift.min(1, pow(near / Swift.max(seen, 0.01), 1.5))
                 let count = Int((full * T * T * thin / Float(GrassField.blockBlades)).rounded(.up))
-                let lod = seen < 1.5 ? 0 : seen < 8 ? 1 : seen < 22 ? 2 : 3
+                let lod = step >= 3 ? (seen < 1.5 ? 0 : seen < 8 ? 1 : seen < 22 ? 2 : 3) : (seen < 2 ? 1 : seen < 9 ? 2 : 3)
                 let id = UInt32(i) | UInt32(j) << 16
                 for b in 0..<count { blocks[lod].append(SIMD2(id, UInt32(b))) }
             }
@@ -334,9 +334,10 @@ final class GrassField {
         leafDraw = nil
         guard bodyBuffer != nil else { return }
         let share = GrassField.perStep[Swift.min(Swift.max(step, 0), 4)]
-        let full: Float = 2700 * share, near: Float = 3.6, far = GrassField.leafFar
+        // The plant under them is solid and painted with leaves of its own, so on the lower steps they stop sooner.
+        let full: Float = 2700 * share, near: Float = 3.6, short: Float = step >= 3 ? 1 : 0.5, far = GrassField.leafFar * short
         leafFrame.density = float4(full, near, 1 / share, pixel)
-        leafFrame.reach = float4(GrassField.leafNear, far, zoom, 4)
+        leafFrame.reach = float4(GrassField.leafNear * short, far, zoom, 4)
         leafFrame.wind = float4(0.8, 0.6, 1, time)
         var blocks: [SIMD2<UInt32>] = []
         let r = Int((far / GrassField.bodyCell).rounded(.up))

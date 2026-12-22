@@ -31,7 +31,9 @@ vertex BladeOut plant_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     PlantInstance I = inst[iid];
     float3 root = I.posScale.xyz;
     float away = length(root - frame.cameraPos);
-    float s = I.posScale.w * smoothstep(I.info.z, I.info.z * 0.8, away);
+    // What lies flat hides nobody: nearer only on the lower steps (`PlantField.prepare`).
+    float reach = I.info.z * (I.info.w > 0.5 && frame.gfx.x < 3.0 ? 0.5 : 1.0);
+    float s = I.posScale.w * smoothstep(reach, reach * 0.8, away);
     // Fewer of them further off, each a little larger.
     if (I.info.w < 0.5) s *= 1.0 + 0.6 * smoothstep(8.0, 45.0, away);
     if (s <= 0.0 || hexRuin(root, frame) > 0.4) return o;

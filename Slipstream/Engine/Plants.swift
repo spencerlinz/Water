@@ -32,6 +32,7 @@ final class PlantField {
     /// Each kind's distances, by kind. One closure for all three: given one each in a single `let`, the optimised build
     /// used the first one's for them all.
     private static let distances: [(range: Float, near: Float, mid: Float)] = Kind.allCases.map { ($0.range, $0.near, $0.mid) }
+    private static let lying: [Bool] = Kind.allCases.map { $0.lies }
     private static let far = distances.reduce(0) { Swift.max($0, $1.range) }
 
     private struct VertexGPU { var px, py, pz, nx, ny, nz: Float; var color: UInt32; var sway: Float }
@@ -462,7 +463,7 @@ final class PlantField {
         guard !field.isEmpty else { return }
         let T = GrassField.tile, far = PlantField.far, kinds = Kind.allCases.count
         let ei = Int(((eye.x - city.coverOrigin.x) / T).rounded(.down)), ej = Int(((eye.z - city.coverOrigin.y) / T).rounded(.down))
-        let reach = Int(far / T), reaches = PlantField.distances
+        let reach = Int(far / T), reaches = PlantField.distances, lying = PlantField.lying
         // What was left behind goes when there is a lot of it.
         if tiles.count > 7000 {
             tiles = tiles.filter { abs(Int($0.key) % side - ei) <= reach + 8 && abs(Int($0.key) / side - ej) <= reach + 8 }
@@ -470,7 +471,7 @@ final class PlantField {
         var fresh = 0
         var lists = [[(Int32, Int)]](repeating: [], count: kinds * 3)
         // Lighter meshes sooner on the lower steps.
-        let detail: Float = step >= 3 ? 1 : 0.55
+        let detail: Float = step >= 3 ? 1 : 0.4
         // Nearest first, so what is new and close is worked out first.
         for ringAt in 0...reach {
             for dj in -ringAt...ringAt {
@@ -491,7 +492,7 @@ final class PlantField {
                         tiles[id] = build(id)
                     }
                     guard let t = tiles[id] else { continue }
-                    for k in 0..<kinds where !t[k].isEmpty && d - 3 < reaches[k].range {
+                    for k in 0..<kinds where !t[k].isEmpty && d - 3 < reaches[k].range * (step < 3 && lying[k] ? 0.5 : 1) {
                         var n = t[k].count
                         if k <= Kind.daisy.rawValue {
                             // Those that are drawn as far as this come first.

@@ -575,15 +575,7 @@ enum CollapseTest {
             }
             return (steepest, 0, top)
         }
-        // (On a level block, for a mech to stand beside it at its foot's own height.)
-        let level = wide.filter { $0 != tallest }.min { a, b in
-            func off(_ t: Int32) -> Float {
-                let bd = building(t)
-                return LevelGround.unevenness(world, float3((bd.x0 + bd.x1) * 0.5, bd.base, (bd.z0 + bd.z1) * 0.5), reach: 40)
-            }
-            return off(a) < off(b)
-        }
-        if let tb = level ?? wide.first {
+        if let tb = wide.first(where: { $0 != tallest }) ?? wide.first {
             let bd = building(tb), g = s.graph(tb)
             let ground = blocks(tb, level: 0)
             let all = Set(blocks(tb))
@@ -624,7 +616,7 @@ enum CollapseTest {
                     let at = c + o * (half + out)
                     if mech {
                         let g = game.mechGround(float3(at.x, bd.base + 3, at.z))
-                        if abs(g - bd.base) < 0.8, !game.mechBlocked(float3(at.x, g, at.z), Mech.Kind.anvil.spec) { return (float3(at.x, g, at.z), side) }
+                        if abs(g - bd.base) < 2.5, !game.mechBlocked(float3(at.x, g, at.z), Mech.Kind.anvil.spec) { return (float3(at.x, g, at.z), side) }
                     } else {
                         let g = world.groundHeight(at: float3(at.x, bd.base + 2, at.z), radius: 0.3)
                         if abs(g - bd.base) < 0.8, !world.overlaps(body(float3(at.x, g, at.z))) { return (float3(at.x, g, at.z), side) }
@@ -812,7 +804,7 @@ enum CollapseTest {
                 let half = abs(o.x) > 0.5 ? (bd.x1 - bd.x0) * 0.5 : (bd.z1 - bd.z0) * 0.5
                 let at = c + o * (half + 18)
                 let g = game.mechGround(float3(at.x, bd.base + 3, at.z))
-                guard abs(g - bd.base) < 1.5, LevelGround.unevenness(world, at, reach: 20) < 1.5, !game.mechBlocked(float3(at.x, g, at.z), m.spec) else { continue }
+                guard abs(g - bd.base) < 1.5, LevelGround.unevenness(world, at, reach: 20) < 0.6, !game.mechBlocked(float3(at.x, g, at.z), m.spec) else { continue }
                 tried += 1
                 m.pos = float3(at.x, g, at.z)
                 m.vel = .zero

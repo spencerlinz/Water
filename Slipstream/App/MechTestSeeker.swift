@@ -208,7 +208,9 @@ extension MechTest {
                           !game.mechBlocked(float3(from.x, g, from.z) + n * 6, .seeker) else { continue }
                     at.y = g + 6
                     guard game.structureAlong(at + n * 3, at - n * 0.5, within: 0.5) != nil,
-                          game.planHole(at: at, normal: n, kind: WallHole.fist) != nil else { continue }
+                          game.planHole(at: at, normal: n, kind: WallHole.fist) != nil,
+                          // (And as tall as its shoulder, not a roof there.)
+                          game.structureAlong(at + n * 3 + float3(0, 6, 0), at - n * 0.5 + float3(0, 6, 0), within: 0.5) != nil else { continue }
                     wall = (at, n, float3(from.x, g, from.z))
                 }
             }

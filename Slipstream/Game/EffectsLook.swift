@@ -498,22 +498,4 @@ extension Effects {
         b.turn = fx(0, 6)
         put(b)
     }
-
-    /// The smoke a rocket leaves along its way: `from` where it was a moment ago, `to` where it is.
-    func addRocketTrail(from a: float3, to b: float3, size s: Float) {
-        let d = length(b - a)
-        guard d > 0.01, d < 60 else { return }
-        let n = Swift.max(1, Int(d / (0.75 * s)))
-        for k in 0..<n {
-            let l = fx(0.8, 1.7)
-            let grey = fx(0.36, 0.5)
-            var q = Particle(pos: a + (b - a) * ((Float(k) + fx(0, 1)) / Float(n)), vel: anyWay() * 0.35 - (b - a) / d * 1.5 + Effects.wind * 0.4, life: l, maxLife: l, size: 0.17 * s, growth: 0.42 * s,
-                             color: float4(grey, grey * 0.98, grey * 0.95, 0.38), gravity: -0.1, drag: 2)
-            q.look = .puff
-            q.page = 0.08
-            q.fire = 2.4
-            q.cools = 0.1
-            put(q)
-        }
-    }
 }

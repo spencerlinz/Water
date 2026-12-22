@@ -85,10 +85,12 @@ static float roadHash(float2 p) {
 }
 
 // The wear and the grain, sampled more plainly at the lower steps of graphics.
+// (`best` all through here: steps 3 and 4. The ground is told it outright, so that what the lower steps leave out isn't even in
+// their shader: see `terrain_low_fs`.)
 constexpr sampler roadPlain(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(2));
 
-static float4 roadTex(texture2d_array<float> t, float2 uv, uint layer, constant FrameUniforms &frame) {
-    return frame.gfx.x >= 3.0 ? t.sample(linearRepeat, uv, layer) : t.sample(roadPlain, uv, layer);
+static float4 roadTex(texture2d_array<float> t, float2 uv, uint layer, bool best) {
+    return best ? t.sample(linearRepeat, uv, layer) : t.sample(roadPlain, uv, layer);
 }
 
 static RoadField roadField(float2 p, float y, constant uint *list, uint count, constant RoadLink *links) {
@@ -173,14 +175,14 @@ static RoadHit roadNone(float3 world) {
 }
 
 // Whether to look for a street here at all: not far off, where its lines are gone and the cover map's plain grey will do.
-static float roadFar(constant FrameUniforms &frame) { return frame.gfx.x >= 3.0 ? 700.0 : 200.0; }
+static float roadFar(bool best) { return best ? 700.0 : 200.0; }
 
-static bool roadLook(float3 world, constant FrameUniforms &frame) {
-    float far = roadFar(frame);
+static bool roadLook(float3 world, constant FrameUniforms &frame, bool best) {
+    float far = roadFar(best);
     return distance_squared(world, frame.cameraPos) < far * far;
 }
 
-static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms &frame, constant RoadHead &roads) {
+static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms &frame, constant RoadHead &roads, bool best) {
     RoadHit h;
     h.cover = 0; h.shift = 0; h.top = 0; h.face = 0; h.faceY = 0; h.rise = 0; h.path = -1; h.pit = -1;
     h.p = world.xz;
@@ -204,7 +206,7 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
         // The kerb, seen in relief.
         float rise = 0.0;
         // How far off it is still seen: it is a pixel high by then.
-        float seen = frame.gfx.x >= 3.0 ? 120.0 : 40.0;
+        float seen = best ? 120.0 : 40.0;
         if (f.D > -1.7 && f.D < 4.0 && h.dist < seen) rise = roadKerbH * roadKerbAt(links[f.best], f.s) * smoothstep(seen, seen * 0.55, h.dist);
         // Drives come down through it.
         for (uint i = 0; i < count && rise > 0.0; ++i) {
@@ -219,7 +221,7 @@ static RoadHit roadFind(float3 world, float3 Ng, float y, constant FrameUniforms
             float len = length(slide);
             slide *= min(1.0, 1.6 / max(len, 1e-3));
             RoadField t = f;
-            if (f.D < 1.7 && frame.gfx.x >= 3.0) {
+            if (best && f.D < 1.7) {
                 t = roadField(world.xz + slide, y, list, count, links);
             } else {
                 // Well onto the pavement, and near enough anywhere at the lower steps: the same street, that much further on.
@@ -299,17 +301,16 @@ struct RoadLook {
 };
 
 // The carriageway at a point of a link.
-static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, texture2d_array<float> wearTex, constant FrameUniforms &frame) {
+static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, texture2d_array<float> wearTex, bool best) {
     int kind = int(l.d.w);
     float s = h.f.s, v = h.f.v, av = abs(v), D = h.f.D;
     float2 dir = l.a.zw, right = float2(-dir.y, dir.x);
     float ws = roadWidth(dir, h.ax, h.ay), wv = roadWidth(right, h.ax, h.ay), fine = max(ws, wv);
     float along = l.d.x + s;
-    bool best = frame.gfx.x >= 3.0;
 
     // Laid in lengths, each with its own age; blotched, cracked, sealed.
     float2 uv = float2(along, v + l.f.w * 61.0);
-    float4 wear = roadTex(wearTex, uv / 24.0, 0, frame);
+    float4 wear = roadTex(wearTex, uv / 24.0, 0, best);
     float4 wide = float4(wear.rgb, 1.0);
     if (best && fine < 0.7) wide = mix(wearTex.sample(linearRepeat, uv.yx / 67.0 + 0.37, 0), wide, smoothstep(0.35, 0.7, fine));
     float block = floor(along / 58.0 + l.f.w * 7.0), age = roadHash(float2(block, l.f.w * 131.0));
@@ -415,7 +416,7 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
     // `keep` is how much of it the tyres have left.
     float chips = 0.19 + grain * 0.36 + wear.b * 0.9 + (wide.b - 0.5) * 0.5;
     float keep = mix(smoothstep(0.42, 0.95, chips), 0.72, smoothstep(0.05, 0.4, fine));
-    keep *= saturate(5.0 - 5.0 * h.dist / roadFar(frame));      // gone by where streets stop being drawn
+    keep *= saturate(5.0 - 5.0 * h.dist / roadFar(best));      // gone by where streets stop being drawn
     float white = 0.0, yellow = 0.0, green = 0.0, bold = 0.0;
     if (kind == roadLot) {
         if ((style & 15u) != 0u) {
@@ -585,14 +586,14 @@ static RoadLook roadAsphalt(RoadHit h, constant RoadLink &l, float grain, textur
 }
 
 // The kerb's top and the pavement behind it.
-static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, texture2d_array<float> wearTex, constant FrameUniforms &frame,
+static RoadLook roadPavement(RoadHit h, constant RoadLink &l, float grain, texture2d_array<float> wearTex, bool best,
                              constant RoadHead &roads) {
     float s = h.f.s, v = h.f.v, D = h.f.D;
     float2 dir = l.a.zw, right = float2(-dir.y, dir.x);
     float ws = roadWidth(dir, h.ax, h.ay), wv = roadWidth(right, h.ax, h.ay), fine = max(ws, wv);
     float wd = roadWidth(h.f.n, h.ax, h.ay);
     float along = l.d.x + s;
-    float4 wear = roadTex(wearTex, h.p / 17.0 + l.f.w, 0, frame);
+    float4 wear = roadTex(wearTex, h.p / 17.0 + l.f.w, 0, best);
     float walk = v < 0.0 ? l.b.z : l.b.w;
     float out = abs(v) - l.b.y;                         // across the pavement, from the kerb
     RoadLook o;
@@ -742,16 +743,16 @@ struct RoadSurface {
 };
 
 static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant FrameUniforms &frame, constant RoadHead &roads,
-                               texture2d_array<float> albedoArr, texture2d_array<float> wearTex) {
+                               texture2d_array<float> albedoArr, texture2d_array<float> wearTex, bool best) {
     constant uint *w = (constant uint *)&roads;
     constant RoadLink *links = (constant RoadLink *)(w + roads.links);
     float fine = max(length(h.ax), length(h.ay));
     // The stone in it (`road_grain`), 1 on average, and how it leans.
     // Turned from the streets' own directions, or its rows show along them.
     float2 lay = float2(0.8387, 0.5446);
-    float last = frame.gfx.x >= 3.0 ? 0.30 : 0.06;
+    float last = best ? 0.30 : 0.06;
     float3 tex = 0.5;
-    if (fine < last) tex = roadTex(wearTex, float2(h.p.x * lay.x - h.p.y * lay.y, h.p.x * lay.y + h.p.y * lay.x) / 2.6, 1, frame).rgb;
+    if (fine < last) tex = roadTex(wearTex, float2(h.p.x * lay.x - h.p.y * lay.y, h.p.x * lay.y + h.p.y * lay.x) / 2.6, 1, best).rgb;
     // Fading all the way out, so that no line shows where it ends, and gone before the tile can be seen to repeat.
     float close = 0.026 / (0.022 + max(fine, 0.004)) * smoothstep(last, last * 0.2, fine);
     float grain = mix(1.0, tex.r * 2.0, close);
@@ -770,7 +771,7 @@ static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant Fram
     float3 albedo = 0.0;
     float rough = 0.0, occl = 0.0, bump = 0.0;
     if (h.top > 0.0) {
-        a = roadPavement(h, l, grain, wearTex, frame, roads);
+        a = roadPavement(h, l, grain, wearTex, best, roads);
         albedo += a.albedo * h.top; rough += a.rough * h.top; occl += a.occl * h.top; bump += a.bump * h.top;
         // The arris is rounded over.
         if (h.rise > 0.0) o.tilt -= h.f.n * (0.55 * h.top * smoothstep(0.045, 0.0, h.f.D));
@@ -782,7 +783,7 @@ static RoadSurface roadSurface(RoadHit h, float3 world, float3 Ng, constant Fram
         o.tilt -= h.f.n * h.face;
     }
     if (road > 0.0) {
-        a = roadAsphalt(h, l, grain, wearTex, frame);
+        a = roadAsphalt(h, l, grain, wearTex, best);
         if (h.rise > 0.0) {
             // Under the kerb: less sky, and its shadow when the sun is behind it.
             a.occl *= 1.0 - 0.40 * smoothstep(-0.30, 0.0, h.f.D) * h.rise / roadKerbH;
@@ -810,10 +811,11 @@ static float3 roadNormal(float3 N, float3 Ng, float2 tilt) {
 static void roadDeck(float3 world, float3 Ng, uint mat, thread float3 &albedo, thread float3 &N, thread float &rough, thread float &occl,
                      constant FrameUniforms &frame, constant RoadHead &roads, texture2d_array<float> albedoArr,
                      texture2d_array<float> wearTex) {
-    if (!roadLook(world, frame)) return;
-    RoadHit h = roadFind(world, Ng, world.y, frame, roads);
+    bool best = frame.gfx.x >= 3.0;
+    if (!roadLook(world, frame, best)) return;
+    RoadHit h = roadFind(world, Ng, world.y, frame, roads, best);
     if (h.cover <= 0.0 || mat > 1u) return;
-    RoadSurface r = roadSurface(h, world, Ng, frame, roads, albedoArr, wearTex);
+    RoadSurface r = roadSurface(h, world, Ng, frame, roads, albedoArr, wearTex, best);
     float3 ts = normalize(r.ts);
     float3 n = roadNormal(normalize(float3(ts.x * 0.8, 1.0, ts.y * 0.8)), Ng, r.tilt);
     albedo = mix(albedo, r.albedo, h.cover);

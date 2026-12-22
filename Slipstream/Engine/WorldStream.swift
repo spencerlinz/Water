@@ -90,6 +90,9 @@ final class WorldStream {
     /// For chunks with holes blown in their walls (`CityDamage`): what is in a hole is left out, of the scene and of the
     /// shadows.
     private var pCityHoles, pCityShadowHoles: MTLRenderPipelineState?
+    /// The ground at graphics steps 0 to 2, without what only the best steps draw.
+    private var pTerrainLow: MTLRenderPipelineState?
+    var lowStep = false
     /// The towers' faces (`Shaders/Gfx/Towers.msl`), and with holes in them; and the towers as they are seen in each
     /// other's glass (`TowerLook.reflected`), and how many parts were down when that was last worked out.
     private var pTower, pTowerHoles: MTLRenderPipelineState?
@@ -316,6 +319,7 @@ final class WorldStream {
         pCity = make("city_vs", "city_fs")
         pCityShadow = make("city_shadow_vs", nil)
         pTerrain = make("terrain_vs", "terrain_fs")
+        pTerrainLow = make("terrain_vs", "terrain_low_fs")
         pTerrainShadow = make("terrain_shadow_vs", nil)
         pWater = make("water_vs", "water_fs")
         pWaterSheet = make("water_vs", "waterfall_fs", blend: true)
@@ -1348,7 +1352,7 @@ final class WorldStream {
         enc.setFragmentBuffer(roads.buffer, offset: 0, index: 17)
         enc.setFragmentTexture(roadWear, index: 16)
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
-            enc.setRenderPipelineState(pTerrain)
+            enc.setRenderPipelineState(lowStep ? pTerrainLow ?? pTerrain : pTerrain)
             enc.setCullMode(.none)
             enc.setVertexBuffer(gridVB, offset: 0, index: 0)
             enc.setVertexBuffer(nb, offset: no, index: 2)

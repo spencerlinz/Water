@@ -546,7 +546,7 @@ extension Game {
                 let l0 = along, l1 = along + length(b - a)
                 // Darker in the break than on the face: it sees little sky.
                 func v(_ p: float3, _ u: Float, _ w: Float) -> CityVertex {
-                    CityVertex(px: p.x, py: p.y, pz: p.z, nx: nrm.x, ny: nrm.y, nz: nrm.z, u: u, v: w, ao: 0.45, info: info, fw: 0, fh: 0)
+                    CityVertex(px: p.x, py: p.y, pz: p.z, nx: nrm.x, ny: nrm.y, nz: nrm.z, u: u, v: w, ao: 0.45, info: info, fw: WallMarks.building(info) ? WallMarks.loose : 0, fh: 0)
                 }
                 let flat = abs(nrm.y) > 0.5
                 let v0 = v(p0, flat ? p0.x + p0.z : l0, flat ? 0 : back), v1 = v(p1, flat ? p1.x + p1.z : l1, flat ? 0 : back)
@@ -591,7 +591,7 @@ extension Game {
                 if dot(nrm, (corner[a] + corner[c]) * 0.5 - mid) < 0 { nrm = -nrm }
                 func v(_ i: Int) -> CityVertex {
                     let q = corner[i]
-                    return CityVertex(px: q.x, py: q.y, pz: q.z, nx: nrm.x, ny: nrm.y, nz: nrm.z, u: q.x + q.z, v: q.y, ao: 0.7, info: info, fw: 0, fh: 0)
+                    return CityVertex(px: q.x, py: q.y, pz: q.z, nx: nrm.x, ny: nrm.y, nz: nrm.z, u: q.x + q.z, v: q.y, ao: 0.7, info: info, fw: WallMarks.building(info) ? WallMarks.loose : 0, fh: 0)
                 }
                 mesh.add(v(a), v(b), v(c))
                 mesh.add(v(a), v(c), v(d))

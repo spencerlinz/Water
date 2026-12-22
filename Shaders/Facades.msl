@@ -94,7 +94,8 @@ static float facadeNoise2(float2 p) {
 static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 &fade,
                            constant float4 *uniforms, texture2d_array<float> albedoArr, texture2d_array<float> normalArr,
                            texture2d_array<float> armArr, texture2d<float> sky, depth2d_array<float> shadowMap,
-                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, texture2d<float> signs, float soot);
+                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, texture2d<float> signs,
+                           texture2d_array<float> wallTex, float soot);
 
 // `uniforms`: paint colours [0, 16), each kit layer's mean brightness [16, 32) in x.
 fragment float4 facade_fs(FacadeOut in [[stage_in]],
@@ -110,8 +111,9 @@ fragment float4 facade_fs(FacadeOut in [[stage_in]],
                           texture2d_array<float> kitAlbedo [[texture(8)]],
                           texture2d_array<float> kitNormal [[texture(9)]],
                           texture2d_array<float> kitArm [[texture(10)]],
-                          texture2d<float> signs [[texture(11)]]) {
-    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, signs, 0.0);
+                          texture2d<float> signs [[texture(11)]],
+                          texture2d_array<float> wallTex [[texture(24)]]) {
+    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, signs, wallTex, 0.0);
 }
 
 // The same, for a cell or chunk with a hole blown in a wall: what is fixed to the wall in the hole goes with it.
@@ -130,10 +132,11 @@ fragment float4 facade_holes_fs(FacadeOut in [[stage_in]],
                                 texture2d_array<float> kitAlbedo [[texture(8)]],
                                 texture2d_array<float> kitNormal [[texture(9)]],
                                 texture2d_array<float> kitArm [[texture(10)]],
-                          texture2d<float> signs [[texture(11)]]) {
+                          texture2d<float> signs [[texture(11)]],
+                          texture2d_array<float> wallTex [[texture(24)]]) {
     float soot;
     if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) discard_fragment();
-    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, signs, soot);
+    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, signs, wallTex, soot);
 }
 
 // The window units and shop fronts (Game/Windows.swift).
@@ -143,7 +146,8 @@ fragment float4 facade_holes_fs(FacadeOut in [[stage_in]],
 static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 &fade,
                            constant float4 *uniforms, texture2d_array<float> albedoArr, texture2d_array<float> normalArr,
                            texture2d_array<float> armArr, texture2d<float> sky, depth2d_array<float> shadowMap,
-                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, texture2d<float> signs, float soot) {
+                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, texture2d<float> signs,
+                           texture2d_array<float> wallTex, float soot) {
     // Mech Royale: bombed flat, charred through (`hexRuin`).
     soot = max(soot, 0.94 * hexRuin(in.world, frame));
     float camDist = length(frame.cameraPos - in.world);
@@ -172,6 +176,11 @@ static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant
             float rel = facadeLum(albedo) / max(uniforms[16 + layer].x, 0.01);
             albedo = uniforms[paint].rgb * clamp(rel, 0.4, 1.25);
         }
+    } else if (layer == 0u || layer == 9u || layer == 10u || layer == 12u || layer == 17u || layer == 18u || layer == 22u) {
+        // Mouldings, sills, caps and corner boards: the walls' own stone, paint and metal (Gfx/Walls.msl).
+        float r, m, s, o;
+        wallSurface(in.world, Ng, in.uv, float2(0.5, 0.37), 0u, layer, paint, true, in.ao, frame, city, wallTex, albedo, N, r, m, s, o);
+        arm = float3(o, r, m);
     } else {
         // The city's materials, as on its own boxes.
         bool side = abs(Ng.y) < 0.5;

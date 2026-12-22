@@ -1065,7 +1065,7 @@ extension Game {
     static func rubbleCore(_ m: CityMat) -> UInt32 {
         switch m {
         case .brick, .sootbrick, .ashlar, .dressed, .sandstone, .flagstone: return UInt32(m.rawValue) | UInt32(CityTint.lightConcrete) << 8
-        default: return UInt32(CityMat.floor.rawValue) | UInt32(CityTint.lightConcrete) << 8
+        default: return UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.lightConcrete) << 8
         }
     }
 
@@ -1373,7 +1373,8 @@ extension Game {
                     case 4: uv = float2(-q.x, q.y)
                     default: uv = float2(q.x, q.y)
                     }
-                    quad.append(CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: 0.8, info: info, fw: 0, fh: 0))
+                    quad.append(CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: 0.8, info: info,
+                                           fw: info == c.info && WallMarks.building(info) ? WallMarks.loose : 0, fh: 0))
                 }
                 out += [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
             }

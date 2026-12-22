@@ -42,9 +42,12 @@ struct CityMesher {
     let city: CityModel
     /// How each tower is faced, by its building.
     let looks: [Int32: TowerLook]
+    /// Says which faces are buildings' outer walls and roofs, for their materials (`WallSurfaces.swift`).
+    let walls: WallMarks
     init(city: CityModel) {
         self.city = city
         looks = TowerLook.all(city)
+        walls = WallMarks(city)
     }
     /// Whether chunks carry their trees as simple shapes (only when the vegetation's models are missing).
     static var simpleTrees = true
@@ -77,7 +80,10 @@ struct CityMesher {
             if b.tree != 0 && !CityMesher.simpleTrees { continue }
             switch lod {
             case .full:
-                if b.flags & CityBox.shell != 0 { continue }
+                if b.flags & CityBox.shell != 0 {
+                    if !ruined(b.part) { walls.sign(b, in: &m, lod: lod) }
+                    continue
+                }
             case .shell, .far:
                 if b.flags & CityBox.shell != 0 && ruined(b.part) { continue }
                 let standing = b.flags & CityBox.detail != 0 && b.flags & CityBox.interior == 0 && !PartID.isRider(b.part) && ruined(b.part)
@@ -103,6 +109,8 @@ struct CityMesher {
             } else {
                 let first = m.vertices.count
                 emit(b, into: &m, lod: lod)
+                // (In this order: the first clears what the second writes.)
+                walls.mark(b, from: first, in: &m, lod: lod)
                 if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, b.facade == 0 { stampThing(b, from: first, &m) }
             }
         }

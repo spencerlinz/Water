@@ -92,7 +92,7 @@ fragment float4 light_ao_fs(SkyOut in [[stage_in]],
     float near = 1.0 - smoothstep(28.0, 45.0, z);
     if (lp.sun.w * near > 0.01 && dot(N, lp.sun.xyz) > 0.03) {
         float reach = 0.10 + 0.022 * min(z, 20.0);
-        const int walk = 9;
+        const int walk = 7;
         for (int k = 0; k < walk; ++k) {
             float t = (float(k) + 0.3 + step0 * 0.7) / float(walk);
             float3 q = P + lp.sun.xyz * (reach * t);

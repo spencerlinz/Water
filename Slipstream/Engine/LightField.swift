@@ -32,6 +32,7 @@ final class LightField {
     private var overheadAt = float3(repeating: .infinity), overheadAge = 0
     private static let overheadReach: Float = 150
     private var frameIndex = 0
+    private var captured: BounceUniforms?
     private var fresh = true
     private var bounceOn = false
     private var boxMiddle = float3.zero, boxLast = float3.zero
@@ -173,8 +174,9 @@ final class LightField {
 
     // MARK: sunlight off what is round about
 
-    /// Brings the volume up to date from the wide shadow cascade just drawn, and tells the frame's uniforms of it.
-    func encodeBounce(_ cb: MTLCommandBuffer, uniforms u: inout FrameUniforms, shadow: MTLTexture, eye: float3, world: WorldStream?, flash: Bool) {
+    /// Brings the volume up to date from the wide shadow cascade, and tells the frame's uniforms of it. `shadowKept`: that
+    /// is the last frame's still, and so is the picture of what the sun lands on.
+    func encodeBounce(_ cb: MTLCommandBuffer, uniforms u: inout FrameUniforms, shadow: MTLTexture, eye: float3, world: WorldStream?, flash: Bool, shadowKept: Bool = false) {
         guard let capture = pCapture, let gather = pGather else { return }
         let n = LightField.cells, cell = LightField.cell
         if way == nil {
@@ -225,6 +227,16 @@ final class LightField {
             b.cell = simd_int4(low.x, low.y, low.z, 0)
             let ground = world?.lightGround
             b.city = float4(ground == nil ? 0 : 1, 0, 0, 0)
+            let jump = fresh || distance(boxMiddle, boxLast) > cell * 6
+            let keep = shadowKept && !jump ? captured : nil
+            if let k = keep {
+                b.wide = k.wide
+                b.centre = k.centre
+                b.side = k.side
+                b.up = k.up
+                b.sunDir = k.sunDir
+            }
+            captured = b
             guard let ce = cb.makeComputeCommandEncoder() else { return }
             ce.label = "bounce"
             ce.setBytes(&b, length: MemoryLayout<BounceUniforms>.stride, index: 0)
@@ -242,7 +254,9 @@ final class LightField {
                 var none = CityUniforms()
                 ce.setBytes(&none, length: Swift.min(MemoryLayout<CityUniforms>.stride, 4096), index: 1)
             }
-            ce.dispatchThreads(MTLSize(width: LightField.captureSize, height: LightField.captureSize, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            if keep == nil {
+                ce.dispatchThreads(MTLSize(width: LightField.captureSize, height: LightField.captureSize, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            }
             ce.setComputePipelineState(gather)
             ce.setTexture(way, index: 4)
             ce.setTexture(tint, index: 5)
@@ -256,7 +270,7 @@ final class LightField {
                 ce.setBytes(&b, length: MemoryLayout<BounceUniforms>.stride, index: 0)
                 ce.dispatchThreads(MTLSize(width: Int(n.x), height: Int(n.y), depth: Int(n.z) / 8), threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
             }
-            if fresh || distance(boxMiddle, boxLast) > cell * 6 {
+            if jump {
                 // Somewhere else altogether (or another sun): all of it at once, several times over to smooth it.
                 for round in 0..<6 {
                     for k in 0..<8 { gatherSlices(k, keep: Float(round) / Float(round + 1), turn: round) }
@@ -309,7 +323,7 @@ final class LightField {
         let bright = dot(sunColor, float3(0.3, 0.6, 0.1))
         // Only where the sun casts a shadow worth the name, and not at the middle step.
         u.sun = float4(s.x, s.y, s.z, step >= 3 ? simd_clamp((bright - 0.1) * 1.4, 0, 0.9) : 0)
-        u.look = step >= 4 ? float4(3, 5, 1.7, strength) : step == 3 ? float4(2, 4, 1.7, strength) : float4(1, 4, 1.4, strength)
+        u.look = step >= 4 ? float4(2, 5, 1.7, strength) : step == 3 ? float4(2, 4, 1.7, strength) : float4(1, 4, 1.4, strength)
         func pass(_ target: MTLTexture, _ p: MTLRenderPipelineState, _ load: MTLLoadAction, _ textures: [MTLTexture]) {
             let rp = MTLRenderPassDescriptor()
             rp.colorAttachments[0].texture = target

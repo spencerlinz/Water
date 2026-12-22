@@ -12,7 +12,7 @@ static float lightNoise(float3 world, constant FrameUniforms &frame) {
 // One cascade. `push` metres out along the normal, `bias` in the map's depth, `search` metres round to look for what is
 // in the way (and the softest edge there is). `edge`: how near the map's own edge the point is, 1 on it.
 static float sunShadowIn(float3 world, float3 n, int slice, constant matrix_float4x4 &M, float push, float bias, float search,
-                         float noise, int taps, depth2d_array<float> map, thread float &edge) {
+                         float noise, int looks, int taps, depth2d_array<float> map, thread float &edge) {
     float3 s = (M * float4(world + n * push, 1.0)).xyz;
     float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
     edge = max(abs(s.x), abs(s.y));
@@ -32,7 +32,6 @@ static float sunShadowIn(float3 world, float3 n, int slice, constant matrix_floa
     float2 start = float2(cos(a), sin(a));
 
     float reach = max(search, texel * 2.0);
-    const int looks = 10;
     float2 dir = start;
     // Right here first, so a wire's shadow is whole and not a matter of luck.
     float4 here = z - map.gather(pointClamp, uv, slice);
@@ -62,19 +61,21 @@ static float sunShadowIn(float3 world, float3 n, int slice, constant matrix_floa
     return lit / float(taps);
 }
 
-static float sunShadow(float3 world, float3 n, float camDist, constant FrameUniforms &frame, depth2d_array<float> map) {
+// `leaves`: a crown's worth of small ragged surfaces, drawn many deep, where a few taps look like many.
+static float sunShadow(float3 world, float3 n, float camDist, constant FrameUniforms &frame, depth2d_array<float> map, bool leaves = false) {
     float noise = lightNoise(world, frame);
-    int taps = frame.gfx.x > 3.5 ? 16 : 10;
+    int looks = leaves ? 4 : 8;
+    int taps = leaves ? 5 : camDist > 45.0 ? 7 : frame.gfx.x > 3.5 ? 14 : 9;
     float edge;
     // From one cascade to the next over a few metres, mixed pixel by pixel.
     float d = camDist + (noise - 0.5) * 3.0;
     if (d < frame.shadowParams.x) {
-        return sunShadowIn(world, n, 0, frame.shadow[0], frame.shadowParams.y, frame.shadowDepthBias.x, 0.3, noise, taps, map, edge);
+        return sunShadowIn(world, n, 0, frame.shadow[0], frame.shadowParams.y, frame.shadowDepthBias.x, 0.3, noise, looks, taps, map, edge);
     }
     if (frame.shadowMidParams.w > 0.5 && camDist + (noise - 0.5) * 14.0 < frame.shadowMidParams.x) {
-        return sunShadowIn(world, n, 2, frame.shadowMid, frame.shadowMidParams.y, frame.shadowMidParams.z, 0.6, noise, taps, map, edge);
+        return sunShadowIn(world, n, 2, frame.shadowMid, frame.shadowMidParams.y, frame.shadowMidParams.z, 0.6, noise, looks, taps, map, edge);
     }
-    float lit = sunShadowIn(world, n, 1, frame.shadow[1], frame.shadowParams.z, frame.shadowDepthBias.y, 0.9, noise, taps, map, edge);
+    float lit = sunShadowIn(world, n, 1, frame.shadow[1], frame.shadowParams.z, frame.shadowDepthBias.y, 0.9, noise, looks, taps, map, edge);
     if (frame.heightFog.z > 0.5) lit = mix(lit, 1.0, smoothstep(0.82, 0.99, edge));
     return lit;
 }

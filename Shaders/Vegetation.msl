@@ -149,7 +149,7 @@ static float4 shadeFoliageLit(float3 albedo, float3 N, float3 world, float ao, f
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
     float3 L = frame.sunDir;
-    float shadow = shadowAt(shadowPos, N, L, camDist, frame, shadowMap);
+    float shadow = frame.gfx.x > 2.5 ? sunShadow(shadowPos, N, camDist, frame, shadowMap, true) : shadowAt(shadowPos, N, L, camDist, frame, shadowMap);
     float NoL = dot(N, L);
     float wrap = saturate((NoL + 0.35) / 1.35);
     float3 color = albedo / M_PI_F * frame.sunColor * wrap * shadow;

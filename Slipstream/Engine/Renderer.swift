@@ -194,6 +194,10 @@ final class Renderer {
     }
     private var shadowSize = GraphicsQuality.best.shadowSize
     private var shadowTexture: MTLTexture
+    /// The wide cascade as it was last drawn: at the top steps, with a middle one for what is near, once in four frames
+    /// does, unless the eye has turned or gone on from it.
+    private struct WideShadow { var matrix: float4x4, push, bias, radius: Float, centre, sun: float3, age: Int, texture, world: ObjectIdentifier }
+    private var wideShadow: WideShadow?
     /// The first-person gun and arms' own shadow map: a little over a metre across, so the gun shades the hands.
     private let vmShadowSize = 2048
     private let vmShadowTexture: MTLTexture
@@ -971,6 +975,8 @@ final class Renderer {
         var cMid: float4x4?
         var shadowMid = float4.zero
         var overhead: float4x4?
+        var wideKept = false
+        if quality.step < 3 { wideShadow = nil }
         // (High over the ground there is nothing for the volume of light round the eye to hold.)
         var lightVolume: Float = quality.step >= 3 ? 1 : 0
         if worldStream == nil, quality.step >= 3 { overhead = light?.overheadPass(eye: f.eye) }
@@ -994,6 +1000,19 @@ final class Renderer {
                 cMid = streamCascade(center: f.eye + forward * 58, radius: rm, back: backM)
                 shadowMid = float4(108, 0.07, 0.12 / (backM * 2), 1)
                 cascadeReach.append(rm + 90)
+                let centre = f.eye + forward * far1 * 0.48, texture = ObjectIdentifier(shadowTexture), world = ObjectIdentifier(ws)
+                if var w = wideShadow, w.age < 4, distance(w.centre, centre) < r1 * 0.06, abs(w.radius - r1) < r1 * 0.04,
+                   dot(w.sun, sunDirection) > 0.99999, w.texture == texture, w.world == world {
+                    c1 = w.matrix
+                    shadowParams.z = w.push
+                    shadowDepthBias.y = w.bias
+                    w.age += 1
+                    wideShadow = w
+                    wideKept = true
+                } else {
+                    wideShadow = WideShadow(matrix: c1, push: shadowParams.z, bias: shadowDepthBias.y, radius: r1, centre: centre, sun: sunDirection,
+                                            age: 1, texture: texture, world: world)
+                }
             }
             ws.debris = f.debris
             // (The volume of light round the eye needs what stands there from above, now and then.)
@@ -1084,7 +1103,7 @@ final class Renderer {
         for s in f.vmSkins { vmSkinBuffers.append(s.dualQuaternion ? upload(Renderer.dualQuaternions(s.palette)) : upload(s.palette)) }
 
         // Shadow cascades ------------------------------------------------------------
-        for (slice, matrix) in ([c0, c1] + (cMid.map { [$0] } ?? [])).enumerated() {
+        for (slice, matrix) in ([c0, c1] + (cMid.map { [$0] } ?? [])).enumerated() where !(slice == 1 && wideKept) {
             let rp = MTLRenderPassDescriptor()
             rp.depthAttachment.texture = shadowTexture
             rp.depthAttachment.slice = slice
@@ -1174,7 +1193,7 @@ final class Renderer {
             }
         }
         if lightVolume > 0 {
-            light?.encodeBounce(cb, uniforms: &uniforms, shadow: shadowTexture, eye: f.eye, world: worldStream, flash: flash > 0)
+            light?.encodeBounce(cb, uniforms: &uniforms, shadow: shadowTexture, eye: f.eye, world: worldStream, flash: flash > 0, shadowKept: wideKept)
             uniforms.bounceBox.w *= lightVolume
         }
 

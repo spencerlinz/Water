@@ -78,12 +78,11 @@ enum BotMechTest {
             return t
         }
         /// A station with open street in front of it, away from the parked crowd.
-        let station = LevelGround.stations(r, map.world).filter { st in
+        let station = r.stations.filter { st in
             length(st.pos - parking) > 300 && nav.passable(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 14)
-                && LevelGround.open(map.world, st)
+                && map.world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: float3(sin(st.yaw), 0, cos(st.yaw)), maxT: 40) == nil
         }.first ?? r.stations[0]
         let front = float3(sin(station.yaw), 0, cos(station.yaw))
-        print("STATION", station.pos, station.yaw, "parking", parking)
 
         // A bot with the money buys a mech and climbs in.
         // One that saves for the first mech (the others save for theirs: `BotMechTestAnvil.swift` and on).

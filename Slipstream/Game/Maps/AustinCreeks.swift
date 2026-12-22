@@ -83,7 +83,8 @@ extension AustinGenerator {
                     defer { x += 2 }
                     let n0 = g(x, back), n1 = g(x + 2, back), s0 = g(x, mid), s1 = g(x + 2, mid)
                     let up: Float = Swift.min(n0 - s0, n1 - s1) > 0.75 ? -1 : Swift.min(s0 - n0, s1 - n1) > 0.75 ? 1 : 0
-                    guard up != 0, Swift.max(abs(n0 - s0), abs(n1 - s1)) < 3.6, b.isFree(x, x + 2, back, mid) else { continue }
+                    // (A bluff has rock for its face, and no wall half way up it.)
+                    guard up != 0, Swift.max(abs(n0 - s0), abs(n1 - s1)) < 3.6, abs(g(x, mid + 7) - g(x, back - 7)) < 4.4, b.isFree(x, x + 2, back, mid) else { continue }
                     let top = (up < 0 ? Swift.max(n0, n1) : Swift.max(s0, s1)) + 0.06, low = (up < 0 ? Swift.min(s0, s1) : Swift.min(n0, n1)) - 0.5
                     // Its face stands on the lower garden; behind it, up to where the higher ground is level again.
                     let face = up < 0 ? mid + 0.35 : back - 0.35, rear = up < 0 ? back - 0.05 : mid + 0.05

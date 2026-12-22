@@ -40,7 +40,6 @@ enum LevelGround {
             let shut = Float(round.filter { $0 < 60 }.count)
             return (n, st, Swift.max(0, unevenness(world, st.pos, reach: reach) - 1) + (90 - front) / 15 + shut * 0.3)
         }
-        print("LEVEL " + scored.map { String(format: "%d(%.0f,%.0f) %.1f", $0.n, $0.st.pos.x, $0.st.pos.z, $0.cost) }.joined(separator: "; "))
         if let n = ProcessInfo.processInfo.environment["TEST_STATION"].flatMap(Int.init) { return [r.stations[n]] }
         return scored.sorted { $0.cost != $1.cost ? $0.cost < $1.cost : $0.n < $1.n }.map(\.st)
     }

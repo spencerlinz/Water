@@ -1289,8 +1289,6 @@ final class AustinGenerator {
     }
 
     func district(_ d: District, r: inout SplitMix) {
-        let n0 = b.records.count, c0 = b.buildingCount
-        defer { print("DISTRICT \(d.kind) \(d.x0) \(d.z0): built \(b.records.count - n0) of \(b.buildingCount - c0)") }
         let c = city!
         // Local streets: east-west every so often, a north-south one every few hundred metres.
         let rowPitch = AustinGenerator.rowPitch(d.kind)

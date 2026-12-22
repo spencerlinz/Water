@@ -740,13 +740,15 @@ terrain including scenery beyond the play area), laid out roughly as the real ci
   the river.
 - **Mueller** in the northeast: the old airport's apron, a hangar and the control tower.
 
-The land is made first (`Game/Maps/AustinGround.swift`): Congress climbs 22 m from the lake to a brow at Sixth Street,
-dips at Eighth, and climbs 30 m more to the Capitol; the cross streets fall away on both sides to Shoal Creek and Waller
-Creek, open draws through the grid with a culvert under every street; the east side is ridges running north and south
-with the railway between them; South Congress goes over two hills. Every street is then cut and filled into that along
-its own line, at most 11% in the city (24% in the western hills), level from kerb to kerb, and the blocks go up and down
-with the streets round them. Buildings stand on plinths, with garage doors where the plinth is a storey tall and steps
-down along the wall (`Game/BuildingBase.swift`); rows of gardens step down the slopes at limestone walls, and parked
+The land is made first (`Game/Maps/AustinGround.swift`): Congress climbs 27 m from the lake to a brow at Sixth Street,
+dips at Eighth, and climbs 33 m more to the Capitol; the cross streets fall away on both sides to Shoal Creek and Waller
+Creek, open draws through the grid with a culvert under every street. The east side is a ridge over the interstate and a
+60 m hill past the railway; South Congress goes over three hills; Tarrytown and Barton Hills climb to an escarpment by
+MoPac. Every street is then cut and filled into that along its own line, at most 14.5% in the city (24% in the western
+hills), level from kerb to kerb, and the blocks go up and down with the streets round them. Rows of lots step up the
+hillsides with banks, garden walls or, where it is two storeys and more, bluffs of bare rock between them, and public
+steps up those (`Game/Maps/AustinCreeks.swift`). Buildings stand on plinths, with garage doors where the plinth is a
+storey tall and steps down along the wall (`Game/BuildingBase.swift`), and parked
 cars lean with the street (`Game/PropLean.swift`).
 
 Mid-rises, shops, houses, the Capitol, the UT Main Building and the Mueller hangar can be entered: floors,

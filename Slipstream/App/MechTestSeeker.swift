@@ -204,10 +204,11 @@ extension MechTest {
                     if n.x > 0 { at.x = b.max.x } else if n.x < 0 { at.x = b.min.x } else if n.z > 0 { at.z = b.max.z } else { at.z = b.min.z }
                     let from = at + n * 11
                     let g = game.mechGround(from + float3(0, 3, 0))
-                    guard abs(b.min.y - g) < 1.5, !game.mechBlocked(float3(from.x, g, from.z), .seeker),
+                    guard abs(b.min.y - g) < 1.5, LevelGround.unevenness(map.world, at, reach: 20) < 1, !game.mechBlocked(float3(from.x, g, from.z), .seeker),
                           !game.mechBlocked(float3(from.x, g, from.z) + n * 6, .seeker) else { continue }
                     at.y = g + 6
-                    guard game.structureAlong(at + n * 3, at - n * 0.5, within: 0.5) != nil else { continue }
+                    guard game.structureAlong(at + n * 3, at - n * 0.5, within: 0.5) != nil,
+                          game.planHole(at: at, normal: n, kind: WallHole.fist) != nil else { continue }
                     wall = (at, n, float3(from.x, g, from.z))
                 }
             }

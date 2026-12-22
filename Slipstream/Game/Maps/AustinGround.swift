@@ -5,13 +5,18 @@ import simd
 //
 // It is made in four steps, each a pure function of the plan, so every Mac in a match builds the same ground:
 //
-// 1. `AustinRelief`: the big, smooth forms. Congress climbs from the lake to a brow at Sixth Street, dips, and climbs
-//    again to the Capitol on its hill; the campus has the next hill north. The cross streets fall away west to Shoal
-//    Creek and east to Waller Creek and the interstate. East Austin is ridges and valleys running north to south, the
-//    railway in one of them; South Congress goes over two hills between Bouldin and Blunn creeks; the west is hill
-//    country, with Mount Bonnell a long ridge over the river.
-// 2. `AustinFeatures`: what is sharper than a street: the neighbourhoods' rows of lots stepped down the hillsides with
-//    banks between them, the creeks' draws through the grid, level lawns and pads, knolls in the parks.
+// 1. `AustinRelief`: the big, smooth forms. Congress climbs 27 m from the lake to a brow at Sixth Street, dips, and
+//    climbs 33 m more to the Capitol on its hill; the campus and Hyde Park have the next two hills north. The cross
+//    streets fall away west to Shoal Creek and east to Waller Creek and the interstate. East Austin is a ridge over the
+//    interstate and, past the railway, one great hill 60 m high; the south-east has another. South Congress goes over
+//    three hills, each higher, between Bouldin and Blunn creeks; Tarrytown and Barton Hills climb from Lamar to an
+//    escarpment by MoPac; the west is hill country, with Mount Bonnell a long ridge over the river. Past the edge of the
+//    map the ground rises into ranges of hills all round.
+//    The hills north to south go up in steps, a block at a time: two rows of lots nearly level, then one 13 or 14 m up,
+//    which is as steep as the cross streets go. (So the heights in the profiles below are given at the rows' streets.)
+// 2. `AustinFeatures`: what is sharper than a street: the neighbourhoods' rows of lots stepped down those hillsides, with
+//    a bank or a garden wall between them, or a bluff of bare rock where the step is two or three storeys; the bluff over
+//    Riverside; the creeks' draws through the grid, level lawns and pads, knolls in the parks.
 // 3. `AustinGrading`: every street is cut and filled into that along its own line, taken from the smooth forms and held
 //    to a grade that can be driven, level from kerb to kerb, meeting the streets it crosses at one height. What is left
 //    between a street and the land beside it is a bank: a cutting, or an embankment across a creek's draw.
@@ -373,7 +378,7 @@ struct AustinFeatures {
             let pitch = AustinGenerator.rowPitch(d.kind)
             let n = Int((d.x1 - d.x0) / 2) + 2
             return Rows(x0: d.x0, x1: d.x1, z0: d.z0, z1: d.z1, pitch: pitch, flat: pitch * 0.5 - (d.kind == .mansions ? 35 : d.kind == .warehouses ? 13 : 9),
-                        keep: d.kind == .mansions ? 0.3 : 0.22, bluff: d.kind == .mansions ? 35 : d.kind == .warehouses ? 6.5 : 5.5, walled: d.kind != .mansions, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
+                        keep: d.kind == .mansions ? 0.3 : 0.22, bluff: d.kind == .mansions ? 35 : d.kind == .warehouses ? 5.5 : 4.5, walled: d.kind != .mansions, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
         }
     }
 

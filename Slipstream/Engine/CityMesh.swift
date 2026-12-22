@@ -15,7 +15,8 @@ enum CityLOD: Int {
 struct CityMeshData {
     var vertices: [CityVertex] = []
     var indices: [UInt32] = []
-    /// Indices before this are buildings; from here on, the simple trees (left out when the real trees are drawn).
+    /// Indices before this are buildings; from here on, the simple trees (left out when the real trees are drawn), or
+    /// close up the dressing of rooms (lamps, pipes, pictures: left out of shadows, and from `WorldStream.dressRange` on).
     var treeStart = 0
 }
 
@@ -92,7 +93,6 @@ struct CityMesher {
                 if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, b.facade == 0 { stampThing(b, from: first, &m) }
             }
         }
-        if lod == .full { dressRooms(chunk: chunk, down: down, fallen: !fallen.isEmpty, into: &m) }
         if lod != .far {
             for i in c.beams {
                 let bm = city.beams[i]
@@ -104,6 +104,7 @@ struct CityMesher {
             }
         }
         m.treeStart = m.indices.count
+        if lod == .full { dressRooms(chunk: chunk, down: down, fallen: !fallen.isEmpty, into: &m) }
         if lod != .full && CityMesher.simpleTrees {
             for i in c.trees {
                 let t = city.trees[i]

@@ -36,6 +36,7 @@
 #define KIND_KITCHEN 9u
 
 // Metres each finish covers.
+constant float roomDull[16] = {0.47, 0.79, 0.97, 0.89, 0.62, 0.24, 0.25, 0.31, 0.14, 0.40, 0.66, 0.60, 0.46, 0.98, 0.44, 0.40};
 constant float roomMetres[16] = {2.0, 2.4, 1.0, 1.2, 1.5, 1.0, 2.4, 1.2, 1.2, 1.2, 1.2, 1.6, 1.2, 2.0, 4.0, 1.2};
 // `InteriorDressing.Paint`.
 constant float3 roomPaints[16] = {
@@ -139,6 +140,11 @@ struct RoomLight {
 
 static float roomLum(float3 c) { return dot(c, float3(0.3, 0.6, 0.1)); }
 
+// `skyAmbient`, with what the ground gives back (`earth`) worked out once.
+static float3 roomSky(float3 n, float3 earth, texture2d<float> sky) {
+    return mix(earth, sky.sample(linearClamp, equirect(normalize(float3(n.x, abs(n.y) + 0.25, n.z))), level(7.0)).rgb, smoothstep(-0.6, 0.45, n.y));
+}
+
 // Light at a point inside a building. `soft`: for people and what they carry, who walk in and out: the change comes over
 // the depth of a doorway, not at a line across them.
 static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float rough, bool soft,
@@ -193,20 +199,20 @@ static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float ro
     float3 day = 0.0, seen = 0.0;
     float total = 1e-4, sun = 0.0;
     bool fine = frame.gfx.x > 1.5;
-    float3 plain = fine ? float3(0.0) : skyAmbient(float3(0.0, N.y * 0.5 + 0.15, 0.0), sky);
+    float3 earth = skyAmbient(float3(0, -1, 0), sky), above = roomSky(float3(0, 1, 0), earth, sky);
+    float3 plain = mix(earth, above, smoothstep(-0.6, 0.45, N.y * 0.5 + 0.15));
     for (int s = 0; s < 4; ++s) {
         float3 out = s == 0 ? float3(0, 0, -1) : (s == 1 ? float3(0, 0, 1) : (s == 2 ? float3(-1, 0, 0) : float3(1, 0, 0)));
         sun += max(dot(frame.sunDir, out), 0.0) * (s < 2 ? (b.rows.x >= 0.0 ? 1.0 : 0.0) : (b.rows.y >= 0.0 ? 1.0 : 0.0));
         if (F[s] < 0.0015) continue;
         float3 to = normalize(out * max(d[s], 0.5) + float3(0, dy, 0));
         float c = saturate((dot(N, to) + 0.32) / 1.32);
-        float3 colour = fine ? skyAmbient(float3(out.x, N.y * 0.5 + 0.12, out.z), sky) : plain;
+        float3 colour = fine && F[s] > 0.008 ? roomSky(float3(out.x, N.y * 0.5 + 0.12, out.z), earth, sky) : plain;
         colour = mix(colour, float3(1.03, 1.0, 0.95) * roomLum(colour), 0.55);   // (off streets and walls as much as off the sky)
         day += colour * (F[s] * c);
         seen += colour * F[s];
         total += F[s];
     }
-    float3 above = skyAmbient(float3(0, 1, 0), sky);
     // What the room gives back: skylight, and the sun lying on its floor.
     float3 back = (total > 0.002 ? seen / total : above) * float3(0.98, 0.93, 0.86);
     float upness = N.y;
@@ -300,7 +306,7 @@ static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float ro
                 }
                 if (cov > 0.0) {
                     float3 out = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.06, R.z))), level(max(rough * 8.0, 2.0))).rgb;
-                    out = mix(out, skyAmbient(float3(0, -1, 0), sky) * 0.7, smoothstep(0.05, -0.15, R.y));
+                    out = mix(out, earth * 0.7, smoothstep(0.05, -0.15, R.y));
                     o.env = mix(o.env, out * frame.ambient, cov);
                 }
             }
@@ -355,7 +361,9 @@ static RoomLook roomPicture(int layer, float2 m, float2 dx, float2 dy, float3 ti
     float s = 1.0 / roomMetres[layer];
     RoomLook o;
     o.albedo = frame.roomColour.sample(linearRepeat, m * s, layer, gradient2d(dx * s, dy * s)).rgb * tint;
-    float3 r = frame.roomRelief.sample(linearRepeat, m * s, layer, gradient2d(dx * s, dy * s)).rgb;
+    // (At the graphics slider's lowest steps without its relief: smooth, and as dull as it is on the whole.)
+    float3 r = float3(0.5, 0.5, roomDull[layer]);
+    if (frame.gfx.x > 1.5) r = frame.roomRelief.sample(linearRepeat, m * s, layer, gradient2d(dx * s, dy * s)).rgb;
     o.slope = (r.xy * 2.0 - 1.0) * (layer == ROOM_PAINT ? 0.45 : 1.0);
     o.rough = r.z;
     o.metal = layer == ROOM_DECK ? 0.35 : 0.0;
@@ -907,6 +915,8 @@ static bool roomThing(float3 world, float3 Ng, float2 uv, float2 dux, float2 duy
     } else {
         float3 tone = mat == 11u ? float3(0.60, 0.555, 0.46) : (mat == 23u ? float3(0.52, 0.515, 0.48) : (mat == 19u ? float3(0.24, 0.062, 0.03) : float3(0.40, 0.33, 0.22)));
         albedo = tone * dye * (0.97 + 0.06 * weatherNoise(uv * 2.3));
+        // (Panels up on the ceiling: white, as it is.)
+        if (r.h > r.H - 0.3) albedo = mix(float3(0.78, 0.77, 0.74), albedo, 0.12);
         rough = 0.48;
         metal = 0.0;
         specular = 0.9;

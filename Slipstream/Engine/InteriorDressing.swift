@@ -201,10 +201,10 @@ struct InteriorDressing {
                         let p = b.world(a, c, top)
                         if overStairs(a, c) || !stands(p, 0.2) { continue }
                         if (i + j * 3) % 5 == 0 {
-                            tube(p, p - float3(0, 0.035, 0), 0.062, 0.05, segs: 12, Finish.paint, Paint.white, ends: true)
+                            tube(p, p - float3(0, 0.035, 0), 0.062, 0.05, segs: 9, Finish.paint, Paint.white, ends: true)
                         } else {
-                            tube(p, p - float3(0, 0.006, 0), 0.036, 0.036, segs: 10, Finish.steel, Paint.grey, ends: true)
-                            tube(p, p - float3(0, 0.045, 0), 0.008, 0.012, segs: 6, Finish.steel, Paint.grey, ends: true)
+                            tube(p, p - float3(0, 0.006, 0), 0.036, 0.036, segs: 6, Finish.steel, Paint.grey, ends: true)
+                            tube(p, p - float3(0, 0.045, 0), 0.008, 0.012, segs: 4, Finish.steel, Paint.grey)
                         }
                     }
                 }
@@ -232,8 +232,8 @@ struct InteriorDressing {
             tube(p + down * 0.03, p + down * 0.075, 0.14, 0.125, segs: 20, Finish.lamp, Paint.white)
             tube(p + down * 0.075, p + down * 0.105, 0.125, 0.07, segs: 20, Finish.lamp, Paint.white, ends: true)
         case .hall, .civic:
-            tube(p, p + down * 0.02, 0.27, 0.27, segs: 28, Finish.steel, Paint.grey, ends: true)
-            tube(p + down * 0.02, p + down * 0.115, 0.255, 0.255, segs: 28, Finish.lamp, Paint.white, ends: true)
+            tube(p, p + down * 0.02, 0.27, 0.27, segs: 20, Finish.steel, Paint.grey, ends: true)
+            tube(p + down * 0.02, p + down * 0.115, 0.255, 0.255, segs: 20, Finish.lamp, Paint.white, ends: true)
         case .bar, .rustic:
             // A shade on a cord, well over anyone's head.
             let drop = Swift.min(1.0, Swift.max(H - 2.35, 0.3))

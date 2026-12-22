@@ -157,6 +157,15 @@ fragment float4 light_apply_fs(SkyOut in [[stage_in]],
         sum += s.xy * w;
         total += w;
     }
+    if (total < 0.05) {
+        // None of the four is on this surface (a rim, a wire): the nearest in depth of those round them.
+        for (int k = 0; k < 16; ++k) {
+            float4 s = light.read(uint2(clamp(b + int2(k & 3, k >> 2) - 1, int2(0), last)));
+            float w = saturate(1.0 - abs(s.z - z) * allow);
+            sum += s.xy * w;
+            total += w;
+        }
+    }
     float2 l = sum / total;
     float clear = 1.0 - smoke.sample(linearClamp, uv).r;
     float ao = mix(1.0, l.x, lp.look.w * clear);

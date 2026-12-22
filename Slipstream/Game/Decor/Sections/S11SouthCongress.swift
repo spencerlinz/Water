@@ -429,8 +429,9 @@ private final class SouthCongressPlan {
         var z: Float = 590
         while z < zS - 10 {
             if abs(z - 1300) > 20 {
-                let off = Float(rng.int(5)) - 2
-                _ = KitStreet.hedgePlanter(ctx.outdoors(off, z, turn: rng.chance(0.5) ? 0 : 2), length: rng.chance(0.5) ? 4 : 2.4)
+                // (On the avenue's middle line, where its lanes are painted to part.)
+                _ = rng.int(5)
+                _ = KitStreet.hedgePlanter(ctx.outdoors(0, z, turn: rng.chance(0.5) ? 0 : 2), length: rng.chance(0.5) ? 4 : 2.4)
                 if rng.chance(0.3) { _ = KitStreet.streetLamp(ctx.outdoors(0, z + 8, turn: 0), double: true) }
             }
             z += (z > 880 && z < 1420) ? 14 + Float(rng.int(6)) : 24 + Float(rng.int(10))

@@ -2593,7 +2593,11 @@ enum FeatureTest {
             check("nobody loses points while both sides hold ground", lost == [0, 0], "\(lost)")
             t.areaOwner = t.areaOwner.map { _ in p.team.rawValue }
             let from = t.tickets
-            for _ in 0..<Int(10 * 60) { t.update(dt: dt, playerCmd: UserCmd(yaw: p.yaw, pitch: 0)) }
+            for _ in 0..<Int(10 * 60) {
+                // (Held for them: the other side would be back on its ground within seconds.)
+                for i in t.areaOwner.indices { (t.areaOwner[i], t.areaProgress[i]) = (p.team.rawValue, 0) }
+                t.update(dt: dt, playerCmd: UserCmd(yaw: p.yaw, pitch: 0))
+            }
             check("a side with no ground left loses 100 every ten seconds, and the match goes on", abs(from[p.team.other.rawValue] - t.tickets[p.team.other.rawValue] - 100) < 0.5
                   && t.tickets[p.team.rawValue] == from[p.team.rawValue] && !t.matchOver, "\(from) \(t.tickets)")
             t.kill(enemy, by: p, weapon: "test", headshot: false)
@@ -2633,7 +2637,10 @@ enum FeatureTest {
             check("and follows it two seconds after dying", p.alive)
             for i in t.areaOwner.indices { t.areaOwner[i] = p.team.rawValue }
             t.update(dt: dt, playerCmd: nil)
-            check("holding every area wins the match", t.phase == .ended && t.matchOver && t.scores[p.team.rawValue] == 1, t.bannerSub)
+            check("holding every area doesn't win the match by itself", t.phase == .live && !t.matchOver)
+            t.tickets[p.team.other.rawValue] = 0.01
+            t.update(dt: dt, playerCmd: nil)
+            check("holding every area until their points are gone does", t.phase == .ended && t.matchOver && t.scores[p.team.rawValue] == 1, t.bannerSub)
             var packet = SnapshotPacket()
             t.fillNetState(&packet)
             var reader = ByteReader(packet.encode())

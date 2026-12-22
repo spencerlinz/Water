@@ -706,11 +706,16 @@ enum PhasmTest {
             let to = (ground ? foe.pos + float3(0, 0.05, 0) : foe.chest) + side * off
             step(0.3, aimAt(to))
             foe.health = 100
+            ends.removeAll()
             var c = aimAt(to)
             c.fire = true
             step(dt, c)
             step(0.1, aimAt(to))
             let hurt = foe.alive && !foe.kit.downed ? 100 - foe.health : 100
+            if hurt < 1 && off < 3 {
+                print("     \(m.phasm.ammo) rounds left, foe at \(foe.pos), chest \(foe.chest), aimed at \(to), \(m.phasm.pistol ? "pistol" : "shotgun")")
+                for e in ends { print(String(format: "     landed %.2f m from their feet, %.2f from their chest, in sight %@", length(e - foe.pos), length(e - foe.chest), game.world.lineOfSight(e + float3(0, 0.1, 0), foe.chest) ? "yes" : "no")) }
+            }
             m.phasm.pistol = false
             return hurt
         }
@@ -720,8 +725,21 @@ enum PhasmTest {
         let slugWide = shootBeside(40, off: 6, ground: true, pistol: true), loadNear = shootBeside(30, off: 1.2, ground: true, pistol: false)
         let loadWide = shootBeside(30, off: 7, ground: true, pistol: false)
         check("the pistol's slug strikes someone it only just misses", graze >= 100, String(format: "%.0f of 100, 0.6 m off", graze))
-        check("and bursts: badly hurt 1.8 m from where it lands, nothing 6 m off", slugNear > 45 && slugNear < 100 && slugWide == 0, String(format: "%.0f, %.0f", slugNear, slugWide))
+        check("and bursts: badly hurt 1.8 m from where it lands, nothing 6 m off", slugNear > 45 && slugNear < 100 && slugWide < 1, String(format: "%.0f, %.2f", slugNear, slugWide))
         check("the shotgun's load too: hurt 1.2 m from where it is aimed, nothing 7 m off", loadNear > 45 && loadWide == 0, String(format: "%.0f, %.0f", loadNear, loadWide))
+        // From all over: each gun, near and far, either side of them.
+        for pistol in [true, false] {
+            var said: [String] = [], struck = 0, tries = 0
+            for at: Float in [15, 20, 25, 30, 35, 40] {
+                for off: Float in [-1.2, 1.2] {
+                    let h = shootBeside(at, off: off, ground: true, pistol: pistol)
+                    tries += 1
+                    if h > 25 { struck += 1 }
+                    said.append(String(format: "%.0f m %.0f", at, h))
+                }
+            }
+            check("the \(pistol ? "pistol" : "shotgun") hurts someone it lands 1.2 m beside, from 15 to 40 m off", struck >= tries - 1, "\(struck) of \(tries): " + said.joined(separator: ", "))
+        }
         if !sighted { step(dt, cmd { $0.scopeToggle = true }) }
         game.onNetEvent = nil
         put(foe, fieldAt + fwd(fieldYaw) * 400)

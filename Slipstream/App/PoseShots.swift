@@ -131,6 +131,9 @@ enum PoseShots {
         for strip in strips where only == nil || only!.contains(where: { strip.name.contains($0) }) {
             middle = strip.hill ? slope : flat
             middle.y = game.world.groundHeight(at: middle + float3(0, 20, 0))
+            // (Ground is only felt for near the eye the last frame was seen from.)
+            game.player.pos = middle + float3(0, 0, 12)
+            presenter.buildFrame(frame, dt: 1e-5)
             for (view, yaw) in views where wantViews == nil || wantViews!.contains(view) {
                 for (k, s) in cast.enumerated() {
                     ready(s, strip, k, yaw: yaw)

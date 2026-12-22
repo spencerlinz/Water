@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import simd
 
 // How everyone alive and on their own two feet stands, walks, runs, crouches, jumps and holds a gun, seen from outside.
@@ -100,9 +101,9 @@ struct Gait {
         Gait(speed: 18, stride: 7.60, duty: 0.14, front: 0.35, land: 0.0, leave: -1.15, lift: 0.42, width: 0.050, drop: 0.085, bob: -0.032, sway: 0.006, list: 0.05, turn: 0.20, twist: 0.22, lean: 0.36),
     ])
     static let crouched = tuned("c", [
-        Gait(speed: 0.0, stride: 0.70, duty: 0.70, front: 0.52, land: 0.08, leave: -0.45, lift: 0.03, width: 0.120, drop: 0.40, bob: 0.0, sway: 0.020, list: 0.02, turn: 0.05, twist: 0.04, lean: 0.62),
-        Gait(speed: 2.2, stride: 1.35, duty: 0.58, front: 0.52, land: 0.16, leave: -0.70, lift: 0.06, width: 0.110, drop: 0.40, bob: 0.006, sway: 0.020, list: 0.03, turn: 0.10, twist: 0.06, lean: 0.66),
-        Gait(speed: 5.0, stride: 2.20, duty: 0.40, front: 0.46, land: 0.08, leave: -0.85, lift: 0.14, width: 0.090, drop: 0.36, bob: -0.012, sway: 0.012, list: 0.03, turn: 0.13, twist: 0.08, lean: 0.62),
+        Gait(speed: 0.0, stride: 0.70, duty: 0.70, front: 0.52, land: 0.08, leave: -0.45, lift: 0.03, width: 0.120, drop: 0.45, bob: 0.0, sway: 0.020, list: 0.02, turn: 0.05, twist: 0.04, lean: 0.50),
+        Gait(speed: 2.2, stride: 1.35, duty: 0.58, front: 0.52, land: 0.16, leave: -0.70, lift: 0.06, width: 0.110, drop: 0.45, bob: 0.006, sway: 0.020, list: 0.03, turn: 0.10, twist: 0.06, lean: 0.54),
+        Gait(speed: 5.0, stride: 2.20, duty: 0.40, front: 0.46, land: 0.08, leave: -0.85, lift: 0.14, width: 0.090, drop: 0.36, bob: -0.012, sway: 0.012, list: 0.03, turn: 0.13, twist: 0.08, lean: 0.56),
     ])
 
     static func tuned(_ name: String, _ table: [Gait]) -> [Gait] {
@@ -204,6 +205,38 @@ final class BodyKit {
         let toe = rig.bindGlobal[rig.lToe].translation - rig.bindGlobal[rig.lFoot].translation
         ball = float3(toe.x, -ankle, 0)
         heel = float3(-0.055, -ankle, 0)
+        for o in rig.outfits.joined() { BodyKit.easeHems(o, rig) }
+    }
+
+    /// The straight trousers' hems were tied to the feet, and splayed into bells each time a heel came up. They hang from
+    /// the shins, giving a little with the foot.
+    private static func easeHems(_ o: Outfit, _ rig: HumanRig) {
+        let count = o.skinBuffer.length / MemoryLayout<SkinVertex>.stride
+        guard o.parts.contains(where: { $0.name.contains("worksuit") }), o.vertexBuffer.length / MemoryLayout<Vertex>.stride == count else { return }
+        let skin = o.skinBuffer.contents().bindMemory(to: SkinVertex.self, capacity: count)
+        let index = o.indexBuffer.contents().bindMemory(to: UInt32.self, capacity: o.indexBuffer.length / 4)
+        let feet: [Float: Float] = [Float(rig.lFoot): Float(rig.lLeg), Float(rig.lToe): Float(rig.lLeg), Float(rig.rFoot): Float(rig.rLeg), Float(rig.rToe): Float(rig.rLeg)]
+        var done = Set<UInt32>()
+        for part in o.parts where part.name.contains("worksuit") {
+            for i in part.start..<part.start + part.count where done.insert(index[i]).inserted {
+                let v = skin[Int(index[i])]
+                let joints = [v.j0, v.j1, v.j2, v.j3], weights = [v.w0, v.w1, v.w2, v.w3]
+                var kept: [Float: Float] = [:]
+                for (j, w) in zip(joints, weights) where w > 0 {
+                    if let shin = feet[j] {
+                        kept[j, default: 0] += w * T("hem", 0.3)
+                        kept[shin, default: 0] += w * (1 - T("hem", 0.3))
+                    } else {
+                        kept[j, default: 0] += w
+                    }
+                }
+                // (The four that count most; the first is never nothing.)
+                let most = kept.sorted { ($0.value, $0.key) > ($1.value, $1.key) }.prefix(4), all = most.reduce(0) { $0 + $1.value }
+                func at(_ k: Int) -> (Float, Float) { k < most.count ? (most[most.startIndex + k].key, most[most.startIndex + k].value / all) : (0, 0) }
+                let (a, b, c, d) = (at(0), at(1), at(2), at(3))
+                skin[Int(index[i])] = SkinVertex(j0: a.0, j1: b.0, j2: c.0, j3: d.0, w0: a.1, w1: b.1, w2: c.1, w3: d.1)
+            }
+        }
     }
 
     deinit {
@@ -462,7 +495,9 @@ extension Presenter {
         // MARK: which way the body faces
 
         // The chest: turned from square with a long gun, the left shoulder forward; square behind a handgun.
-        let blade: Float = suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : long ? T("blade", -0.42) : -0.06
+        // (A gun with its handguard far ahead turns the body further, to reach it.)
+        let far = long && !suited && !knifeOnly ? saturate((w.support.x - butt(w).x - T("far.from", 0.56)) / 0.16) : 0
+        let blade: Float = suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : long ? lerp(T("blade", -0.42), T("blade.far", -0.72), far) : -0.06
         // The hips go part of the way toward where they are going, and the feet the rest.
         let hipTurn = -travel * (travel > 0 ? 0.62 : 0.52)
         let feetYaw = b.placed ? (wrapAngle(b.left.yaw - bodyYaw) + wrapAngle(b.right.yaw - bodyYaw)) * 0.5 : 0
@@ -631,8 +666,8 @@ extension Presenter {
         // Sliding: the left leg out straight ahead, the right folded under with its knee up, sitting low.
         let walkRight = float3(-sin(travel), 0, cos(travel))
         if slideW > 0.01 {
-            footL.at = mix(footL.at, way * 0.80 - walkRight * 0.08 + up * 0.05, slideW)
-            footR.at = mix(footR.at, way * 0.20 + walkRight * 0.20 + up * 0.04, slideW)
+            footL.at = mix(footL.at, way * 0.80 - walkRight * 0.08 + up * 0.01, slideW)
+            footR.at = mix(footR.at, way * 0.24 + walkRight * 0.18, slideW)
             footL.pitch = lerp(footL.pitch, 0.55, slideW)
             footR.pitch = lerp(footR.pitch, -0.1, slideW)
             footL.yaw = lerp(footL.yaw, -travel, slideW)
@@ -677,7 +712,7 @@ extension Presenter {
         drop -= g.bob * step2
         drop = lerp(drop, T("kneel.drop", 0.505), kneelW)
         drop += landing * (1 - kneelW) + cut.dip
-        drop += slideW * Swift.max(0, 0.58 - drop)
+        drop += slideW * Swift.max(0, T("slide.drop", 0.73) - drop)
         drop += swimW * 0.02 - skyW * 0.05
         // The lower foot brings the hips down to it.
         var lowest: Float = 0
@@ -697,10 +732,10 @@ extension Presenter {
         let lean = lerp(lerp(T("stand.lean", 0.065), 0.0, b.easy), g.lean, moveW)
         var leanAll = lerp(lean, T("kneel.lean", 0.28), kneelW) + leanOn + landing * 1.1 + cut.lean + airW * 0.10 + 0.05 * aimW * (long ? 1 : 0) * (1 - crouch)
         // Leaning back into a slide, in over a ledge, flat out face down in a skydive, forward to swim.
-        leanAll = leanAll * (1 - skyW) * (1 - slideW) - slideW * 0.5 + mantleW * (0.25 + 0.3 * smoothstep(0.4, 0.8, mantleU))
+        leanAll = leanAll * (1 - skyW) * (1 - slideW) - slideW * T("slide.lean", 0.42) + mantleW * (0.25 + 0.3 * smoothstep(0.4, 0.8, mantleU))
             + skyW * 1.35 + swimW * lerp(0.35, 0.95, saturate(speed / 2.5))
         // Bent forward, the hips go back so that the weight stays over the feet.
-        hx -= sin(Swift.min(leanAll, 1.0)) * 0.12 * (1 - skyW) * (1 - swimW) * (1 - slideW) * (1 - kneelW)
+        hx -= sin(Swift.min(leanAll, 1.0)) * lerp(0.12, T("crouch.back", 0.30), crouch) * (1 - skyW) * (1 - swimW) * (1 - slideW) * (1 - kneelW)
         let hipsPitch = -leanAll * lerp(0.45, 0.62, crouch * moveW) * (1 - 0.5 * kneelW)
         let hipsLean = lerp(hipsPitch, -leanAll, Swift.max(skyW, swimW))
         let list = g.list * over + ease.leg * -0.075 * easyW + shift * 0.02 + leanSide * 0.5
@@ -810,6 +845,7 @@ extension Presenter {
         if !long { rightOn.x = lerp(0.12, 0.26, gunUp) }
         leftOn = simd_mix(leftOn, float2(0.04, -0.09), float2(repeating: easyW))
         rightOn = simd_mix(rightOn, float2(0.02, -0.08), float2(repeating: easyW))
+        leftOn.x += 0.14 * far * gunUp
         rightOn += float2(-0.25 * wind + 0.3 * fling, 0.35 * wind + 0.25 * fling)
         k.turn(a.lShoulder, chest * simd_quatf(angle: -leftOn.x, axis: up) * simd_quatf(angle: leftOn.y, axis: float3(1, 0, 0)))
         k.turn(a.rShoulder, chest * simd_quatf(angle: rightOn.x, axis: up) * simd_quatf(angle: -rightOn.y, axis: float3(1, 0, 0)))
@@ -997,6 +1033,8 @@ extension Presenter {
         return simd_normalize(a.handTurn(hand: hand, middle: middle, index: index, pinky: pinky, fingers: normalize(fingers), thumbSide: normalize(thumb)) * k.bind[hand])
     }
 
+    static let wrapShape = WeaponDef.HandShape(index: float3(30, 42, 24), fingers: float3(34, 46, 26),
+                                               thumb: (float3(0.60, 0.50, 0.45), float3(0.85, 0.35, 0.30), float3(0.95, 0.20, 0.20)), reach: 0.098, depth: 0.03)
     static let looseShape = WeaponDef.HandShape(index: float3(14, 22, 14), fingers: float3(22, 32, 20),
                                                 thumb: (float3(0.55, 0.55, 0.5), float3(0.75, 0.35, 0.5), float3(0.85, 0.2, 0.4)), reach: 0.09, depth: 0.03)
 
@@ -1038,14 +1076,23 @@ extension Presenter {
         let back = gun.inverse
         func place(_ j: Int) -> (float3, simd_quatf) { let m = back * g[j]; return (m.translation, simd_normalize(simd_quatf(m))) }
         var r = place(a.rHand)
-        let l = place(a.lHand)
+        var l = place(a.lHand)
         // In first person the grip hand lies as the grip leans, behind an elbow out of sight. Seen from outside, with the
         // elbow down below the gun, that would bend the wrist square: the hand is turned up on the grip, about the fist.
         let raised = simd_quatf(angle: w.isHandgun ? T("hand.pistol", 0.45) : w.kind == .marksman ? T("hand.stock", 0.5) : T("hand.up", 0.75), axis: float3(0, 0, 1))
         let fist = r.0 + r.1.act(normalize(k.offset[a.rMiddle])) * 0.075
         r = (fist + raised.act(r.0 - fist), simd_normalize(raised * r.1))
+        var closed = pose
+        if w.isHandgun && w.kind != .frag {
+            // The off hand on a handgun: seen from outside it wraps the front of the other fist from the left, thumb
+            // forward along the frame, where first person has it cupped below.
+            let around = WeaponDef.Hold(center: float3(T("wrap.x", 0.03), T("wrap.y", -0.02), T("wrap.z", 0.0)),
+                                        fingers: float3(cos(T("wrap.yaw", 0.48)), T("wrap.up", -0.10), sin(T("wrap.yaw", 0.48))), thumb: float3(0.30, 0.95, 0.0), shape: Presenter.wrapShape)
+            l = (around.wrist(leftHand: true), handTurn(left: true, fingers: around.fingers, thumb: around.thumb))
+            for f in closedHand("Left", shape: Presenter.wrapShape) { closed.q[f.joint] = f.q }
+        }
         let joints = a.names.indices.filter { a.names[$0].contains("Hand") && a.names[$0] != "LeftHand" && a.names[$0] != "RightHand" }
-        let made = BodyKit.Hold(rightWrist: r.0, leftWrist: l.0, rightHand: r.1, leftHand: l.1, fingers: joints.map { ($0, pose.q[$0]) })
+        let made = BodyKit.Hold(rightWrist: r.0, leftWrist: l.0, rightHand: r.1, leftHand: l.1, fingers: joints.map { ($0, closed.q[$0]) })
         k.holds[key] = made
         return made
     }
@@ -1076,7 +1123,7 @@ extension Presenter {
         let end = butt(w)
         let onShoulder = w.kind == .rocketLauncher || w.kind == .grenadeLauncher
         // The pocket of the right shoulder, where a stock goes.
-        let pocket = k.p[a.rArm] + chest.act(float3(T("pocket.x", 0.085), T("pocket.y", 0.005), T("pocket.z", -0.050)))
+        let pocket = k.p[a.rArm] + chest.act(float3(T("pocket.x", 0.075), T("pocket.y", 0.005), T("pocket.z", -0.050)))
 
         var at: float3, turn: simd_quatf
         func toward(_ p: float3, _ q: simd_quatf, _ t: Float) {
@@ -1109,7 +1156,7 @@ extension Presenter {
             } else if onShoulder {
                 toward(shoulders + level.act(float3(0.25, 0.0, 0.12)), level, Swift.max(ready, aimW))
             } else {
-                toward(shoulders + level.act(float3(T("pready.x", 0.54), T("pready.y", -0.01), T("pready.z", 0.02))), level, Swift.max(ready, aimW))
+                toward(shoulders + level.act(float3(T("pready.x", 0.50), T("pready.y", -0.01), T("pready.z", 0.02))), level, Swift.max(ready, aimW))
             }
         }
         // Carried easy (`Ease.carry`): across the body, muzzle down to the left; muzzle down in the right hand by the leg with
@@ -1156,7 +1203,7 @@ extension Presenter {
             let ahead = level.act(float3(1, 0, 0))
             var p = eye - level.act(s.aim.sight)
             if !long {
-                p += ahead * T("paim.x", 0.47)
+                p += ahead * T("paim.x", 0.43)
             } else if onShoulder {
                 p += ahead * dot(shoulders + ahead * 0.25 - p, ahead)
             } else {
@@ -1272,6 +1319,12 @@ extension Presenter {
                 leftPole = mix(leftPole, chest.act(float3(-0.4, -0.9, -0.6)), e)
                 if e > 0.5 { fingers = h.fingers.filter { a.names[$0.joint].hasPrefix("Right") } + closedHand("Left", shape: .onThickGrip) }
             }
+        }
+        // Out of the off hand's reach (the body turned away from the gun): the hand slides back along the handguard.
+        if long && b.reload < 0.5 && w.kind != .frag {
+            let away = leftWrist - k.p[a.lArm], bore = turn.act(float3(1, 0, 0)), most = (k.upperArm + k.foreArm) * 0.985
+            let far = length_squared(away) - most * most, along = dot(away, bore)
+            if far > 0, along > 0, along * along > far { leftWrist -= bore * Swift.min(0.13, along - (along * along - far).squareRoot()) * (1 - leftFree) }
         }
         k.arm(left: false, wrist: rightWrist, hand: rightHand, pole: rightPole)
         s.anim.supportMiss = k.arm(left: true, wrist: leftWrist, hand: leftHand, pole: leftPole)

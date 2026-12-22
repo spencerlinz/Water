@@ -213,6 +213,9 @@ gun the knife is held ready in the left hand, the right up on guard; the trigger
 crosshair is a dot. You can throw away your last gun too. Bots buy a P9 with their first $800 (or now and then the
 Desert Eagle), go for a gun lying nearby, and with only the knife run at anyone within 16 m.
 
+**Territory points.** A side loses points only while the other holds every territory: 100 every ten seconds. Holding
+some of them, or most, costs nobody anything; it only gives the ground.
+
 **Territory classes** (`Game/Territory.swift`): nobody buys in a territory match. The buy key opens the loadout, and
 any of the four classes can be taken at any time: there and then during the freeze, otherwise the next time you come
 back. Choosing the rifleman or the sniper is choosing its gun: the rifleman with the AKM or the M4 (whichever side you
@@ -492,6 +495,12 @@ café on South Congress, they stay closed. The boxcars on the East Austin siding
 wide, 4.75 m tall) on their trucks, their doors slid back on both sides, a two-step stair up into each doorway and loot
 inside; their couplers don't touch, so each breaks on its own.
 `--pieces-test` checks it headless and `--pieces-shots <dir>` films it (with its sound) and takes stills.
+
+**What things break into** (`Game/BrokenShapes.swift`, `Shaders/Gfx/Debris.msl`): pieces of themselves. A table comes
+apart into its own planks, a crate into boards, stone and concrete into uneven lumps and slabs, sheet metal into bent
+sheets; a bin or a cone stays one thing, crushed. A fallen building lies in a heap of its own brick or concrete, with
+slabs, boards and bits of wall that still have their face on. Only what a SEEKER digs or punches out leaves one of its
+boulders (`--pieces-test`, `--debris-shots`).
 
 ### Doors
 
@@ -1158,6 +1167,24 @@ Without `Assets/vegetation/` the old simple trees are drawn. Sources and licence
 `--veg-shots <dir>` photographs it close up.
 
 ### Frame times
+
+Since the graphics pass a frame costs more, most of all at the top step (Apple M3 Ultra, 2560×1440, offscreen, from one
+frame to the next, `--quality-bench`):
+
+| Graphics step | Street, before | Street, now | Over the city, before | Over the city, now |
+| --- | --- | --- | --- | --- |
+| 4 (top) | 7.8 ms | 15.2 ms | 6.4 ms | 13.1 ms |
+| 3 | 7.3 ms | 14.3 ms | 6.2 ms | 12.4 ms |
+| 2 | 6.5 ms | 7.6 ms | 5.7 ms | 7.1 ms |
+| 1 | 5.5 ms | 6.7 ms | 5.0 ms | 6.3 ms |
+| 0 | 5.2 ms | 6.4 ms | 4.8 ms | 5.9 ms |
+
+A Mac starts at a step to suit its chip (`GraphicsQuality.defaultStep`), until its player picks one. Nothing in the scene
+may read the shadow map at a corner (a vertex shader): it makes the whole scene, and the next frame, wait for the shadows.
+Grass that did cost 2 ms on every step.
+
+The tables below are from before the pass.
+
 
 Apple M3 Ultra, Release build, offscreen. `--frame-bench` flies a scripted path with no soldiers. p50 / p95 / p99 /
 max, in milliseconds:

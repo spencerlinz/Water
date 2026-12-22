@@ -475,6 +475,7 @@ final class Vegetation {
             if r < 0.15 { continue }
             clear(p.position.x - r, p.position.x + r, p.position.z - r, p.position.z + r, mark: false)
         }
+        for g in city.roadGaps { clear(g.0, g.1, g.2, g.3, mark: false) }
         // Shorter along the edges of paths and beds; at a wall's foot, where no mower reaches, as tall as anywhere.
         var out = mask
         let w = n * 2

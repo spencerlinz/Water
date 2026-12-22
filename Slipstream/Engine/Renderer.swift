@@ -1048,6 +1048,7 @@ final class Renderer {
             ws.vegetation?.treeDetail = quality.treeDetail
             ws.vegetation?.setGrass(step: quality.step, sky: skyTexture, shadowMap: shadowTexture, pictureHeight: Float(height) * quality.renderScale)
             ws.props?.step = quality.step
+            ws.lowStep = quality.step < 3
             ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
         }
         grove?.prepare(eye: f.eye, viewProj: viewProj, planes: WorldStream.Frustum(viewProj).planes, detail: quality.treeDetail, fineShade: quality.step >= 3, time: f.time)

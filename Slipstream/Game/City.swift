@@ -423,6 +423,10 @@ final class CityModel {
     let coverSize: Int
     var cover: [UInt8]
     var shade: [UInt8]
+    /// What was painted on `cover`, as asked for: the streets are drawn from it (`RoadPlan`).
+    private(set) var strokes: [GroundStroke] = []
+    /// Grass the streets are drawn over, run on to meet each other (x0, x1, z0, z1): nothing grows there.
+    var roadGaps: [(Float, Float, Float, Float)] = []
 
     var waterLevel: Float = 4
     /// Pools above the river: rectangle in x/z and their surface.
@@ -504,6 +508,9 @@ final class CityModel {
         let i0 = Swift.max(0, Int((x0 - coverOrigin.x).rounded())), i1 = Swift.min(coverSize, Int((x1 - coverOrigin.x).rounded()))
         let j0 = Swift.max(0, Int((z0 - coverOrigin.y).rounded())), j1 = Swift.min(coverSize, Int((z1 - coverOrigin.y).rounded()))
         guard i0 < i1, j0 < j1 else { return }
+        if type == .asphalt || type == .parking || type == .sidewalk {
+            strokes.append(GroundStroke(points: [float2(x0, z0), float2(x1, z1)], width: 0, type: type, yielding: unless != nil))
+        }
         for j in j0..<j1 {
             for i in i0..<i1 {
                 let k = j * coverSize + i
@@ -516,6 +523,9 @@ final class CityModel {
     /// Paints a band `width` wide along a line through the points.
     func paintLine(_ pts: [float2], width: Float, _ type: GroundType, unless: ((GroundType) -> Bool)? = nil, skip: ((Float, Float) -> Bool)? = nil) {
         guard pts.count >= 2 else { return }
+        if type == .asphalt || type == .sidewalk || type == .dirt || type == .plaza {
+            strokes.append(GroundStroke(points: pts, width: width, type: type, yielding: unless != nil))
+        }
         let r = width * 0.5
         for s in 0..<(pts.count - 1) {
             let a = pts[s], b = pts[s + 1]

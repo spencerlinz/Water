@@ -239,8 +239,8 @@ static float reliefHeight(uint layer, bool alongX, float shift, float2 part, flo
 // there is no cover map and the hills are cedar and dry grass. `fixed` is a kind of ground (or 255) for a map without a
 // cover map.
 static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 Ng, uint fixed, constant FrameUniforms &frame, GroundCover city,
-                                   texture2d<float> cover, texture2d_array<float> ga, texture2d_array<float> gb, texture2d<float> noise) {
-    float step = frame.gfx.x;
+                                   texture2d<float> cover, texture2d_array<float> ga, texture2d_array<float> gb, texture2d<float> noise, bool finest = true) {
+    float step = finest ? frame.gfx.x : 0.0;     // (`finest` false: known when it is compiled to be a lower step)
     float3 toCam = frame.cameraPos - world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-3);

@@ -6,7 +6,7 @@ import simd
 /// it looks, for judging its materials: standing in a sunlit street of Big Austin with someone at its feet for scale, from
 /// in front as somebody on the pavement sees it, from behind, up its leg from beside its foot, at its chest, close to its
 /// shin; and out of its seat (ahead, down, left), with no HUD. `--weather` draws the lot under one weather. Beside each
-/// picture's name, its median time on the GPU with the mech drawn and without it (only worth reading with nothing else
+/// picture's name, its median time on the GPU with the mech drawn, with it drawn plain and without it (only worth reading with nothing else
 /// drawing). `MARKS=3` in the environment puts every upgrade on at that mark, `HEALTH=0.2` hurts it.
 enum MechGfxShots {
     static let names: [Mech.Kind: String] = [.standard: "standard", .anvil: "anvil", .sylvara: "sylvara", .cleric: "gabriel", .phasm: "phasm", .seeker: "seeker", .raijin: "raijin"]
@@ -37,9 +37,15 @@ enum MechGfxShots {
         for s in game.soldiers where s.npc { s.alive = false }
         me.brain = nil
         let W = 1600, H = 900
+        var plain = false           // with none of what `dressMech` adds: what that costs
         @discardableResult
         func render() -> Double {
             presenter.buildFrame(frame, dt: 1 / 60)
+            if plain {
+                frame.items.removeAll { $0.mech.x == Presenter.MechCoat.kit.rawValue }
+                for i in frame.items.indices { frame.items[i].mech = .zero; frame.items[i].mechSoot = .zero }
+                frame.cabGlass.removeAll()
+            }
             renderer.ui.begin(size: float2(Float(W), Float(H)))
             guard let cb = renderer.render(frame: frame, width: W, height: H) else { return 0 }
             cb.commit()
@@ -55,7 +61,6 @@ enum MechGfxShots {
                 Thread.sleep(forTimeInterval: 0.002)
             }
         }
-        func median(_ n: Int) -> Double { (0..<n).map { _ in render() }.sorted()[n / 2] }
 
         // Down Congress Avenue, the first place the sun reaches a mech's shins and shoulders both, with room in front of it.
         var spot = float3(0, 0, 40)
@@ -106,13 +111,22 @@ enum MechGfxShots {
                 if let only, !"\(name)_\(view)".contains(only) { return }
                 presenter.directedCamera = camera
                 settle()
-                let with = median(20)
                 renderer.savePNG(to: "\(directory)/\(name)_\(view).png")
-                presenter.skipMech = m.id
-                let without = median(20)
+                // By turns, so that the clock's ups and downs fall on all three alike.
+                var took = [[Double]](repeating: [], count: 3)
+                for _ in 0..<40 {
+                    for k in 0..<3 {
+                        plain = k == 1
+                        presenter.skipMech = k == 2 ? m.id : nil
+                        render()
+                        took[k].append(render())
+                    }
+                }
+                plain = false
                 presenter.skipMech = nil
                 render()
-                print(String(format: "%@  GPU %.2f ms, %.2f without it", "\(name)_\(view)".padding(toLength: 20, withPad: " ", startingAt: 0), with, without))
+                let mid = took.map { $0.sorted()[$0.count / 2] }
+                print(String(format: "%@  GPU %.2f ms, %.2f undressed, %.2f without it", "\(name)_\(view)".padding(toLength: 20, withPad: " ", startingAt: 0), mid[0], mid[1], mid[2]))
             }
             let h = m.spec.height, base = m.pos
             let p = game.drawnPose(of: m)

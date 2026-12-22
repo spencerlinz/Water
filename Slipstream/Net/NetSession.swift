@@ -1322,6 +1322,7 @@ extension UserCmd {
         drop = b.contains(.drop)
         grenade = b.contains(.grenade)
         impactFuse = b.contains(.impactFuse)
+        shoulderView = b.contains(.shoulderView)
         flash = b.contains(.flash)
         smoke = b.contains(.smoke)
         grapple = b.contains(.grapple)
@@ -1360,6 +1361,7 @@ extension NetCommand {
         if c.drop { b.insert(.drop) }
         if c.grenade { b.insert(.grenade) }
         if c.impactFuse { b.insert(.impactFuse) }
+        if c.shoulderView { b.insert(.shoulderView) }
         if c.flash { b.insert(.flash) }
         if c.smoke { b.insert(.smoke) }
         if c.grapple { b.insert(.grapple) }

@@ -671,6 +671,11 @@ swaps it in, restarts and rejoins (Strike's README, "Updating a friend's game fr
 checks; Slipstream's are the same with its own key). Friends need one copy from this version on, installed by hand,
 before updates can reach them.
 
+**First or third person.** A mech is piloted from its cockpit and the anti-mech suit worn through its own eyes. Settings
+has MECH VIEW and SUIT VIEW to see either from over the shoulder instead. From there the guns aim down that view, so the
+crosshair is where they shoot. SYLVARA's scope, PHASM's sights, the suit's gun sights and the climb into a mech are still
+seen from inside. `Slipstream --view-shots <dir>` checks both views of the suit and every mech.
+
 ### Pinging, the compass and name tags
 
 A squad talks without voice the way Apex made standard. **Tap the ping key** (Z, or the middle mouse button while

@@ -1071,6 +1071,8 @@ final class Game {
     /// One soldier, one command. On a client this is prediction, and only the host's objective logic counts.
     func simulate(_ s: Soldier, cmd: inout UserCmd, dt: Float) {
         takePing(s, &cmd)
+        // Up here: a pilot's step ends early.
+        if isHuman(s) { s.shoulderView = cmd.shoulderView }
         s.yaw = cmd.yaw
         s.pitch = cmd.pitch
         if phase == .freeze {

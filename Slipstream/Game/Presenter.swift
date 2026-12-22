@@ -326,6 +326,11 @@ final class Presenter {
     private weak var recoilViewer: Soldier?
     /// When set, the camera follows this soldier in first person even if the game is on autopilot.
     var viewedFirstPerson = true
+    /// The player's choice of view while piloting a mech, and in the anti-mech suit (`ControlSettings`).
+    var mechThirdPerson = false
+    var suitThirdPerson = false
+    /// How far off what the suit's third-person view is turned onto, eased.
+    var suitAimDistance: Float = 30
     /// The gun and arms in first person; off for pictures that look at someone else (`--suit-shots`).
     var showViewModel = true
 
@@ -2384,7 +2389,21 @@ final class Presenter {
             let feel = mechFeel(m, dt: dt)
             yaw = pilotYaw
             pitch = pilotPitch
-            if theirs {
+            // Their own view from behind, if they chose it: not while being lifted in or out, nor through SYLVARA's
+            // scope or down PHASM's sights, which are looked through from the seat.
+            let behind = pilot === player && mechThirdPerson && !Game.boarding(m) && !(m.isSylvara && pilot.scoped)
+                && !(m.isPhasm && m.phasm.ads > 0.01)
+            if behind {
+                boardFrom = nil
+                let back = game.mechEyeBack(pivot: v.pivot, forward: v.forward, back: m.spec.viewBack + feel.back)
+                eye = v.pivot - v.forward * back + float3(0, feel.up, 0)
+                if back < m.spec.radius * 3, m.holds(eye, game.pose(of: m), margin: 0.3) { hiddenMech = m.id }
+                if abs(feel.up) > 1e-4 || abs(feel.back) > 1e-4 {
+                    let aim = v.pivot + v.forward * Swift.max(8, length(game.mechAim(m) - v.pivot))
+                    pitch = asin(simd_clamp(normalize(aim - eye).y, -1, 1))
+                }
+                viewer = nil
+            } else if theirs {
                 var p = game.pose(of: m)
                 var boarding: MechBoarding?
                 if Game.boarding(m) {
@@ -2424,7 +2443,7 @@ final class Presenter {
             firstPerson = false
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
             // From the seat, wider: the cab's glass wraps round the pilot, and a narrow view out of it felt like a tube.
-            if theirs { targetFov = Swift.min(100, targetFov + Presenter.cockpitWiden) }
+            if theirs && !behind { targetFov = Swift.min(100, targetFov + Presenter.cockpitWiden) }
             targetFov += speedFov
             // SYLVARA's scope (the sights key): four times closer, from its eyepiece, looking straight at where the shot
             // would land, so the middle of the reticle is the shot; SYLVARA itself out of the way.
@@ -2456,10 +2475,11 @@ final class Presenter {
                 targetFov += (zoomed - targetFov) * a
             }
         } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil,
-                  v.suitHeld || !(v === player || spectateView == .firstPerson) {
+                  v.suitHeld || (v === player && suitThirdPerson && !v.scoped) || !(v === player || spectateView == .firstPerson) {
             // In the anti-mech suit with the pair or the katana: through their own eyes, their own arms in front of them,
             // their head not drawn. (Any other gun is held as it is out of the suit, below.) Watched over their shoulder (a spectator's third person), from behind and up, further back the faster.
-            let theirs = v === player || spectateView == .firstPerson
+            let behind = v === player && suitThirdPerson && !v.scoped
+            let theirs = !behind && (v === player || spectateView == .firstPerson)
             eye = suitCamera(v, dt: dt, ownEyes: theirs)
             if theirs { headless = v.id }
             // The sidearm's recoil climbs into the view, as from the hip out of the suit.
@@ -2469,6 +2489,13 @@ final class Presenter {
             yaw = v.yaw + (theirs ? shownRecoil.x : 0)
             pitch = v.pitch + (theirs ? shownRecoil.y : 0)
             if theirs { easeSuitEye(v, eye: &eye, dt: dt) }
+            if behind {
+                // The camera is off to the side of their aim: turned onto what they are aiming at, so the crosshair
+                // is on it.
+                let d = normalize(suitAimPoint(v, dt: dt) - eye)
+                yaw = atan2(-d.x, -d.z)
+                pitch = asin(simd_clamp(d.y, -0.999, 0.999))
+            }
             firstPerson = false
             adsPose = 0
             speedFov = damp(speedFov, saturate((length(v.vel) - 9) / 20) * 9 * speedFovScale, 5, dt)

@@ -169,6 +169,21 @@ extension Presenter {
         return pivot - fwd * back
     }
 
+    /// What a suit's wearer is aiming at, from their eyes: the first thing in the way, never nearer than a few metres
+    /// (the view would swing round right beside it), its distance eased so passing an edge doesn't jerk the view.
+    func suitAimPoint(_ v: Soldier, dt: Float) -> float3 {
+        let from = v.viewEye, dir = viewForward(yaw: v.yaw, pitch: v.pitch)
+        var best = game.world.shotCast(origin: from, dir: dir, maxT: 200)?.t ?? 200
+        for t in game.soldiers where t !== v && t.alive && t.mechID == nil && !t.kit.aboard {
+            if let (d, _) = game.hitTest(t, origin: from, dir: dir, maxT: best) { best = d }
+        }
+        for m in game.mechs where m.landed {
+            if let d = game.mechHit(m, origin: from, dir: dir, maxT: best) { best = d }
+        }
+        suitAimDistance = damp(suitAimDistance, Swift.max(best, 5), 14, dt)
+        return from + dir * suitAimDistance
+    }
+
     // MARK: the pose
 
     /// Both arms out with a gun each, the way they aim: their sidearm in the left fist, the rocket pistol in the right, both

@@ -2121,6 +2121,7 @@ final class GameView: MTKView, MTKViewDelegate {
         dropPressed = false
         cmd.grenade = grenadePressed
         cmd.impactFuse = controls.grenadeImpact
+        cmd.shoulderView = controls.mechThirdPerson
         grenadePressed = false
         cmd.flash = flashPressed
         flashPressed = false
@@ -2469,6 +2470,8 @@ final class GameView: MTKView, MTKViewDelegate {
             presenter.suitShowcases = buyCenter.suitShowcases()
         }
         let f = renderFrameData
+        presenter.mechThirdPerson = controls.mechThirdPerson
+        presenter.suitThirdPerson = controls.suitThirdPerson
         presenter.buildFrame(f, dt: screen == .paused ? 0 : dt)
         hud.spectate = presenter.spectateStatus
         // A flashbang close by leaves the player all but deaf for a few seconds.
@@ -3821,6 +3824,16 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, "SPECTATE VIEW: \(presenter.spectateMode.title.uppercased())", x: midX, y: my, w: midW, h: 32, size: 15) {
             presenter.spectateMode = presenter.spectateMode.next
             saveSpectateMode()
+        }
+        my += 40
+        // How they see their own mech or anti-mech suit: through their own eyes, or from over the shoulder.
+        if button(ui, "MECH VIEW: \(controls.mechThirdPerson ? "3RD" : "1ST")", x: midX, y: my, w: halfMid, h: 32, size: 15) {
+            controls.mechThirdPersonOn = controls.mechThirdPerson ? nil : true
+            saveControls()
+        }
+        if button(ui, "SUIT VIEW: \(controls.suitThirdPerson ? "3RD" : "1ST")", x: midX + halfMid + 8, y: my, w: halfMid, h: 32, size: 15) {
+            controls.suitThirdPersonOn = controls.suitThirdPerson ? nil : true
+            saveControls()
         }
         my += 40
         if button(ui, "CHAT: \(chatVisible ? "ON" : "OFF")", x: midX, y: my, w: halfMid, h: 32, size: 15) { setChatVisible(!chatVisible) }

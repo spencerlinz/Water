@@ -199,6 +199,8 @@ struct NetCommand: Equatable {
         static let lightSwitch = Buttons(rawValue: 1 << 18)
         /// Their frags go off on what they hit (`UserCmd.impactFuse`).
         static let impactFuse = Buttons(rawValue: 1 << 19)
+        /// They pilot from over the shoulder (`UserCmd.shoulderView`). An older host ignores it.
+        static let shoulderView = Buttons(rawValue: 1 << 20)
     }
 
     var seq: UInt32 = 0

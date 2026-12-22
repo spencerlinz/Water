@@ -386,6 +386,8 @@ final class Mech {
     /// How much of the reach out from its hull to the shoulder its pilot's view turns about there is room for, 0 to 1
     /// (`Game.fitView`): less with a wall at that shoulder or a ceiling over it.
     var viewRoom: Float = 1
+    /// Its pilot looks from over its shoulder (`Soldier.shoulderView`), so the view and its guns' aim turn about that.
+    var shoulderView = false
     /// How far its hull is bowed after its pilot's look down, radians: about half as far as they look (`nodWanted`), so
     /// they see the street under them past the dash, and a little more of the dash too. Eased (`Game.turnFeet`).
     var nod: Float = 0
@@ -956,6 +958,15 @@ final class Mech {
     static func viewReach(of m: Mech, yaw: Float) -> float3 {
         let sp = m.spec
         // The cockpit, turned with the hull (not its walk's sway: that's for the eye, `Presenter`).
+        if m.shoulderView {
+            // Piloted from behind: the view turns about the hull's right shoulder instead of the seat.
+            let side = float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+            if m.isPhasm {
+                let k = phasmLowK(m)
+                return float3(0, sp.viewUp * (1 - k) + 1.6 * k, 0) + m.phasm.shownNormal * (3.6 * k) + side
+            }
+            return float3(0, sp.viewUp, 0) + side
+        }
         let c = sp.cockpit
         let seat = float3(c.x * cos(yaw) + c.z * sin(yaw), c.y, -c.x * sin(yaw) + c.z * cos(yaw))
         if m.isPhasm {
@@ -1876,6 +1887,7 @@ extension Game {
     /// drawn is in the way: a wall at that shoulder, a ceiling over it. It comes in at once as something comes nearer
     /// and eases out again once it clears. Each step, on the host and on clients.
     func fitView(_ m: Mech, dt: Float) {
+        m.shoulderView = m.pilot.flatMap { id in soldiers.first { $0.id == id } }?.shoulderView ?? false
         let root = Mech.viewRoot(of: m)
         let reach = Mech.viewReach(of: m, yaw: m.yaw)
         let len = length(reach)

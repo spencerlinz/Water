@@ -309,6 +309,12 @@ struct ControlSettings: Codable, Equatable {
     /// 0 off, 1 low, 2 normal, 3 strong.
     var aimAssistLevel = 2
     var invertY = false
+    /// The view while piloting a mech, and while in the anti-mech suit: from behind, over the shoulder, instead of
+    /// through their own eyes (optional, so settings saved before there was a choice still load).
+    var mechThirdPersonOn: Bool?
+    var mechThirdPerson: Bool { mechThirdPersonOn == true }
+    var suitThirdPersonOn: Bool?
+    var suitThirdPerson: Bool { suitThirdPersonOn == true }
     /// Sprint stays on after a press, until they stop moving forward, crouch or press it again. Optional so that
     /// settings saved before it existed still load.
     var toggleSprintOn: Bool?

@@ -585,6 +585,8 @@ struct UserCmd {
     /// The player's grenade setting (`ControlSettings.grenadeImpact`): their frags go off on what they first hit, not on
     /// the fuse. Sent with every command, so the host throws theirs as they set it.
     var impactFuse = false
+    /// The player pilots from over the shoulder (`ControlSettings.mechThirdPerson`): their guns aim down that view.
+    var shoulderView = false
     /// Throw a flashbang, or with none a smoke. The grenade button throws one too, once there is no frag left to throw.
     var flash = false
     /// Throw a smoke grenade (`Smoke.swift`).
@@ -831,6 +833,8 @@ final class Soldier {
     var grenadeTarget: float3?
     /// The fuse their frags are thrown with: on what they first hit, or on time (`UserCmd.impactFuse`).
     var impactFuse = false
+    /// Their mech view is over the shoulder (`UserCmd.shoulderView`).
+    var shoulderView = false
     /// Whether they carry a sidearm. Without one `sidearm` only remembers the last; with no gun at all they have the knife
     /// in hand (`knifeOnly`).
     var hasSidearm = true

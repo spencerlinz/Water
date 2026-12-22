@@ -762,6 +762,18 @@ terrain including scenery beyond the play area), laid out roughly as the real ci
   the river.
 - **Mueller** in the northeast: the old airport's apron, a hangar and the control tower.
 
+The land is made first (`Game/Maps/AustinGround.swift`): a valley with the river along the bottom. Congress climbs 27 m
+from the lake to a brow at Sixth Street, dips at Eighth, climbs 33 m more to the Capitol, and past the campus goes on up
+to Hyde Park, 90 m over the lake; the cross streets fall away on both sides to Shoal Creek and Waller Creek, open draws
+through the grid with a culvert under every street. The east side is a ridge over the interstate and, past the railway,
+a long hillside up to 110 m; South Congress goes up over three hills to 106 m; Tarrytown and Barton Hills climb to an
+escarpment by MoPac; and ranges of hills stand all round past the edge of the map. Every street is then cut and filled into that along its own line, at most 14.5% in the city (24% in the western
+hills), level from kerb to kerb, and the blocks go up and down with the streets round them. Rows of lots step up the
+hillsides with banks, garden walls or, where it is two storeys and more, bluffs of bare rock between them, and public
+steps up those (`Game/Maps/AustinCreeks.swift`). Buildings stand on plinths, with garage doors where the plinth is a
+storey tall and steps down along the wall (`Game/BuildingBase.swift`), and parked
+cars lean with the street (`Game/PropLean.swift`).
+
 Mid-rises, shops, houses, the Capitol, the UT Main Building and the Mueller hangar can be entered: floors,
 switchback stairs, door and window openings, inner walls with doorways, furniture, and loot on every floor and on
 roofs. Downtown towers are solid apart from their roofs, which 11 zip lines and 10 jump towers reach (tower to tower,

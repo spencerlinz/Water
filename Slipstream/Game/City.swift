@@ -274,6 +274,8 @@ struct CityProp {
     var flags: UInt8 = 0
     /// Why it may be walked through, when it may: otherwise it collides as its shape (`CityModel.addCollision`).
     var walk: WalkThrough?
+    /// Its pitch and roll, for a car on a hill (`PropLean.swift`).
+    var tilt = SIMD2<Float>(0, 0)
 
     static let interior: UInt8 = 1
     /// Car paints, linear RGB: white, silver, graphite, black, red, blue, green, tan, yellow, orange, maroon, sky blue,
@@ -919,6 +921,7 @@ extension CityModel {
         let p = props[i]
         let name = propModels[Int(p.model)]
         if CityModel.scanned[name] != nil { return nil }
+        if p.tilt != .zero { return leaningProp(p, CityModel.localShape(name)) }
         let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
         return CityModel.localShape(name).map { pr in
             Prism(points: pr.points.map { let w = m.transformPoint(float3($0.x, 0, $0.y)); return float2(w.x, w.z) },
@@ -938,7 +941,7 @@ extension CityModel {
             let pitch = RockSeat.tilt(name, p.position.x, p.position.z, yaw: p.yaw, scale: p.scale) { self.groundAt($0, $1) }
             m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(rotationX: pitch) * float4x4(scale: float3(repeating: p.scale))
         } else {
-            m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
+            m = float4x4(translation: p.position) * p.turn * float4x4(scale: p.stretch * p.scale)
         }
         guard !local.isEmpty else { return nil }
         var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo

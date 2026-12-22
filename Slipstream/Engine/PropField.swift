@@ -212,7 +212,7 @@ final class PropField {
             let elsewhere = PropField.drawnElsewhere.contains(k.name)
             let stretch = p.stretch
             let s3 = stretch * p.scale
-            let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: s3)
+            let m = float4x4(translation: p.position) * p.turn * float4x4(scale: s3)
             let smax = Swift.max(s3.x, Swift.max(s3.y, s3.z))
             let interior = p.flags & CityProp.interior != 0
             let r = k.radius * smax

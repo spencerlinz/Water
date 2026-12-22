@@ -293,7 +293,7 @@ private final class EastSidePlan {
                 let c = wall.world(-4.8, 0.8)
                 _ = KitKitchen.arrangePatioDining(ctx, x: c.x, z: c.z, width: 6.0, depth: 5.0, turn: turn)
             case .tienda, .vintage, .records:
-                let q = wall.moved(4.6, 0.4)
+                let q = wall.moved(4.6, 0.4).grounded()
                 _ = KitShop.arrangeStorefront(q, width: 5, style: kind == .tienda ? 0 : (kind == .vintage ? 1 : 2), brand: brand)
             case .autoShop:
                 let c = wall.world(4.5, 1.0)
@@ -417,7 +417,7 @@ private final class EastSidePlan {
                 for _ in 0..<(isWarehouse ? 3 : 2) {
                     let u = rng.chance(0.5) ? rng.range(2.4, 6.5) : -rng.range(2.4, 6.5)
                     let v = rng.range(0.7, 2.2)
-                    let spot = base.moved(u, v)
+                    let spot = base.moved(u, v).grounded()
                     if isWarehouse {
                         switch rng.int(5) {
                         case 0: if spot.reserve(-0.4, 0.4, -0.4, 0.4, gap: 0.3) { spot.prop("Barrel_01", 0, 0, solid: float3(0.56, 0.88, 0.56)) }

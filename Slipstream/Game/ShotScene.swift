@@ -638,7 +638,7 @@ extension ShotScene {
                 key = "scan:" + scan
                 make = { ShapeReader.scan(scan) }
             } else {
-                m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
+                m = float4x4(translation: p.position) * p.turn * float4x4(scale: p.stretch * p.scale)
                 key = "model:" + name
                 make = { ShapeReader.model(name) }
             }

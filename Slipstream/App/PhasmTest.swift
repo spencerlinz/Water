@@ -141,10 +141,7 @@ enum PhasmTest {
             }
             return t
         }
-        let station = r.stations.first { st in
-            let out = float3(sin(st.yaw), 0, cos(st.yaw))
-            return world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: out, maxT: 40) == nil
-        } ?? r.stations[0]
+        let station = LevelGround.stations(r, world).first { LevelGround.open(world, $0) } ?? r.stations[0]
 
         // MARK: buying
 
@@ -225,7 +222,7 @@ enum PhasmTest {
 
         // Open ground to work on: the first station with a long clear way from it.
         var field: (at: float3, yaw: Float)?
-        for st in r.stations where field == nil {
+        for st in LevelGround.stations(r, world) where field == nil {
             for d in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] where field == nil {
                 let p = st.pos + d * 25
                 if !game.mechBlocked(p, m.spec), let y = lane(from: p, length: 90) { field = (p, y) }

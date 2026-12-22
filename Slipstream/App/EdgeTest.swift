@@ -448,7 +448,11 @@ enum EdgeTest {
                 let got = dot(rig.s.pos - f.start, f.along) - from
                 result.metres += Swift.max(got, 0)
                 result.seconds += time
-                if !ended && dot(rig.s.pos - f.start, f.along) < to - 0.3 { result.stuck += 1 }
+                if !ended && dot(rig.s.pos - f.start, f.along) < to - 0.3 {
+                    result.stuck += 1
+                    let what = pending.last.map { String(format: "%@, %.2f m out, top %.2f m", $0.what, $0.proud, $0.top - $0.at.y) } ?? "no stop"
+                    print(String(format: "  stuck at (%.1f, %.1f, %.1f): ", rig.s.pos.x, rig.s.pos.y, rig.s.pos.z) + what)
+                }
                 let sorted = speeds.sorted()
                 let free = sorted.isEmpty ? 0 : sorted[sorted.count * 9 / 10]
                 if free > 1 { result.slowSeconds += Float(speeds.dropFirst(36).filter { $0 < free * 0.5 }.count) / 60 }

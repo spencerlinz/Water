@@ -347,8 +347,8 @@ private final class S02Plan {
             KitRooftop.bladeSign(gb, height: 0.9, color: Int(r.id) % 7)
             // A door podium and a rope line along the wall.
             let q = KitStreet.sidewalkSpot(ctx, p.x, p.y, turn: t)
-            if KitNightlife.doorPodium(q.moved(2.9, 0.2)) {
-                KitNightlife.velvetRope(q.moved(6.0, 0.9), length: 3)
+            if KitNightlife.doorPodium(q.moved(2.9, 0.2).grounded()) {
+                KitNightlife.velvetRope(q.moved(6.0, 0.9).grounded(), length: 3)
             }
         }
     }

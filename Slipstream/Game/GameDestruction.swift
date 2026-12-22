@@ -161,7 +161,7 @@ extension Game {
         let p = city.props[Int(prop)]
         let base = p.position.y
         let f = Game.wreckFlatten
-        let model = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
+        let model = float4x4(translation: p.position) * p.turn * float4x4(scale: p.stretch * p.scale)
         let flat = float4x4(translation: float3(0, base, 0)) * float4x4(scale: float3(1, f, 1)) * float4x4(translation: float3(0, -base, 0)) * model
         for i in car.solids where Int(i) < world.solids.count {
             let b = world.solids[Int(i)]

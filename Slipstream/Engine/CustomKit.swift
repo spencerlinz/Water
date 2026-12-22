@@ -463,6 +463,7 @@ final class CustomKit {
             mat.normalStrength = m.normal == nil ? 0 : 1
             mat.specular = m.specular ?? 1
             mat.subsurface = m.subsurface ?? 0
+            mat.people = PeopleMaterial.of(sub.kind)
             var part = OutfitPart(material: mat, tint: tint, start: sub.start, count: sub.count, alphaCut: m.alphaCut,
                                   twoSided: m.twoSided, castsShadow: m.castsShadow)
             part.hair = hair

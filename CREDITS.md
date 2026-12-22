@@ -128,7 +128,13 @@ occlusion. It also paints each character's MakeHuman brows and lashes, and stubb
 (`Assets/human/textures/skin_*.jpg`).
 
 The first-person arms are cut from the same MakeHuman bodies by `Tools/blender/build_fp_arms.py`, which also makes
-their gloves, glove textures, sleeves, cuffs and the ripstop cloth texture.
+their gloves, glove textures, sleeves and cuffs, and paints the sleeves' folds, seams, patches and dirt.
+
+The eight characters as the game draws them (`Assets/human/{rook,sable,kade,varga,hale,mina,osei,reyes}*.bin`,
+`Assets/human/textures/hd_<name>_*`) are built by `Tools/blender/build_operator.py -- --id <name>`, each to its own entry in
+`Tools/blender/people_styles.py`: MakeHuman's CC0 bodies, faces, skins, eyes, hair, boots and trousers, with everything
+else (shirts, carriers, pouches, packs, helmets, headsets, hats, balaclava, scarves, patches, camouflage, folds, wear and
+baked occlusion) original work, CC0. Their meshes are kept packed small (`Tools/human_bin.py`).
 
 To re-download and rebuild everything: `python3 -I Tools/fetch_assets.py`, then
 `python3 -I Tools/convert_assets.py`, then download the Universal Animation Library from the page above (itch.io,

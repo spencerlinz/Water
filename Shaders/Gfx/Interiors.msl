@@ -311,6 +311,37 @@ static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float ro
     return o;
 }
 
+// What the light in a room (all but the sun, the street and gun lights) makes of a surface.
+static float3 roomGlow(thread const RoomLight &room, float3 diffuseColor, float3 F0, float spec, float rough, float NoV, float3 N, float3 V) {
+    float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
+    float2 ab = float2(-1.04, 1.04) * (min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y) + r.zw;
+    return diffuseColor * room.ambient + room.env * (F0 * ab.x + ab.y * spec)
+        + brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.16), F0, float3(0.0), spec);
+}
+
+// A building's own floors, walls, ceilings, stairs and dressing, lit: `shadeWorld` with nothing of the open air in it.
+static float3 roomShade(float3 albedo, float rough, float metal, float specular, float occl, float3 emit, float3 N, float3 world, float3 Ng,
+                        constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap) {
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    RoomLight room = roomLight(world, Ng, N, V, rough, false, frame, sky);
+    if (room.k <= 0.0) room.ambient = skyAmbient(N, sky) * frame.ambient * 0.5;
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);
+    float3 F0 = mix(float3(0.04 * specular), albedo, metal);
+    float3 diffuseColor = albedo * (1.0 - metal);
+    float spec = mix(specular, 1.0, metal);
+    float3 color = roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V) * occl;
+    // The sun, where some of the sky is seen from; and the street's lamps.
+    if (room.open > 0.0) {
+        if (dot(N, frame.sunDir) > 0.0)
+            color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadowAt(world, Ng, frame.sunDir, camDist, frame, shadowMap);
+        if (frame.lampInfo.x > 0.0 && room.open > 0.01) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl * room.open;
+    }
+    if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
+    return applyFog(color, world, camDist, frame) + emit * (1.0 - fogAmount(world, camDist, frame));
+}
+
 // ------------------------------------------------------------------ finishes
 
 struct RoomLook {
@@ -917,7 +948,7 @@ static float roomExit(float2 uv) {
 // (`stampThing`, InteriorDressing.swift).
 static bool roomFinish(float3 world, float3 Ng, float2 uv, float2 piece, uint mat, uint paint, uint what, float3 dye, constant FrameUniforms &frame,
                        thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
-                       thread float &occl, thread float3 &emit) {
+                       thread float &occl, thread float3 &emit, thread float &nook) {
     float3 dpx = dfdx(world), dpy = dfdy(world);
     float2 dux = dfdx(uv), duy = dfdy(uv);
     bool dressing = piece.x < -1.5;
@@ -1008,6 +1039,9 @@ static bool roomFinish(float3 world, float3 Ng, float2 uv, float2 piece, uint ma
         float s = xWall ? world.x - b.inner.x : world.z - b.inner.y;
         float2 dx = float2(xWall ? dpx.x : dpx.z, -dpx.y), dy = float2(xWall ? dpy.x : dpy.z, -dpy.y);
         bool outer = r.edge > 0.044 && r.edge < 0.056 && dot(Ng, r.side == 0 ? float3(0, 0, 1) : (r.side == 1 ? float3(0, 0, -1) : (r.side == 2 ? float3(1, 0, 0) : float3(-1, 0, 0)))) > 0.9;
+        // (A post that stands in the corner of two walls is papered or painted as they are.)
+        float2 post = min(l, r.size - l);
+        outer = outer || ((what & 3u) == 0u && max(post.x, post.y) < 0.3);
         bool part = divided && !outer && l.x > span.x - 0.06 && l.x < span.y + 0.06 && abs(abs(l.y - mid) - 0.13) < 0.006 && abs(Nl.y) > 0.9;
         bool jamb = divided && !outer && !part && abs(Nl.x) > 0.9 && abs(l.y - mid) < 0.081 && l.x > span.x - 0.1 && l.x < span.y + 0.1;
         T = xWall ? float3(1, 0, 0) : float3(0, 0, 1);
@@ -1036,8 +1070,8 @@ static bool roomFinish(float3 world, float3 Ng, float2 uv, float2 piece, uint ma
             }
             // (Bare brick, stone or boards: never a skim of old plaster.)
             if (keep && (mat == 8u || mat == 9u || mat == 12u || mat == 13u || mat == 14u || mat == 21u)) {
-                occl *= corner;
-                return true;
+                nook = corner;
+                return false;
             }
             o.occl *= corner;
         } else if (jamb) {

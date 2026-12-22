@@ -13,7 +13,7 @@ import simd
 /// theirs.
 final class InteriorField {
     /// Off to see the city as it was (the tools' before pictures).
-    static let off = ProcessInfo.processInfo.environment["SLIPSTREAM_OLD_ROOMS"] != nil
+    static var off = ProcessInfo.processInfo.environment["SLIPSTREAM_OLD_ROOMS"] != nil
 
     let interiors: Interiors
     private let squares: MTLBuffer, buildings: MTLBuffer, floors: MTLBuffer, cells: MTLBuffer

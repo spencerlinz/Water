@@ -6,10 +6,19 @@ import simd
 /// two others standing in the room, one six metres off and one across it. By day, at sunset, by night and under cloud
 /// (`NN_<room>_<weather>.png`). For looking at the light on people and guns indoors (`roomLight`, Interiors.msl), and prints
 /// how much each of the two stands out: the difference in brightness between them and what is right behind them, from two
-/// pictures, with them there and without. With `gpu` after the directory: no pictures, the GPU time of each room at each
-/// step of the graphics slider instead.
+/// pictures, with them there and without. With `gpu` after the directory: no pictures, the GPU time of each room and of a
+/// street at each step of the graphics slider instead, with rooms as they are and as they were (`InteriorField.off`).
 enum RoomShots {
     static func run(directory: String, timing: Bool = false) {
+        guard timing else { return shoot(directory: directory, timing: false) }
+        for old in [true, false] {
+            InteriorField.off = old
+            print(old ? "== rooms as they were" : "== rooms")
+            autoreleasepool { shoot(directory: directory, timing: true) }
+        }
+    }
+
+    private static func shoot(directory: String, timing: Bool) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let map = GameMap(id: .austin)
@@ -47,6 +56,33 @@ enum RoomShots {
             return stride(from: 0, to: px.count - 3, by: 4).map { (Float(px[$0]) * 0.114 + Float(px[$0 + 1]) * 0.587 + Float(px[$0 + 2]) * 0.299) }
         }
         let rooms: [(RoomKind, Int, Int)] = [(.office, 1, 1), (.home, 4, 1), (.bar, 1, 0), (.warehouse, 1, 0), (.shop, 2, 0), (.lobby, 1, 0)]
+        /// The median GPU time, in milliseconds, from where the camera is at each step.
+        func times() -> String {
+            var line = ""
+            for step in (0...GraphicsQuality.top).reversed() {
+                renderer.quality = .preset(step)
+                var all: [Double] = []
+                for k in 0..<240 {
+                    presenter.buildFrame(frame, dt: 1 / 60)
+                    guard render() else { return line }
+                    if k >= 40 { all.append(gpu) }
+                }
+                line += String(format: "  step %d: %.2f ms", step, all.sorted()[all.count / 2])
+            }
+            renderer.quality = .preset(GraphicsQuality.top)
+            return line
+        }
+        if timing {
+            let eye = float3(-4, map.world.groundHeight(at: float3(-4, 500, 170)) + 1.65, 170)
+            me.pos = eye - float3(0, 1.65, 0)
+            (me.yaw, me.pitch) = FrameBench.look(from: eye, at: float3(0, 45, -790))
+            for k in 0..<700 {
+                presenter.buildFrame(frame, dt: 1 / 60)
+                guard render() else { return }
+                if k > 60 && ws.isSettled && ws.stats.fallbacks == 0 { break }
+            }
+            print("00_street                 " + times())
+        }
         var shot = 0
         for (kind, n, floor) in rooms {
             guard let (eye, at) = InteriorBuilding.corner(of: kind, n, floor: floor, in: map.city) else { continue }
@@ -70,7 +106,7 @@ enum RoomShots {
                 var seen: [[Float]] = []
                 for here in [false, true] {
                     for (k, o) in others.enumerated() {
-                        let p = float3(eye.x, feet, eye.z) + ahead * (k == 0 ? 5.5 : 12) + right * (k == 0 ? 1.4 : -1.0)
+                        let p = float3(eye.x, feet, eye.z) + ahead * (k == 0 ? 5.5 : 12) + right * (k == 0 ? -1.3 : -0.5)
                         o.pos = here ? p : float3(5000, 0, 5000)
                         o.vel = .zero
                         o.yaw = me.yaw + (k == 0 ? 2.6 : 3.6)
@@ -87,27 +123,15 @@ enum RoomShots {
                 shot += 1
                 let name = "\(String(format: "%02d", shot))_\(kind)_\(weather.key)"
                 if timing {
-                    var line = name.padding(toLength: 26, withPad: " ", startingAt: 0)
-                    for step in (0...GraphicsQuality.top).reversed() {
-                        renderer.quality = .preset(step)
-                        var times: [Double] = []
-                        for k in 0..<130 {
-                            presenter.buildFrame(frame, dt: 1 / 60)
-                            guard render() else { return }
-                            if k >= 40 { times.append(gpu) }
-                        }
-                        line += String(format: "  step %d: %.2f ms", step, times.sorted()[times.count / 2])
-                    }
-                    renderer.quality = .preset(GraphicsQuality.top)
-                    print(line)
+                    print(name.padding(toLength: 26, withPad: " ", startingAt: 0) + times())
                     continue
                 }
                 renderer.savePNG(to: "\(directory)/\(name).png")
                 // Where the picture changed, away from the gun: the people. How bright they and what they hide are.
                 var with: Float = 0, without: Float = 0, off: Float = 0, count: Float = 0
                 if seen[0].count == W * H, seen[1].count == W * H {
-                    for y in (H / 4)..<(H * 3 / 4) {
-                        for x in (W / 4)..<(W * 3 / 4) {
+                    for y in (H / 4)..<(H * 3 / 5) {
+                        for x in (W / 4)..<(W * 53 / 100) {
                             let i = y * W + x, a = seen[1][i], b = seen[0][i]
                             if abs(a - b) < 3 { continue }
                             with += a; without += b; off += abs(a - b); count += 1

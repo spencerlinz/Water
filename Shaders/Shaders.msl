@@ -1231,6 +1231,7 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl * room.open;
     if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
+    if (room.k > 0.0) return applyFog(color + roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V) * occl, world, camDist, frame);
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += diffuseColor * ambient * skyVis * occl;
     float3 R = reflect(-V, N);
@@ -1243,11 +1244,6 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float4 r = rough * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
     float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
-    if (room.k > 0.0) {
-        color += (diffuseColor * room.ambient + room.env * (F0 * ab.x + ab.y * spec)) * occl;
-        color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.16), F0, float3(0.0), spec) * occl;
-        return applyFog(color, world, camDist, frame);
-    }
     color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * max(skyVis, 0.35) * occl;
     return applyFog(color, world, camDist, frame);
 }
@@ -1599,6 +1595,21 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     uint fac = (in.info >> 16) & 0xFFu;
     float3 Ng = normalize(in.normal);
     bool side = abs(Ng.y) < 0.5;
+    float nook = 1.0;
+    if ((fac & 15u) == 0u) {
+        // The inside of a building has finishes and light of its own (Gfx/Interiors.msl).
+        float3 albedo, N, emit = float3(0.0);
+        float rough, metal, specular, occl;
+        if (roomFinish(in.world, Ng, in.uv, in.facade, mat, tint, fac >> 4, city.tint[tint].rgb, frame, albedo, N, rough, metal, specular, occl, emit, nook)) {
+            wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
+            if (soot > 0.0) {
+                scorch(albedo, rough, specular, soot);
+                emit *= 1.0 - soot;
+            }
+            if (burnt > 0.0) emit += emberGlow(in.world, frame.time) * burnt;
+            return float4(roomShade(albedo, rough, metal, specular, occl, emit, N, in.world, Ng, frame, sky, shadowMap), 1.0);
+        }
+    }
     float4 mp = city.mat[mat];
     float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
     float3 albedo = albedoArr.sample(linearRepeat, tuv, mat).rgb * city.tint[tint].rgb;
@@ -1612,7 +1623,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
 
     uint style = fac & 15u;
     float3 emit = float3(0.0);
-    if (style == 0u && roomFinish(in.world, Ng, in.uv, in.facade, mat, tint, fac >> 4, city.tint[tint].rgb, frame, albedo, N, rough, metal, specular, occl, emit)) in.facade.x = 0.0;
+    occl *= nook;
     if (style == 15u && side) {
         // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
         uint mask = fac >> 4;

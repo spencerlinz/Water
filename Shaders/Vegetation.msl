@@ -108,9 +108,9 @@ vertex VegOut veg_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                      texture2d<float> lodHeights [[texture(11)]]) {
     VegInstance I = inst[iid];
     VegOut o = vegTransform(verts[vid], I, mat, vf, frame.viewProj, groundShift(float2(I.r0.w, I.r2.w), gl, lodSizes, lodHeights));
-    // A tree by a house keeps its leaves out of the rooms.
+    // A tree by a house keeps its leaves and limbs out of the rooms (never its trunk, which stops people and bullets).
     RoomPoint r;
-    if (mat.kind == 1.0 && roomAt(o.world, 0.0, frame, r)) o.ao = -1.0;
+    if (mat.kind != 2.0 && (mat.kind == 1.0 || distance(o.world.xz, float2(I.r0.w, I.r2.w)) > 1.5) && roomAt(o.world, 0.25, frame, r)) o.ao = -1.0;
     return o;
 }
 

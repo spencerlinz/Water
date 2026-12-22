@@ -1820,7 +1820,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     street *= 1.0 - groundSteep(Ng);
     float3 acrossX = dfdx(in.world), acrossY = dfdy(in.world);
     if (wild > 0.0) {
-        GroundCover where = {city.coverOrigin, city.coverCell, city.tint[uint(city.ground[0].y)].rgb, city.tint[uint(city.ground[1].y)].rgb};
+        GroundCover where = {city.coverOrigin, city.coverCell, city.tint[uint(city.ground[0].y)].rgb, city.tint[uint(city.ground[1].y)].rgb, float3(0.86), float3(1.0)};
         GroundSurface g = naturalGround(in.world, acrossX, acrossY, Ng, 255u, frame, where, cover, groundA, groundB, groundNoise);
         s.albedo = mix(s.albedo, g.albedo, wild);
         s.arm.r = mix(s.arm.r, g.occl, wild);

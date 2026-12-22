@@ -24,12 +24,14 @@ struct GroundTap {
     float ao;
 };
 
-// Where the cover map lies, and the tints of the two grasses.
+// Where the cover map lies, and the tints of the two grasses, of dry earth and of rock.
 struct GroundCover {
     float2 origin;
     float cell;
     float3 turf;
     float3 dry;
+    float3 dust;
+    float3 stone;
 };
 
 struct GroundSurface {
@@ -155,7 +157,7 @@ static void groundPalette(uint type, float share, float4 n, float up, thread flo
         w[GL_TURF] += share;
         break;
     default: {     // grass, worn through to the soil here and there
-        float bare = a * smoothstep(0.52, 0.62, n.w) * 0.8;
+        float bare = smoothstep(0.60, 0.78, n.x) * smoothstep(0.50, 0.66, n.w) * 0.7;
         w[GL_TURF] += share * (1.0 - bare);
         w[GL_SOIL] += share * bare;
         break;
@@ -250,7 +252,7 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
         outside = any(c < 1.0) || any(c > size - 3.0);
         if (outside) {
             float wide = noise.sample(groundPlain, float2x2(0.98, 0.17, -0.17, 0.98) * p.xz / 1370.0 + 0.6).r;
-            brake = smoothstep(0.38, 0.58, wide * 0.55 + far.g * 0.60 - 0.07 + (mid.r - 0.5) * 0.25 + (near.g - 0.5) * 0.25);
+            brake = smoothstep(0.32, 0.62, wide * 0.55 + far.g * 0.60 - 0.07 + (mid.r - 0.5) * 0.45 + (near.g - 0.5) * 0.55);
             groundPalette(2u, brake, n, Ng.y, w);
             groundPalette(1u, 1.0 - brake, n, Ng.y, w);
         } else {
@@ -275,7 +277,7 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
                     }
                 }
             }
-            if (seen == 0u) {
+            if (total < 1e-3) {
                 // Nothing but paving round here: a strip of it run up a rock face, or a verge narrower than a square.
                 groundPalette(3u, 1.0, n, Ng.y, w);
             } else {
@@ -288,7 +290,13 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
 
     // Steep ground: rock, from about 37 degrees, sooner where a hard bed comes out of the hill, later on a soft one.
     GroundBed bed = groundBed(p.y, mid.g * 0.6 + far.r * 0.4);
-    float lean = Ng.y + (near.r - 0.5) * 0.16 + (mid.b - 0.5) * 0.10 - (bed.hard - 0.5) * 0.10;
+    // Roots hold a grassy bank together where bare earth would have gone.
+    float held = saturate(w[GL_TURF] * 0.10 + w[GL_DRY] * 0.05);
+    // At a rim the ground as drawn can be nearly level though its normal leans out with the face below: beds laid on that
+    // would be smeared along it.
+    float3 across = cross(dpx, dpy);
+    float drawn = abs(across.y) / max(length(across), 1e-9);
+    float lean = max(Ng.y, drawn - 0.05) + held + (near.r - 0.5) * 0.16 + (mid.b - 0.5) * 0.10 - (bed.hard - 0.5) * 0.10;
     float rock = smoothstep(0.80, 0.69, lean);
     // A hard bed's edge shows as a broken line of ledges and rubble along a gentler slope.
     float ledge = bed.hard * smoothstep(1.7, 0.5, bed.edge) * smoothstep(0.965, 0.90, Ng.y) * smoothstep(0.44, 0.58, mid.r) * (1.0 - rock);
@@ -384,7 +392,13 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
             // Straw, and green still at the root in the hollows.
             taps[k].c *= city.dry * mix(float3(0.88, 0.90, 0.84), float3(0.71, 0.76, 0.60), smoothstep(0.42, 0.70, mid.b * 0.6 + near.g * 0.4));
         } else if (l == GL_CALICHE) {
-            taps[k].c *= 0.86;
+            taps[k].c *= city.dust;
+        } else if (l == GL_PAVE) {
+            taps[k].c *= float3(0.86, 0.83, 0.77) * city.stone;
+        } else if (l == GL_CLIFF) {
+            taps[k].c *= city.stone * float3(0.98, 0.93, 0.84);
+        } else if (l == GL_GRAVEL) {
+            taps[k].c *= 1.12;
         } else if (l == GL_SOIL) {
             taps[k].c *= float3(0.94, 1.02, 1.10);
         }
@@ -392,7 +406,7 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
         best = max(best, score[k]);
     }
     float3 c = 0.0, grad = 0.0;
-    float rough = 0.0, ao = 0.0, sum = 0.0;
+    float rough = 0.0, ao = 0.0, sum = 1e-5;
     for (int k = 0; k < layers; ++k) {
         float m = max(score[k] - best + 0.16, 0.0);
         if (m <= 0.0) continue;
@@ -554,7 +568,7 @@ fragment float4 scene_ground_fs(SceneOut in [[stage_in]], constant FrameUniforms
         if (in.uv.x < clamp(ragged, 0.02, 1.2)) discard_fragment();
     }
     float3 Ng = normalize(in.normal);
-    GroundCover none = {float2(0.0), 1.0, what.turf.rgb, what.dry.rgb};
+    GroundCover none = {float2(0.0), 1.0, what.turf.rgb, what.dry.rgb, float3(0.52, 0.46, 0.39), float3(0.70, 0.72, 0.74)};     // darker, browner than Texas
     GroundSurface g = naturalGround(in.world, dfdx(in.world), dfdy(in.world), Ng, what.kind.x, frame, none, noise, ga, gb, noise);
     float camDist = length(frame.cameraPos - in.world), specular = 0.6;
     if (frame.weather.x > 0.0) rainSurface(g.albedo, g.rough, specular, g.N, Ng, in.world, in.light.a, camDist, true, frame);

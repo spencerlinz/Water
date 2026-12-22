@@ -1,0 +1,15 @@
+// The ground drawn past the edge of the map's own (`terrain_fs`): the far country (`farCountry`, Gfx/Sky.msl) over the ground
+// textures, which show through close to the edge and give way to it further out.
+static void farGround(thread GroundSample &s, float3 world, constant CityUniforms &city, constant FrameUniforms &frame) {
+    float dist = length(frame.cameraPos - world);
+    float2 a = abs(world.xz);
+    float past = max(a.x, a.y) + city.coverOrigin.x;      // metres past the edge (the map lies square round 0, 0)
+    float k = smoothstep(0.0, 90.0, past);
+    float3 far = farCountry(world.xz, dist, abs(frame.cameraPos.y - world.y) / max(dist, 1.0));
+    // Close to, the ground's own grain over it.
+    float grain = dot(s.albedo, float3(0.3, 0.6, 0.1)) / 0.11;
+    far *= mix(1.0, clamp(grain, 0.6, 1.5), 0.45 * (1.0 - smoothstep(150.0, 900.0, dist)));
+    s.albedo = mix(s.albedo, far, k);
+    s.arm.g = mix(s.arm.g, 1.0, k);
+    s.ts = mix(s.ts, float3(0.0, 0.0, 1.0), k * smoothstep(200.0, 900.0, dist));
+}

@@ -254,6 +254,7 @@ extension Game {
     /// On the host: a blow at `p` hurts every part of a building within `reach` of it, most the nearest, and brings
     /// down what it breaks.
     func hurtStructure(at p: float3, damage: Float, reach: Float, by owner: Soldier?) {
+        blastDoors(at: p, damage: damage, reach: reach)
         guard role != .client, !buildingsStand, damage > 0, reach > 0, let s = map.city?.structure else { return }
         let state = world.damage.current
         for b in s.buildings(near: AABB(min: p - reach, max: p + reach)) {
@@ -776,6 +777,7 @@ extension Game {
     /// A new match: every building whole.
     func resetCollapse() {
         resetStreetLights()
+        resetDoors()
         collapse = CollapseState()
         world.damage.change { st in
             st.down = PartBits()
@@ -807,6 +809,7 @@ extension Game {
     /// Each step on every Mac: the pieces in the air, dust sifting from what groans, and heaps landing.
     func updateCollapseEffects(dt: Float) {
         updateStreetLights(dt: dt)
+        updateDoors(dt: dt)
         if !collapse.pendingHeaps.isEmpty {
             var due: [Int32] = []
             for (b, t) in collapse.pendingHeaps {
@@ -1062,7 +1065,7 @@ extension Game {
     static func rubbleCore(_ m: CityMat) -> UInt32 {
         switch m {
         case .brick, .sootbrick, .ashlar, .dressed, .sandstone, .flagstone: return UInt32(m.rawValue) | UInt32(CityTint.lightConcrete) << 8
-        default: return UInt32(CityMat.floor.rawValue) | UInt32(CityTint.lightConcrete) << 8
+        default: return UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.lightConcrete) << 8
         }
     }
 
@@ -1370,7 +1373,8 @@ extension Game {
                     case 4: uv = float2(-q.x, q.y)
                     default: uv = float2(q.x, q.y)
                     }
-                    quad.append(CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: 0.8, info: info, fw: 0, fh: 0))
+                    quad.append(CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: 0.8, info: info,
+                                           fw: info == c.info && WallMarks.building(info) ? WallMarks.loose : 0, fh: 0))
                 }
                 out += [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
             }

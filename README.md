@@ -157,6 +157,12 @@ yellow top, and a green $ on the maps) stands on open ground at every named plac
 Upgrades stay with the gun: drop it or swap it off the floor and they lie on the ground with it, for whoever picks it
 up.
 
+**Your guns in the suit** (`Game/Suit.swift`). Putting it on, you keep everything you carry. The main gun and the rocket
+launcher work as they do out of it, sights and all, and the shops sell guns and rounds to someone in it as to anyone.
+With the sidearm in hand you have the pair: your own sidearm in the left hand on the trigger (its own rounds, its
+scatter halved), and the suit's rocket pistol in the right on the sights key, four small rockets and a short reload, on
+the battery. So the sidearm has no sights in the suit. Flat, the rocket pistol is dead, but your own guns still fire.
+Bots in it use the pair on mechs and their main gun on people. Online, protocol 95.
 **A mobile buy station** ($2,000, `Game/RoyaleShop.swift`) folds up to carry, one at a time. Away from every station,
 the HUD says B PLANT MOBILE STATION (or to find level open ground), and Buy plants it on the ground in front of you,
 facing you: a station like the rest from then on, a little smaller, for anyone, to the end of the match, and on the
@@ -304,7 +310,9 @@ kind over it. Smaller and fainter with distance, out to 520 m, and never through
 slot, carried as well as the knife, the sidearm and the main gun, and taken in hand with H (on a controller, the main
 gun's button pressed with the main gun already in hand, and again to go back). Picking one up or buying one replaces
 only the launcher carried, which goes down with its loaded rocket counted back in with the rest. The anti-mech suit
-leaves it on the ground with the main gun. Online, the launcher and what it has loaded go to everyone (protocol 60).
+keeps it, in its own slot, as it keeps the main gun. Online, the launcher and what it has loaded go to everyone (protocol 60).
+Every rocket does half against a mech what it once did, in every mode: the launcher's 1,000, a mech's own 450, the
+anti-mech suit's 350 and a local's or hired gun's 300 (`Projectile.Kind.blast`).
 
 **SYLVARA** (`Game/MechSylvara.swift`, model by `Tools/build_mech_sylvara.py`): the third mech, a slender winged sniper
 about ten metres tall, a third shorter than the other two, in pearl-white armour over grey lit in small blue lights. Its
@@ -337,8 +345,8 @@ at their target's feet.
 
 **The katana** (`Game/Katana.swift`, model by `Tools/build_katana.py`, after an officer's sword of the 1930s and 40s:
 a deep curve from cap to point, brass fittings, olive cord over cream diamonds, a thin blue laser lit along its edge).
-In the anti-mech suit, Q puts both guns away and draws it two-handed; Q again puts it back. The grapple moves to V in
-the suit, which has no knife. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
+In the anti-mech suit it takes the knife's place: the knife's key (Q twice) puts your gun away and draws it two-handed,
+and Q puts it back. The grapple is on V in the suit. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
 straight down, a sweep from high on the right across to high on the left, then a spin that cuts all the way round (a
 press within half a second of a cut ending carries on, any later starts again); in the air a sweep that throws you forward with it, then a
 cleave that drives you down with it and cracks the ground where you land in a little dust, and no more until you
@@ -346,7 +354,7 @@ land. A cut takes 75 in a team match and 110 in a royale (the
 spin 60 and 90), each target once a cut; a mech takes 900 a cut (the spin 700), so a suit that gets in under a
 mech's cannon takes it apart. It reaches 2.9 m, the ground's first two cuts dash you in at someone just out of
 reach, and walls stop it. Bots in the suit draw it when someone is within 4.5 m or a mech within 7 m. Right click held with it out is the guard: the blade comes up across the front, never
-quite still, and 70% of the bullets that would hit you (guns, the suit's uzi, a mech's cannon), from any side, glance
+quite still, and 70% of the bullets that would hit you (guns, a mech's cannon), from any side, glance
 off it in a burst of sparks and a ring of steel; a cut drops the guard until it ends, and with the katana out right
 click fires no rocket. Hooked onto a mech's hull, you have your footing: the ground's combo, cut after cut, and each
 cut keeps you up there a while longer, for as long as you keep cutting. The suit now
@@ -357,12 +365,12 @@ unhurt it comes back by itself, a bar a second, on the battery (four bars from e
 come back. Health still takes health packs. `--katana-shots <dir>` renders someone in the suit
 through each cut, from the side and in front.
 
-**The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and both guns run it down; the
-katana doesn't, though a jump with it out still does. A full one sprints for a minute and a half, or makes forty jumps,
-or fires about 660 rounds or 50 rockets. Flat, the suit is dead weight: half anyone's speed, no sprint, no jump, no
-guns, no grapple, until a station charges it full again (the SUIT BATTERY row while you wear one, $10,000 from flat,
+**The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and the rocket pistol run it down;
+your own guns and the katana don't, though a jump with it out still does. A full one sprints for fifteen minutes, or
+makes four hundred jumps, or fires five hundred rockets. Flat, the suit is dead weight: half anyone's speed, no sprint,
+no jump, no rocket pistol, no grapple, until a station charges it full again (the SUIT BATTERY row while you wear one, $10,000 from flat,
 less as less is used; bots in one go and charge it when it's low). G (D-pad down) steps out of it, and it stays standing where you were, down on
-one knee, with whatever battery, shield and rounds it had; Use beside a suit standing empty climbs in, yours or anyone's.
+one knee, with whatever battery, shield and rockets it had (your own guns go with you); Use beside a suit standing empty climbs in, yours or anyone's.
 One whose wearer falls stays standing where they fell. The suit's panel shows the battery, red when low.
 
 **Every gun's magazine is changed by hand** in first person, as the FAL's was first: the gun turned to show its well,
@@ -485,6 +493,20 @@ wide, 4.75 m tall) on their trucks, their doors slid back on both sides, a two-s
 inside; their couplers don't touch, so each breaks on its own.
 `--pieces-test` checks it headless and `--pieces-shots <dir>` films it (with its sound) and takes stills.
 
+### Doors
+
+Every doorway in Austin and Hill Country, some nineteen thousand with the ones between rooms, has a pair of leaves hung in
+it (`Game/Doors.swift` says which and how they look, `Game/GameDoors.swift` how they work). They hang shut. One swings open,
+away from them, before anyone who walks into it, person, bot or zombie, stands open while somebody is in it and a moment
+more, and shuts. Nothing of a door ever stops, pushes or catches anyone: walking is as if they weren't there, and so is
+finding a way for bots. What they stop is sight and shot. Shut, one hides what is behind it but for its panes, and takes
+the bullet; a rifle's round (any rifle, the machine gun, the .50) goes on through timber with 62% of its harm. A few hits
+take a leaf off its hinges, many more for steel; a frag, a rocket or a mech up against it smashes it, for the rest of the
+match. The host says which open, shut and break (events 83 and 84, and `LootSyncPacket` for someone joining part way); a
+client swings its own player's at once and shuts one again the host hasn't opened within a second.
+`SLIPSTREAM_DOORS_OPEN=1` draws them all standing open, `SLIPSTREAM_DOORS_DOWN=1` all kicked in and `SLIPSTREAM_NO_DOORS=1` none of
+them, for pictures.
+
 ### Bot skills
 
 Every bot moves, aims and plays at a level of 1 to 3 each (`BotSkills`, `Game/Bot.swift`), and its tier is what they add
@@ -557,7 +579,7 @@ the AK's 650, the M4's 700, the FAL's 760, the marksman rifle's 820), loses a li
 once it has gone 25 m: nothing across a room or a street, about a metre at 300 m, which it takes most of half a second
 to cross, so a far target is led and held over. Against people a bullet is up to 6 cm wider by 100 m, so a long shot
 isn't a pixel hunt. The host decides what each one hits; your own are drawn the moment you fire, everyone else's on
-their way. Bots lead a moving target and hold over a far one. Launchers, the anti-mech suit's guns and the mechs'
+their way. Bots lead a moving target and hold over a far one. Launchers, the anti-mech suit's rocket pistol and the mechs'
 cannons are their own. `--feature-test` checks it: a shot at 8 m lands as it is fired, one at 200 m as long after as
 its speed says, the drop at 25 m and 300 m, a head 300 m off hit only when held over, and a client's drawn bullet
 hurting nobody.
@@ -800,7 +822,7 @@ night** (`Game/Zombies.swift`, `Game/ZombieBrain.swift`, `Game/Maps/TimberfallNi
 people and bots together (the stepper on the new-game screen; online, everyone joins the one squad and bots fill the
 rest), holds out at the lodge against waves of the dead, until the whole squad is down.
 
-- **The night.** A dark blue sky with a low moon, stars and a faint band of the galaxy (`Tools/make_night_sky.py`), a
+- **The night.** A dark blue sky with a low moon, stars and a faint band of the galaxy (`Shaders/Gfx/Sky.msl`), a
   dim cold moonlight, a thick dark haze. The lodge's porch lamps, the camp's fire and the old fire rings burn warm;
   each of the squad carries a torch. The ground's bounce light follows the sky's own brightness, so trees stay dark
   green at night rather than yellow (`skyAmbient` in the shaders).
@@ -888,8 +910,11 @@ guns a side, sent out from the stations their side pays, walking the east-west s
   after 15 minutes, has lost the storm. At five left the announcer says so.
 - **Money.** Everyone starts with $5,000 and keeps it from life to life: a pilot down pays $2,000, an enemy hired gun
   $300, a mech wrecked $3,000, going down pays you $1,000 toward what got you (a rocket launcher for the mech that
-  keeps killing you), and the storm pays everyone standing $100 every 5 s.
-- **Buy stations.** Seven in each side's half, and only a side's own sell to it. Their store (`DownpourShop.swift`,
+  keeps killing you), and the storm pays everyone standing $100 every 5 s. A kill, pilot or hired gun, also hands you
+  a box of rounds for each gun you carry (up to six boxes), or two rounds for the .50, up to the seven it comes with
+  to load; no rockets. (In a territory match a kill gives the .50 its two as well.)
+- **Buy stations.** Three in each side's half to start (one at its end, two forward either side of the middle), and
+  only a side's own sell to it. Their store (`DownpourShop.swift`,
   `App/BuyCenter.swift`) has four pages: the gunsmith, weapons (every gun, the rocket launcher, rockets, ammo),
   gear (plate, healing, grenades, the anti-mech suit, and a mobile buy station at $2,000, twice the last for each
   one after) and the mech garage. It opens on the gunsmith for the gun in hand, or piloting on the mech's own marks.
@@ -899,8 +924,13 @@ guns a side, sent out from the stations their side pays, walking the east-west s
   it is always clear to come back in at, however close the fight. A safe place. And **hired guns**, $3,000: the station
   sends out four of the side's, one every 2.5 s, back there 9 s after they fall, to walk the nearest street at the
   enemy. None come otherwise; three stations a side at most.
-- **Coming back.** Everyone starts with the sidearm they chose in the lobby, the P9 or the HOWDAH (bots by lot), and
-  comes back 5 s after dying at their side's station nearest the fight that no enemy is within 50 m of.
+- **Where you come in** (`DownpourPick.swift`). Everyone starts with the sidearm they chose in the lobby, the P9 or
+  the HOWDAH (bots by lot). As the match starts, and every time you're down, a map of downtown comes up with your
+  side's stations numbered on it and listed beside it, with what each has (a shield, hired guns, an enemy close): click
+  one or press its number (on a controller, the d-pad and A). At the start that brings you in; down, you come back
+  there 5 s after dying, and the pick holds from life to life. **Nearest the fight** (0) leaves it to the host: your
+  side's station nearest the enemy that none of them is within 50 m of. Left alone at the start, you come in there
+  after 15 s. Bots start at their end and come back nearest the fight.
 - **The garage.** Pick a mech kind and buy its marks while it is not out, then pay its price to call it down. It
   hangs over the tallest tower in a 100,000-point bubble no one sees until they shoot it (5 s), then falls at
   200 mph and lands with a crash and a cloud of smoke, crushing what of the other side is under it
@@ -914,7 +944,8 @@ guns a side, sent out from the stations their side pays, walking the east-west s
   who reaches the water gets away, and the winners hunt them. Then the result.
 
 Host-authoritative online: the lives, clock, timers, garages, stations bought and who got away go in `DownpourNet`
-with every snapshot; a client's buys, picks and sidearm go to the host as buys.
+with every snapshot, and each one's station picked and whether they are in yet; a client's buys, picks and sidearm
+go to the host as buys (protocol 95).
 
 ### The announcer
 
@@ -998,8 +1029,16 @@ Every one of the 5,604 buildings is furnished, and the streets, parks, lots and 
   real size (packs in centimetres or odd units are measured against what they show), packs taken apart into their
   pieces (a vehicle is its body and the wheels beside it, turned nose first by where its red tail lamps are), three
   levels of detail in one glTF, block-compressed pictures. A piece with no model keeps its boxes, so a pack plugs in
-  by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only. Sources and
+  by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only;
+  `SLIPSTREAM_PLAIN_PROPS=1` leaves out the dressed pieces and the car paint (to compare or time them). Sources and
   licences: `Docs/credits/props.md`.
+- **Dressed pieces** (`Decor/DecorDress.swift`): crates, the open container, wrecks, bins, post and news boxes,
+  cabinets, meters, bollards, mailboxes, sheds, board fences, tyres, planters, food carts and food trucks are still
+  built of their boxes (`Placer.dressed { ... }`), which are what is bumped into, shot, broken, hashed and drawn from
+  afar; where a chunk is drawn in full, `PropField` draws a model in their place. The models are made by
+  `Tools/build_street_props.py`, their materials by `Tools/build_street_textures.py`; wrecks are the city's own cars,
+  burnt. Cars' paint, glass, cabins, lamps, dust and rain, and the wear on everything else, are in
+  `Shaders/Gfx/Props.msl`.
 - **Wall art** (`Decor/CityArt.swift`, `Decor/DecorArt.swift`): 58 original pictures drawn by Grok Imagine
   (`art/austin-wall-art/`, imported by `Tools/import_wall_art.py`): murals on warehouse walls, gig posters between
   shop windows, picture signs over shop doors and billboards on roofs facing the roads — about 580 placed.
@@ -1039,6 +1078,23 @@ stream it:
   A*, one search per simulation step. For the last stretch of each trip, indoors and up stairs, they build a finer
   map (half-metre squares, about 48 m across, one layer per floor, stair tread, sill and roof) in about 0.1 ms.
 
+### Sky and air
+
+Every map's sky is worked out on the GPU when its light is set (`Engine/SkyDome.swift`, `Shaders/Gfx/SkyBake.msl`), from a
+recipe in `Assets/skies.json` named after the environment's `skyFile` (edit it and relaunch; no build needed).
+
+- **The air** scatters the sun's light as real air does; the clouds are marched through in 3D, lit by the sun, the sky and
+  the ground. Both are kept as pictures, so a frame only looks them up (`Shaders/Gfx/Sky.msl`). The clouds drift with the
+  wind and shift as you move, and a new picture of them is made a tile at a time and faded in every minute or so. The same
+  sky, as a dome, is what lights and reflects in everything (`skyAmbient`).
+- **Haze** (`Shaders/Gfx/Haze.msl`) takes the sky's own colour in the direction looked. Its first 300 m count exactly as
+  they always have and are as bright as the map's own fog (`fogColor`), on every graphics step, so nobody is easier or
+  harder to see; past that it thins with distance.
+- **The far country** past the map's edge is fields, woods, towns and ranges of hills, drawn from the same function on the
+  last of the terrain (`FarGround.msl`) and in the sky's pass beyond it.
+- At the top two steps clouds also cast drifting shadows (`cloudShade`) and light shafts fan out round the sun, over
+  what is past 300 m only (`SunShafts.msl`). `WATER_SKY_REPORT=1` prints each sky's brightness and how long it took.
+
 ### Vegetation
 
 Austin's 33,100 trees are its own species, in the City of Austin tree inventory's mix where people planted them (live
@@ -1048,11 +1104,21 @@ the wild western hills, and bald cypress with pecan along the river and the cree
 sequence, so the rest of the city is built exactly as before.
 
 - **Trees** are generated by `Tools/build_austin_trees.py` (space colonisation in a crown shaped for each species,
-  pipe-model limbs in scanned ambientCG bark, alpha-cut cards of scanned leaves), three variants of each, each with a
-  lighter far mesh. Past about 140 m (further for big trees, less when zoomed in) a tree is an impostor: 64 views of it
-  over the upper half of a sphere, baked from its mesh at launch, three blended for the view it is seen from. Levels
-  cross-fade by dithering, so nothing pops. Leaves are lit through when the sun is behind them, and everything sways
-  in the wind in the vertex shaders. Trees cast shadows at every level (impostors from the sun's view).
+  pipe-model limbs in scanned ambientCG bark, alpha-cut cards of sprays modelled leaf by leaf and needle by needle and
+  rendered by `Tools/render_tree_sprays.py`), one to three variants of each, each with a lighter far mesh. Past about
+  140 m (further for big trees, less when zoomed in) a tree is an impostor: 64 views of it over the upper half of a
+  sphere, drawn from its mesh at launch (`TreeImpostors`). Levels cross-fade by dithering, so nothing pops. Leaves far
+  off are there or not by chance, as often as leaves cover a pixel, so a crown keeps its gaps. How leaves are lit is in
+  `Shaders/Gfx/Trees.msl`, for every level: sun through them from behind, wax, a green of its own for each tree. Trees
+  cast shadows at every level (impostors from the sun's view), those by the eye from their full meshes on the upper
+  graphics steps.
+- **In pavements and pots** the decorators' trees (`KitStreet.streetTree`, `KitRooftop.potTree`) are real ones too: their
+  boxes still collide, but are marked (`CityBox.tree`) and left undrawn, and a tree of that height is drawn there.
+- **On the team maps** the spruces, pines, birches, oaks, olives and Italian cypresses placed as props (`fr_*`, `cl_*`)
+  are drawn the same way by `Engine/Grove.swift`, from `trees.json`'s "props".
+- **What a trunk is to bump into and shoot is kept apart from how it looks**: `Assets/vegetation/collision/` holds the
+  trunks as they were before the trees were made anew (`Tools/freeze_trunks.py`), and the team maps' simple models are
+  still in `Assets/models/` for theirs. New trunks are wrapped round the same lines.
 - **Shrubs, weeds and flowers**: Poly Haven's shrubs, weeds and dandelions (`Tools/build_veg_scans.py`, decimated
   by Blender, two levels each) and the yards' own yaupon, Texas sage, rosemary, lantana, century plants and sotol
   (`Tools/build_yard_shrubs.py`), scattered from the cover map: along house foundations, at park edges and roadsides,
@@ -1134,6 +1200,7 @@ None of these opens a window.
 | `Slipstream --collapse-test` | Buildings coming down on Austin (`Game/GameCollapse.swift`): a stage crossing the network as event 42 and what is down going to someone joining part way, a datagram each; a ground-floor pier whose neighbours bridge the wall over it coming down alone; a stretch of piers bringing down what rested on them and nothing else, groaning for 0.7 s first, then gone from the collision and from what bullets meet; every ground-floor wall of a building bringing down all above it, crushing whoever is under it, carrying whoever is on it down onto the rubble and leaving whoever is beside it alone; the heap drawn, solid, met by bullets, stood on, with no step a soldier can't take, open on the bots' map and the same when made again; a bot sent across it getting there; another Mac told each stage, and someone joining part way, ending up with the same world, and a new match putting it all back; the hit (80, the shield first) and the 5 s before another; the towers in sections: one at the foot carried across by those either side, a corner bringing down the corner over it, two fifths of the foot bringing down all of it into a heap that spreads wide, burying whoever and whatever mech is beside it (80 each, on top of the rubble after), and mech rockets at its foot bringing it down (counted); jumping up onto the rubble; an ANVIL's punch and a mech's sword, piloted up against a wall, bringing a stretch of it down; SYLVARA's shot burning through three walls and no more; the overpass: every span held up at both ends, a mech's rockets bringing down one column of a row (counted) with the deck still up, then the other and the two spans of the lower deck either side coming down and nothing else, whoever was under, on and above them, its rubble on the ground and nothing left up there, the cars parked on it crushed on its rubble, the bots' map open where the columns stood, a bot and a mech getting across the rubble under it, the upper deck landing on the lower one and both coming down, and a span itself taking twenty or so mech rockets |
 | `Slipstream --pieces-test` | Things out in the open breaking on Austin (`Game/GamePieces.swift`): how many pieces and props on their own there are and why things were left whole, every building still numbered within the network's 16 bits, none of them in a building; every container on the ground a 40 ft high cube standing open with loot in it, the 29 boxcars 50 ft cars with loot in each; a rocket breaking a stack of crates and what was on it going with it, its collision gone and its bits lying about; a container taking two or three, a jersey barrier one or two, a boxcar three or four (the cars either side standing, its loot on the ground after) and a soldier walking up the steps into one; whoever stood on a container dropping unhurt; a mech walking through a ring of cover smashing what it walks into, and going through a boxcar as if it weren't there (nothing of it holding the mech up or stopping it); another Mac told of each break, and someone joining part way, ending up with the same world, and a new match putting it all back |
 | `Slipstream --float-test` | Nothing of a building left in the air on Austin and Hill Country (`App/FloatTest.swift`): every box, beam, prop, facade piece, trim block, pane, streak of weathering, zipline and landmark shape taken as the game leaves it with every building down to its foundation, with a third of each building's parts broken and all they held up, and with the ground floor's walls of every building three storeys or more broken; whatever then touches nothing standing on the ground, through what it touches (a loose thing only through what it stood on), that didn't with the city whole, is listed by what it is, with what it touches and how the game gave it what it goes with |
+| `Slipstream --door-test` | The city's doors (`App/DoorTest.swift`): shut they hide what is behind them, they open before and away from whoever walks at them from either side, and a walk or a run through one is the same to the millimetre as with no doors there; a rifle's round goes through timber weaker and nothing through steel; hits, a frag and a mech break them; host, guest and someone joining part way have the same ones open, shut and broken; and what a step and a ray cost |
 | `Slipstream --collapse-shots <dir>` | A building brought down on Austin, filmed with the game's own sound (`<dir>/collapse.mp4`, written with AVFoundation): rockets into its ground floor, the groan, all of it above coming down in a roar of dust, the heap; stills from it, the heap close up and from afar, and a stretch of wall on another building brought down alone; then the tallest tower in view (`<dir>/tower.mp4`): its windows close up, rockets into its foot, all of it coming down, and its heap from the street, from above and from afar |
 | `Slipstream --pieces-shots <dir>` | Things out in the open breaking on Austin, filmed with their sound (`<dir>/pieces.mp4`): a ring of cover in the open, a rocket into a stack of crates, two into a container, then an ANVIL walking through what is left, with a still every fifth of a second as each goes (`NN_strip_*.png`); the ring after and close up; a container standing open with its loot; the boxcars on the East Austin siding from beside them, in at a door and inside, and one after rockets |
 | `Slipstream --overpass-shots <dir>` | A stretch of I-35's overpass on Austin brought down, filmed with its sound (`<dir>/overpass.mp4`): rockets into the two columns under its upper deck at a row, the deck coming down onto the lower one and both to the ground in big slabs, the cars parked on them crushed on the rubble; a still every fifth of a second as it goes (`NN_overpass_strip_*.png`), and the rubble from beside it, from under the deck still standing, close up, from above and from afar |
@@ -1153,13 +1220,17 @@ None of these opens a window.
 | `Slipstream --gunfire-test [--wav <dir>]` | Gunfire in a busy royale, rendered offline: that a shot is heard first and louder (in its highs) by the ear nearer it, alone and in the middle of fights at 20 m to 2 km; that the battle comes in distinct shots rather than a roar; and that far fights sit well under a near one. `--wav` writes the renders to listen to |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |
 | `Slipstream --move-shots <dir>` | First-person frame strips of each move, and third-person strips of the body poses |
+| `Slipstream --pose-shots <dir> [--only a,b] [--view front,quarter,side,back] [--as id] [--close m]` | How people carry themselves in third person (`PresenterBody.swift`): twelve frames of one cycle side by side for each way of moving, each kind of gun, slopes, reloads, throws, stops and turns, with how far feet slide, wrists bend and heads sway |
 | `Slipstream --royale-sim [--map austin] [--squads N] [--size N] [--pace x] [--seed n]` | A whole match between bots, printed every 30 s: ring, squads and soldiers left, how many are armed and plated, kills; then the winner and the simulation cost per step |
 | `Slipstream --royale-shots <dir> [--map austin]` | Pictures of a match with the HUD: on the ship, skydiving, landed, looting, the full map, first contact, the end |
 | `Slipstream --map-hash [--map austin-compact] [--verbose]` | Builds a big map and prints its counts and a hash of its city, loot and layout (with `--verbose`, its zip lines, jump towers and named places) |
 | `Slipstream --match-bench [--width w --height h] [--map austin-compact]` | Renders a whole royale match on Austin (or Austin Compact), every frame, with all 100 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
 | `Slipstream --frame-bench [--map austin-compact]` | Frame times on the full Austin map (or Austin Compact) along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
-| `Slipstream --gfx-shots <dir> --spec <file> [--only <text>] [--map <id>] [--size WxH] [--quality 0-4]` | Any list of views, one to a line in the file: `name \| weather or own \| eye x,y,z \| target x,y,z \| fov` (`~h` for a height is h over the ground there). It prints each view's GPU time. `Tools/gfx/views.txt` is the standard before-and-after list |
+| `Slipstream --motion-shots <dir> [--only city\|people] [--no-taa]` | Consecutive frames, 1/60 s apart, of a moving camera and a person running past, to judge edges in motion: ghost trails, crawling, sparkle. The last 8 of each as `<name>_<k>.png`; prints how much neighbours differ. `--no-taa` draws them without the anti-aliasing over time, to compare |
+| `Slipstream --mech-gfx <dir> [--kinds standard,anvil,...] [--only text] [--weather key] [--quality 0-4] [--at x,z]` | Each mech from outside (front, back, up from its feet, chest, shin) and from its seat (ahead, down, left), and the GPU's time with it and without. `MARKS=n` gives it its upgrades at that mark, `HEALTH=0.2` hurts it. |
+| `Slipstream --gfx-shots <dir> --spec <file> [--only <text>] [--map <id>] [--size WxH] [--quality 0-4] [--after <s>]` | Any list of views, one to a line in the file: `name \| weather or own \| eye x,y,z \| target x,y,z \| fov` (`~h` for a height is h over the ground there). `--map` takes the small maps too; `--after` draws them that many seconds later, the clouds moved on. It prints each view's GPU time. `Tools/gfx/views.txt` is the standard before-and-after list |
+| `Slipstream --room-shots <dir> [gpu]` | Six rooms on Big Austin as they are fought in, by day, at sunset, by night and under cloud: your gun up and two people in the room. Prints how far each stands out from what is behind them. `gpu`: each room's GPU time at every graphics step instead, with rooms as they are and as they were. |
 | `Slipstream --hill-shots <dir> [--only <name>]` | Hill Country from the air, down the canyon, off a mesa, along a zipline, and each of its twelve places from the ground (the `--map hill-country` options of the other tools work too) |
 | `Slipstream --facade-shots <dir> [--map austin-compact]` | Buildings from the street, close and from 100 m: downtown towers, Sixth Street, a house street, East Side warehouses, brick apartments, offices, a stone building, and out through a window. `SLIPSTREAM_NOFACADES=1` leaves the facades bare to compare |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |
@@ -1174,7 +1245,7 @@ None of these opens a window.
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, prediction (mean correction about 0.01 m), a building the host brings down coming down the same for the joiner and the late one (the same parts, the same rubble) with no more upload than before, two towers brought down whole (one before the late one joins, one after) the same for both, with no more upload than in the 4 s before each, a stretch of the overpass brought down (its upper deck onto the lower) the same for both, and nothing the host sends too big for one Wi-Fi frame |
 | `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 at the lodge with only a pistol each and the pool of 48 dead; no guns lying about; what the dead leave by grade (the table, then four hundred first rotters, brutes as they come and brutes late in the night put down, and what each left), and into the inventory (heals and frags walked over, rounds with Use, a gun in its slot fed by its box, a .50 loaded); their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, what the dead left and the squad taking up their guns, the fallen coming back, few of the dead stuck; with the props colliding as in the game (the cabins' pitched roofs and eaves), the dead climbing to someone up on a roof or a rock, and to someone on the top of each of six cabins' roofs: round outside to a wall with no door, up it like spiders, round the eave and over it, and up the roof; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); what the radio says (the night falling, each wave and who is new in it, each put down, in order); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
 | `Slipstream --net-zombies` | Zombie mode online: a host, a joiner played by a bot brain, and a third who joins in the first breather, in one process over UDP on loopback (port 0) with 30 ms of delay and 5% loss each way, a squad of 15. Checks the same night (the squad, the pool of the dead, every one of their looks), the wave and its count, who of the dead is up and where, the claws, the one joining part way taking over one of the squad, the end reaching everyone, and nothing the host sends too big for one Wi-Fi frame |
-| `Slipstream --downpour-test` | Downpour without a window: the entry and settings, two sides of four and their hired guns, the lobby's sidearm, lives and pay, each side's seven stations (the other side's sell nothing), guns, the gunsmith, plate and grenades kept through death, mobile stations doubling in price, the garage and its marks, coming back at the station nearest the fight but clear of it, a call down: the hold over the skyline, the bubble, the 200 mph fall, the crash crushing the other side and sparing its own, the callout; boarding, a leap onto an enemy mech's back, time up, the river; then a bots match of five a side played out to the end |
+| `Slipstream --downpour-test` | Downpour without a window: the entry and settings, two sides of four and their hired guns, the lobby's sidearm, lives and pay, each side's three stations (the other side's sell nothing), waiting at the start to pick the one to come in at, the pick kept through deaths, guns, the gunsmith, plate and grenades kept through death, a kill's rounds (the .50's twelve and its two back), mobile stations doubling in price, the garage and its marks, left to itself, coming back at the station nearest the fight but clear of it, a call down: the hold over the skyline, the bubble, the 200 mph fall, the crash crushing the other side and sparing its own, the callout; boarding, a leap onto an enemy mech's back, time up, the river; then a bots match of five a side played out to the end |
 | `Slipstream --net-downpour` | Downpour online: a host and a joiner (30 ms each way, 3% lost) three a side, the same grunts on both, the joiner's HOWDAH, lives reaching the client, a carbine bought at a station, a garage pick and mark, its call down out of the sky, the bubble broken, boarded on both, a respawn with the carbine kept, the river and the lake escape on both, the result banner, back to the lobby |
 | `Slipstream --zombie-sound <dir> [--seconds n] [--map id] [--samples] [--levels]` | A zombie night's sound rendered offline where the player is, as the game plays it, to `<dir>/zombies.wav`, with how loud each second is and the count of each kind of sound. `--samples` writes each of zombie mode's sounds by itself to `<dir>/samples/`; `--levels` prints how loud each is at set distances beside gunfire and footsteps |
 | `Slipstream --zombie-shots <dir> [--seed n] [--looks]` | Zombie mode at night with the HUD (the breather, a wave coming, up close, between waves, a later wave, the end), then the dead in rows at night and in daylight, faces close up, a lost arm, and frame strips (`strip_*`) of each kind walking, a limp, a lost arm and a swipe, a climb, and a spider climb up a cabin's wall, round its eave and onto its roof (`strip_roof_climb_*`, and close on its arms and legs, `strip_roof_climb_close_*`); each look printed. `--looks` skips the match |

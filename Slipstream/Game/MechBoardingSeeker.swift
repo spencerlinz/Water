@@ -233,7 +233,7 @@ extension Presenter {
         // overhead panel, which stay put.
         addPiece(look, m, "hatch_dash", hatch, put)
         addPiece(look, m, "cab", p.torso, put)
-        if glassHidden != m.id { addPiece(look, m, "hatch_glass", hatch, put) }
+        addPiece(look, m, "hatch_glass", hatch, put)   // (looked out through: `dressMech` takes it out again)
         if let pts = look.parts["hatch"]?.points {
             let latched = Game.seekerLatched(m)
             for name in ["boltR", "boltL"] {

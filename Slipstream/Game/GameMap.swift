@@ -101,6 +101,8 @@ final class GameMap {
     var props: [PropPlacement] = []
     var stencils: [StencilPlacement] = []
     var lamps: [Lamp] = []
+    /// A night of its own, lit by its lamps point by point (`NightLights`), not baked into what they stand among.
+    var nightLit: Bool { id == .timberfallNight }
     /// The prop each lamp shines out of (`World.fixture(of:)`), once the props collide.
     var lampFixtures: [Int?] = []
     /// The barrels as drawn, by their place in `props`: drawn each frame where they are now, while they stand, not with
@@ -201,6 +203,7 @@ final class GameMap {
         if city == nil { settleCollision() }
         // What gets destroyed is the world's; the city's renderer draws it from there.
         city?.damage = world.damage
+        world.doors = DoorStream.off ? nil : city?.doors
         prepareShots()
     }
 
@@ -351,6 +354,7 @@ final class GameMap {
             for k in 0...across {
                 let f = Float(k) / Float(across) - 0.5
                 patch.points.append(p + side * (f * (width + (abs(f) > 0.49 ? wobble : 0))))
+                patch.inside.append((0.5 - abs(f)) * width)
             }
         }
         let row = UInt32(across + 1)
@@ -368,12 +372,14 @@ final class GameMap {
         let rings = Swift.max(Int(radius.rounded(.up)), 2), spokes = Swift.max(Int((radius * 3.2).rounded(.up)), 12)
         var patch = GroundPatch(mat: mat, lift: lift)
         patch.points.append(float2(x, z))
+        patch.inside.append(radius)
         for r in 1...rings {
             for k in 0..<spokes {
                 let a = Float(k) / Float(spokes) * 2 * .pi
                 let edge = 1 + 0.10 * sin(a * 3 + x * 0.3) + 0.06 * sin(a * 7 + z * 0.7)
                 let d = radius * Float(r) / Float(rings) * (1 + (edge - 1) * Float(r) / Float(rings))
                 patch.points.append(float2(x + cos(a) * d, z + sin(a) * d))
+                patch.inside.append(radius * (1 - Float(r) / Float(rings)))
             }
         }
         for k in 0..<UInt32(spokes) {
@@ -408,6 +414,8 @@ struct GroundPatch {
     var lift: Float
     var points: [float2] = []
     var triangles: [UInt32] = []
+    /// How far in from the patch's edge each point is, metres: it is drawn wearing out toward it (`scene_ground_fs`).
+    var inside: [Float] = []
 
     init(mat: Mat, lift: Float) {
         self.mat = mat
@@ -451,9 +459,13 @@ final class MapBuilder {
                 let vis = map.world.skyVisibility(at: top, samples: samples)
                 map.barrelItems[k] = DrawItem(model: model, matrix: m, baked: float4(0, 0, 0, vis * 0.85 + 0.05))
             }
+            renderer.night.load(map, textures: renderer.textures)
             return []
         }
         renderer.detachCity()
+        renderer.night.load(map, textures: renderer.textures)
+        // (A night's lamps light each point as it is drawn: none of them is baked.)
+        let lamps = map.nightLit ? [] : map.lamps
         // Props first: their colliders also shadow the bake.
         var items: [DrawItem] = []
         let samples = hemisphereSamples(32)
@@ -469,14 +481,19 @@ final class MapBuilder {
             placed.append((p, model, m))
         }
         map.barrelItems.removeAll()
+        var trees: [Grove.Tree] = []
         for (k, (p, model, m)) in placed.enumerated() {
             // Sample above the prop so its own collider doesn't black it out.
             let top = m.transformPoint(float3(0, model.bounds.max.y, 0)) + float3(0, 0.05, 0)
             var vis = map.world.skyVisibility(at: top, samples: samples)
             // A rock or a bush under the trees is in their shade; a tree's own top is not.
             if let shade = map.groundShade, model.bounds.max.y * p.scale < 3.5 { vis *= shade(p.position.x, p.position.z) }
+            if Grove.names.contains(p.name) {
+                trees.append(Grove.Tree(name: p.name, position: p.position, yaw: p.yaw, scale: p.scale, sky: vis * 0.85 + 0.05))
+                continue
+            }
             var lamp = float3.zero
-            for (k, l) in map.lamps.enumerated() {
+            for (k, l) in lamps.enumerated() {
                 let d = length(l.position - top)
                 if d < l.radius && map.world.lampReaches(top, l, fixture: fixtures[k]) {
                     let f = saturate(1 - d / l.radius)
@@ -501,13 +518,14 @@ final class MapBuilder {
             drawn.box = drawnBox(mb, grow: grow[i])
             emit(drawn, owner: i, into: &buckets[mb.mat.rawValue])
         }
+        let built = buckets.map(\.indices.count)
         emitGround(map, into: &buckets)
         var shade: ((float3) -> Float)?
         if let terrain = map.terrain, let under = map.groundShade {
             // Only what lies on the ground: a roof or a tower's floor is above the leaves' shade or out of it.
             shade = { p in p.y < terrain.height(p.x, p.z) + 0.6 ? under(p.x, p.z) : 1 }
         }
-        bake(buckets: &buckets, world: map.world, lamps: map.lamps, fixtures: fixtures, shade: shade)
+        bake(buckets: &buckets, world: map.world, lamps: lamps, fixtures: fixtures, shade: shade)
 
         var allVerts: [Vertex] = []
         var allIndices: [UInt32] = []
@@ -527,9 +545,15 @@ final class MapBuilder {
                 albedo: t.load(dir.appendingPathComponent("\(mat.file)_diff.jpg"), srgb: true),
                 normal: t.load(dir.appendingPathComponent("\(mat.file)_nor.jpg"), srgb: false),
                 arm: t.load(dir.appendingPathComponent("\(mat.file)_arm.jpg"), srgb: false))
-            chunks.append(MapChunk(material: material, indexStart: start, indexCount: bucket.indices.count))
+            // The hills themselves, after the boxes of the same material, are drawn as natural ground.
+            let boxes = built[mat.rawValue]
+            if boxes > 0 { chunks.append(MapChunk(material: material, indexStart: start, indexCount: boxes)) }
+            if bucket.indices.count > boxes {
+                chunks.append(MapChunk(material: material, indexStart: start + boxes, indexCount: bucket.indices.count - boxes, ground: groundKind(mat)))
+            }
         }
         renderer.setMap(vertices: allVerts, indices: allIndices, chunks: chunks)
+        renderer.plant(trees)
         inspect?(Uploaded(vertices: allVerts, indices: allIndices, owners: allOwners))
         print("map: \(map.boxes.count) boxes, \(map.props.count) props, \(allVerts.count) vertices, \(map.world.solids.count) solids")
 
@@ -542,7 +566,7 @@ final class MapBuilder {
             let up = s.up * s.height * 0.5
             let right = normalize(cross(s.up, s.normal)) * s.height * 0.5 * aspect
             let c = s.center + s.normal * 0.012
-            let col = s.color * float4(s.color.w, s.color.w, s.color.w, 1) * float4(0.34, 0.34, 0.34, 1)
+            let col = s.color * float4(s.color.w, s.color.w, s.color.w, 1) * float4(float3(repeating: map.nightLit ? 0.03 : 0.34), 1)
             func v(_ p: float3, _ u: Float, _ vv: Float) -> ParticleVertex {
                 ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: vv, mode: 2, r: col.x, g: col.y, b: col.z, a: col.w)
             }
@@ -755,6 +779,17 @@ final class MapBuilder {
         face(origin: float3(mn.x, mn.y, mn.z), uAxis: dz, vAxis: dy, normal: float3(-1, 0, 0))
     }
 
+    /// The natural ground (`GroundType`, `scene_ground_fs`) a material of the hills or of a patch on them is drawn as.
+    private static func groundKind(_ mat: Mat) -> UInt32? {
+        switch mat {
+        case .forest, .floor: return 2
+        case .dirt: return 3
+        case .gravel: return 8
+        case .lawn: return 0
+        default: return nil
+        }
+    }
+
     /// The hills themselves, each square of them two triangles in whatever covers the ground there, and the roads
     /// and clearings laid over them.
     private static func emitGround(_ map: GameMap, into buckets: inout [Bucket]) {
@@ -772,7 +807,9 @@ final class MapBuilder {
             if corner[mat.rawValue][at] < 0 {
                 corner[mat.rawValue][at] = Int32(buckets[mat.rawValue].verts.count)
                 let p = terrain.cornerPosition(ix, iz)
-                buckets[mat.rawValue].verts.append(vertex(p.x, p.y, p.z, mat))
+                var v = vertex(p.x, p.y, p.z, mat)
+                if groundKind(mat) != nil { v.u = 1000 }      // nowhere near a patch's edge
+                buckets[mat.rawValue].verts.append(v)
             }
             return UInt32(corner[mat.rawValue][at])
         }
@@ -791,8 +828,10 @@ final class MapBuilder {
         }
         for patch in map.groundPatches {
             let base = UInt32(buckets[patch.mat.rawValue].verts.count)
-            for p in patch.points {
-                buckets[patch.mat.rawValue].verts.append(vertex(p.x, terrain.height(p.x, p.y) + patch.lift, p.y, patch.mat))
+            for (i, p) in patch.points.enumerated() {
+                var v = vertex(p.x, terrain.height(p.x, p.y) + patch.lift, p.y, patch.mat)
+                if groundKind(patch.mat) != nil { v.u = patch.inside[i] }
+                buckets[patch.mat.rawValue].verts.append(v)
             }
             for t in stride(from: 0, to: patch.triangles.count, by: 3) {
                 // Whichever way round it was given, it faces up.
@@ -848,7 +887,79 @@ final class MapBuilder {
                 }
             }
         }
-        print(String(format: "light bake: %.2fs", Date().timeIntervalSince(start)))
+        let direct = Date()
+        if !InteriorField.off { bounce(buckets: &buckets, world: world) }
+        print(String(format: "light bake: %.2fs, %.2f of it what comes back off things", Date().timeIntervalSince(start), Date().timeIntervalSince(direct)))
+    }
+
+    /// Light off what is round it, for what sees little of the sky: a ceiling is lit by its floor. Each point's rays land
+    /// on others whose own light has just been worked out, kept by the two metre cube they are in.
+    private static func bounce(buckets: inout [Bucket], world: World) {
+        var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
+        for b in buckets { for v in b.verts { let p = float3(v.px, v.py, v.pz); lo = simd_min(lo, p); hi = simd_max(hi, p) } }
+        guard lo.x < hi.x else { return }
+        let cell: Float = 2
+        let n = SIMD3<Int32>((hi - lo) / cell) &+ 1
+        let total = Int(n.x) * Int(n.y) * Int(n.z)
+        guard total < 6_000_000 else { return }
+        func at(_ p: float3) -> Int {
+            let i = simd_clamp(SIMD3<Int32>((p - lo) / cell), SIMD3(repeating: 0), n &- 1)
+            return (Int(i.y) * Int(n.z) + Int(i.z)) * Int(n.x) + Int(i.x)
+        }
+        // rgb the lamps' light, w the sky's; and how many points there are.
+        var light = [float4](repeating: .zero, count: total), count = [Float](repeating: 0, count: total)
+        for b in buckets {
+            for v in b.verts {
+                let i = at(float3(v.px + v.nx * 0.05, v.py + v.ny * 0.05, v.pz + v.nz * 0.05))
+                light[i] += float4(v.lr, v.lg, v.lb, v.ao)
+                count[i] += 1
+            }
+        }
+        for i in 0..<total where count[i] > 0 { light[i] /= count[i] }
+        // The middle of a big face has no points of its own: as its neighbours are.
+        for _ in 0..<3 {
+            let was = light, had = count
+            for y in 0..<Int(n.y) {
+                for z in 0..<Int(n.z) {
+                    for x in 0..<Int(n.x) {
+                        let i = (y * Int(n.z) + z) * Int(n.x) + x
+                        if had[i] > 0 { continue }
+                        var sum = float4.zero, k: Float = 0
+                        for dz in -1...1 {
+                            for dx in -1...1 where x + dx >= 0 && x + dx < Int(n.x) && z + dz >= 0 && z + dz < Int(n.z) {
+                                let j = i + dz * Int(n.x) + dx
+                                if had[j] > 0 { sum += was[j]; k += 1 }
+                            }
+                        }
+                        if k > 0 { light[i] = sum / k; count[i] = 1 }
+                    }
+                }
+            }
+        }
+        let dirs = hemisphereSamples(16)
+        for bi in buckets.indices where !buckets[bi].verts.isEmpty {
+            let many = buckets[bi].verts.count
+            buckets[bi].verts.withUnsafeMutableBufferPointer { ptr in
+                let verts = ptr.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: many) { i in
+                    let v = verts[i]
+                    guard v.ao < 0.42 else { return }
+                    let normal = float3(v.nx, v.ny, v.nz), p = float3(v.px, v.py, v.pz) + normal * 0.03
+                    let t = abs(normal.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), normal)), b = cross(normal, t)
+                    var sum = float4.zero
+                    for d in dirs {
+                        let w = t * d.x + normal * d.y + b * d.z
+                        if let h = world.raycast(origin: p, dir: w, maxT: 30) { sum += light[at(h.position + h.normal * 0.05)] }
+                    }
+                    sum /= Float(dirs.count)
+                    // (Never so much that it counts as out in the rain.)
+                    verts[i].ao = Swift.max(v.ao, Swift.min(v.ao + sum.w * 0.8 + 0.16, 0.29))
+                    verts[i].lr += sum.x * 0.4
+                    verts[i].lg += sum.y * 0.36
+                    verts[i].lb += sum.z * 0.3
+                }
+            }
+        }
     }
 }
 

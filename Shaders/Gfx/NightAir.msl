@@ -1,0 +1,190 @@
+// Light in the air at night (Engine/NightLights.swift, `encodeAir`), added over the finished scene: the haze a lamp, a beam
+// or a headlight lights up on its way, worked out exactly along each pixel's line of sight (no marching), and the glare
+// of every lens, from beside it to miles off.
+
+// How much of what each kind of light gives is seen in the air it crosses.
+constant float nightHaze[15] = { 0.62, 0.2, 0.12, 0.0, 0.3, 0.5, 0.3, 0.45, 0.3, 0.3, 0.0, 0.3, 0.0, 0.13, 0.2 };
+
+struct NightAirOut {
+    float4 position [[position]];
+    float3 ray;                      // from the eye through here, as long as its way ahead is 1
+    uint light [[flat]];
+};
+
+vertex NightAirOut night_air_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                device const NightLightGPU *lights [[buffer(0)]],
+                                constant FrameUniforms &frame [[buffer(1)]],
+                                constant NightAirUniforms &air [[buffer(2)]]) {
+    NightAirOut out;
+    out.light = iid;
+    device const NightLightGPU &l = lights[iid];
+    // The ball of what it lights that is worth drawing; for a lamp shining down, the lower part of it.
+    float3 c = l.pos.xyz;
+    float r = l.pos.w;
+    if (l.dir.w > 0.0) {
+        float s = sqrt(1.0 - l.dir.w * l.dir.w);
+        if (l.dir.w > 0.7) { c += l.dir.xyz * (r * 0.5); r = max(r * 0.52, r * s); } else { c += l.dir.xyz * (r * 0.4); r *= 0.94; }
+    }
+    float4 v = frame.view * float4(c, 1.0);
+    float3 p = v.xyz;
+    float dist = length(p);
+    float2 corner = float2((vid == 1 || vid == 2 || vid == 4) ? 1.0 : -1.0, (vid == 2 || vid == 4 || vid == 5) ? 1.0 : -1.0);
+    float sx = air.lens.y * 2.0 * air.size.z, sy = air.lens.y * 2.0 * air.size.w;   // focal lengths in half-pictures
+    float2 ndc;
+    if (dist < r * 1.05 || -p.z < r * 0.3) {
+        ndc = corner;
+    } else {
+        // Its outline, a little generously.
+        float grow = r / sqrt(max(dist * dist - r * r, 1e-3)) * dist / max(-p.z, 0.05);
+        ndc = p.xy / max(-p.z, 0.05) * float2(sx, sy) + corner * grow * 1.06 * float2(sx, sy) * (1.0 + 0.3 * length(p.xy) / max(-p.z, 0.05));
+        ndc = clamp(ndc, -1.0, 1.0);
+    }
+    out.position = float4(ndc, 0.5, 1.0);
+    float3 dv = float3(ndc / float2(sx, sy), -1.0);
+    out.ray = (transpose(float3x3(frame.view[0].xyz, frame.view[1].xyz, frame.view[2].xyz)) * dv);
+    return out;
+}
+
+fragment float4 night_air_fs(NightAirOut in [[stage_in]],
+                             device const NightLightGPU *lights [[buffer(0)]],
+                             constant FrameUniforms &frame [[buffer(1)]],
+                             constant NightAirUniforms &air [[buffer(2)]],
+                             depth2d<float> depth [[texture(0)]]) {
+    device const NightLightGPU &l = lights[in.light];
+    float len = length(in.ray);
+    float3 v = in.ray / len;
+    float3 w = l.pos.xyz - frame.cameraPos;
+    float t0 = dot(w, v);
+    float3 across = w - v * t0;                    // from the nearest point of the line to the light
+    float h2 = dot(across, across), r2 = l.pos.w * l.pos.w;
+    if (h2 >= r2) discard_fragment();
+    float z = depth.read(uint2(in.position.xy));
+    float far = z > 0.55 ? 0.6 : z > 0.0 ? air.lens.x / z * len : 1e5;
+    float half_ = sqrt(r2 - h2);
+    float ta = max(t0 - half_, 0.0), tb = min(t0 + half_, far);
+    if (tb <= ta) discard_fragment();
+    // (No nearer the lens than its own size.)
+    float h = sqrt(h2 + 0.03 + l.look.w * l.look.w);
+    float a = atan((ta - t0) / h), b = atan((tb - t0) / h);
+    // Inside its cone: along the line the cosine to the light's axis is R cos(angle - turn), so each edge is two angles.
+    // The soft edge is three of them, one in another.
+    float sum = b - a;
+    // (A street lamp's haze keeps to the bright middle of what it throws down: the cone one sees.)
+    float2 rim = l.look.y == 0.0 ? float2(0.40, 0.90) : float2(l.dir.w, l.shape.x);
+    if (rim.x > -1.0) {
+        float A = dot(l.dir.xyz, -across) / h, B = dot(l.dir.xyz, v);
+        float R = max(sqrt(A * A + B * B), 1e-4), turn = atan2(B, A);
+        // (A torch's or a headlight's beam has no edge one can see: more of them, the inner ones counting for most.)
+        bool beam = l.look.y == 5.0;
+        int steps = beam ? 6 : 3;
+        float in3 = 0.0, all3 = 0.0;
+        for (int k = 0; k < steps; ++k) {
+            float c = mix(rim.x, rim.y, (float(k) + 0.5) / float(steps));
+            float part = beam ? float(2 * k + 1) : 1.0;
+            float was = in3;
+            in3 = 0.0;
+            float w2 = acos(clamp(c / R, -1.0, 1.0));
+            in3 += max(min(b, turn + w2) - max(a, turn - w2), 0.0);
+            // (Round the back of the circle, for a wide one.)
+            in3 += max(min(b, turn - 2.0 * M_PI_F + w2) - max(a, turn - 2.0 * M_PI_F - w2), 0.0);
+            in3 += max(min(b, turn + 2.0 * M_PI_F + w2) - max(a, turn + 2.0 * M_PI_F - w2), 0.0);
+            in3 = was + in3 * part;
+            all3 += part;
+        }
+        sum = mix(in3 / all3, sum, l.shape.y);
+    }
+    float edge = 1.0 - h2 / r2;
+    // Haze throws light on, forward, more than back: brighter looking toward it.
+    float phase = 0.75 + 0.6 * saturate(b - 0.4) * saturate(t0 / (h + abs(t0)));
+    float lit = air.lens.z * sum / (4.0 * h) * edge * edge * phase * l.color.w * nightGain[uint(l.look.y)] * nightHaze[uint(l.look.y)];
+    // One behind another down a street would add up to a wall of fog, and hide who is in it: the far ones thin out.
+    lit /= 1.0 + dot(w, w) * (1.0 / 1600.0);
+    // Rain gives it streaks, falling.
+    if (air.forward.w > 0.0) {
+        float2 s = in.position.xy * air.size.w * 1080.0;
+        float n = weatherNoise(float2(s.x * 0.5, s.y * 0.028 + frame.time * 21.0));
+        lit *= 1.0 + air.forward.w * 1.1 * (n - 0.5);
+    }
+    float3 c = l.color.rgb * lit;
+    // Between two shades there is less than the picture can tell: a grain hides the step.
+    c *= 0.98 + 0.04 * fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715))));
+    return float4(c, 0.0);
+}
+
+struct NightGlowOut {
+    float4 position [[position]];
+    float2 at;                       // from the lens, pixels
+    float3 core [[flat]];
+    float3 halo [[flat]];
+    float2 size [[flat]];            // the core's and the halo's radius, pixels
+};
+
+vertex NightGlowOut night_glow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                  device const uint *list [[buffer(0)]],
+                                  constant FrameUniforms &frame [[buffer(1)]],
+                                  constant NightAirUniforms &air [[buffer(2)]],
+                                  device const NightLightGPU *lights [[buffer(3)]],
+                                  depth2d<float> depth [[texture(0)]]) {
+    NightGlowOut out;
+    out.position = float4(0.0, 0.0, -1.0, 1.0);
+    out.at = 0.0; out.core = 0.0; out.halo = 0.0; out.size = 1.0;
+    device const NightLightGPU &l = lights[list[iid]];
+    float3 d = l.pos.xyz - frame.cameraPos;
+    float d2 = max(dot(d, d), 0.04), dist = sqrt(d2);
+    float4 clip = frame.viewProj * float4(l.pos.xyz, 1.0);
+    if (clip.w < 0.05) return out;
+    float2 ndc = clip.xy / clip.w;
+    float2 px = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * air.size.xy;
+    // How much of the lens shows: a few looks round it, against what stands nearer (its own glass and hood don't count).
+    float lens = max(l.look.w * air.lens.y / clip.w, 0.7);
+    float front = air.lens.x / max(clip.w - 0.45 - l.look.w, 0.03);
+    float seen = 0.0;
+    const float2 taps[5] = { float2(0, 0), float2(0.8, 0.3), float2(-0.8, -0.3), float2(-0.3, 0.8), float2(0.3, -0.8) };
+    for (int k = 0; k < 5; ++k) {
+        float2 q = px + taps[k] * max(lens, 1.0);
+        if (any(q < 0.0) || any(q >= air.size.xy)) continue;
+        seen += depth.read(uint2(q)) <= front ? 0.2 : 0.0;
+    }
+    if (seen <= 0.0) return out;
+    float on = l.color.w * nightGain[uint(l.look.y)] * (l.look.y < NIGHT_LAMPS_END ? frame.nightInfo.x : frame.nightInfo.y);
+    float c = -dot(d, l.dir.xyz) / dist;
+    // (From over it, what gets out past its hood and off the bracket.)
+    float cone = mix(max(l.shape.y, 0.2), 1.0, smoothstep(l.dir.w, l.shape.x, c));
+    // What of it the haze between lets through (`applyFog` of black leaves its share of the fog's own colour).
+    float keep = 1.0 - saturate(length(applyFog(float3(0.0), l.pos.xyz, dist, frame)) / max(length(frame.fogColor), 1e-4));
+    float top = max(max(l.color.r, l.color.g), max(l.color.b, 1e-3));
+    float3 tint = l.color.rgb / top;
+    float scale = air.size.y / 1080.0;
+    float fpx = air.lens.y;
+    // As much light as reaches the eye, spread over the lens as it is drawn: never under a pixel, so a far one is a dim
+    // point, not a flickering one.
+    float r = max(lens, 0.85 * max(scale, 0.8));
+    float flux = top * cone * on * fpx * fpx / d2;
+    // (A fire has its own flames.)
+    float core = l.look.y > 13.5 ? 0.0 : min(flux / (M_PI_F * r * r), 4.5);
+    // The glare round it grows with how bright it is, slowly, as an eye's does; in rain far more.
+    float e = top * cone * on / d2;
+    float halo = clamp(120.0 * pow(e, 0.36), 0.0, 64.0) * scale * air.lens.w;
+    float strength = 0.06 * saturate(e * 90.0 + 0.12) * (1.0 + 0.8 * air.forward.w);
+    // Right beside one, its own cone of haze and the picture's bloom do this.
+    strength *= saturate(dist / 9.0);
+    if (max(core, strength) * keep < 0.004) return out;
+    out.size = float2(r, max(halo, r * 2.0));
+    tint *= tint * 0.4 + 0.6;
+    out.core = (tint * 0.96 + 0.04) * core * keep * seen;
+    out.halo = tint * strength * keep * seen;
+    float2 corner = float2((vid == 1 || vid == 2 || vid == 4) ? 1.0 : -1.0, (vid == 2 || vid == 4 || vid == 5) ? 1.0 : -1.0);
+    float reach = max(out.size.x + 1.0, strength * keep < 0.004 ? 0.0 : out.size.y);
+    out.at = corner * reach;
+    out.position = float4(ndc + float2(corner.x, corner.y) * reach * 2.0 * air.size.zw, 0.5, 1.0);
+    return out;
+}
+
+fragment float4 night_glow_fs(NightGlowOut in [[stage_in]]) {
+    float r = length(in.at);
+    float core = saturate(in.size.x + 0.5 - r);
+    float x = saturate(1.0 - r / in.size.y);
+    // Steep by the lens, long and faint after.
+    float glow = x * x * (0.25 + 0.75 / (1.0 + r * r / (in.size.y * in.size.y * 0.018)));
+    return float4(in.core * core + in.halo * glow, 0.0);
+}

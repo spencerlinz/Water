@@ -10,7 +10,7 @@ extension Presenter {
         // Hanging: its rockets under it, for any kind (three kinds burn under them already as they come).
         if m.skyHeld && !(m.kind == .standard || m.isAnvil || m.isSylvara) {
             let under = m.shownPos + float3(0, -0.4, 0)
-            addFlash(to: &f.particles, at: under, size: 2.2 * Mech.size, right: right, up: up, color: float4(9, 5, 2, 0))
+            addFallFire(f, under: under, size: 2.2 * Mech.size)
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
         }
         guard m.skyHeld else { return }

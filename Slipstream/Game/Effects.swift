@@ -17,7 +17,38 @@ final class Effects {
         var floor: Float = 0.02
         /// Drawn as a solid chip (debris), not a soft puff.
         var solid = false
+        /// What it is drawn as (`EffectsLook.swift`), and its own number, for its shape and turn.
+        var look = Look.auto
+        var seed = Effects.nextSeed()
+        /// How long it has been going, and how long it waits before it starts.
+        var age: Float = 0
+        var wait: Float = 0
+        /// How hot the fire in it is, and how long that takes to go out.
+        var fire: Float = 0
+        var cools: Float = 1
+        /// How far it has turned, radians; where in its picture book it opens, 0..1.
+        var turn: Float = 0
+        var page: Float = 0
+        /// How much the air stirs it about, m/s².
+        var drift: Float = 0
+        /// The size of the puffs of smoke it leaves behind it, 0 for none, and how far it has gone since the last.
+        var trail: Float = 0
+        var trailed: Float = 0
+        /// The way a ring faces.
+        var way = float3(0, 1, 0)
+        /// How bright it still is, by how much of `maxLife` is left.
+        var fade: Float { saturate(life / Swift.max(maxLife, 1e-4)) }
     }
+
+    private static var seeds: UInt32 = 0
+    static func nextSeed() -> Float {
+        seeds &+= 1
+        let h = (seeds &* 0x9E37_79B1) ^ (seeds >> 7)
+        return Float((h &* 0x85EB_CA6B) >> 8) / Float(1 << 24)
+    }
+
+    /// The effects' own random numbers, so that how they look never changes how a match goes (`randf` is the match's).
+    var own = SplitMix(20261221)
 
     /// A car's wreck burning: flames and black smoke for a while, then smoke alone, dying away.
     struct Fire {
@@ -26,6 +57,7 @@ final class Effects {
         var life: Float
         var maxLife: Float
         var emit: Float = 0
+        var seed = Effects.nextSeed()
     }
 
     struct Tracer {
@@ -53,10 +85,26 @@ final class Effects {
         var color: float4
         /// The barrel it is on (`Game.barrels`), which carries it as it slides and turns; -1 on what stays put.
         var barrel = -1
+        /// What made it, its own number, and how hot it is at first, for how long.
+        var mark = Mark.bruise
+        var seed = Effects.nextSeed()
+        var hot: Float = 0
+        var cools: Float = 1
+        var age: Float = 0
     }
 
     /// Which barrel a bullet's mark at this point is on, if any (`Barrels.swift`): the mark goes where the barrel goes.
     var decalBarrel: ((float3) -> Int?)?
+    /// What a point on a surface is made of, and its colour (`Game.surface(at:)`).
+    var surfaceAt: ((float3, float3, Bool) -> (Surface, float3))?
+    /// Whether there is anything of the map's at a point for a mark to be on, facing a way.
+    var markable: ((float3, float3) -> Bool)?
+    /// The ground, or the water, under a point.
+    var groundAt: ((float3) -> Float)?
+    /// Where they were last seen from: what is struck far off is not looked into closely.
+    var seenFrom: float3?
+    /// Where the last blast's particles start, for one that takes its place (a rocket's, on top of a grenade's).
+    var lastBlast: (at: float3, from: Int)?
 
     private(set) var particles: [Particle] = []
     private(set) var tracers: [Tracer] = []
@@ -79,6 +127,12 @@ final class Effects {
     func update(dt: Float) {
         var i = 0
         while i < particles.count {
+            if particles[i].wait > 0 {
+                particles[i].wait -= dt
+                i += 1
+                continue
+            }
+            particles[i].age += dt
             particles[i].life -= dt
             if particles[i].life <= 0 {
                 particles.swapAt(i, particles.count - 1)
@@ -94,8 +148,10 @@ final class Effects {
                 if particles[i].solid { particles[i].vel.x *= 0.4; particles[i].vel.z *= 0.4 }
             }
             particles[i].size += particles[i].growth * dt
+            stir(i, dt)
             i += 1
         }
+        for k in decals.indices where decals[k].hot > 0 { decals[k].age += dt }
         for t in tracers.indices { tracers[t].life -= dt }
         tracers.removeAll { $0.life <= 0 }
         for k in beams.indices { beams[k].life -= dt }
@@ -104,6 +160,37 @@ final class Effects {
         lights.removeAll { $0.life <= 0 }
         updateFires(dt: dt)
     }
+
+    /// What else goes on with a particle on its way: solid ones tumble, light ones wander, burning ones smoke.
+    private func stir(_ i: Int, _ dt: Float) {
+        let p = particles[i]
+        if p.solid {
+            particles[i].turn += Swift.min(length(p.vel) * 2.2, 26) * (p.seed > 0.5 ? dt : -dt)
+        } else if p.look == .auto || p.look == .puff {
+            particles[i].turn += (p.seed - 0.5) * 0.5 * dt
+        }
+        if p.drift > 0 {
+            let t = p.age * 2.3 + p.seed * 50
+            particles[i].vel += float3(sin(t * 1.3 + p.seed * 9), 0.6 * sin(t * 1.9), cos(t * 1.1)) * (p.drift * dt)
+        }
+        if p.trail > 0, p.age < 1.1, particles.count < 1300 {
+            let went = p.trailed + length(p.vel) * dt
+            guard went > p.trail * 2.2 else { particles[i].trailed = went; return }
+            particles[i].trailed = 0
+            let grey = own.range(0.16, 0.26)
+            let life = own.range(0.5, 1.1)
+            var q = Particle(pos: p.pos, vel: p.vel * 0.08, life: life, maxLife: life, size: p.trail * (0.95 - 0.5 * p.age), growth: p.trail * 2.2,
+                             color: float4(grey, grey * 0.95, grey * 0.9, 0.42 * (1 - p.age * 0.7)), gravity: -0.2, drag: 2)
+            q.look = .puff
+            // (Drawn out to meet the last one.)
+            q.way = p.vel * (Swift.max(1.8, went / (p.trail * 1.3)) / Swift.max(length(p.vel), 0.01))
+            q.fire = p.fire * 2.5 * Swift.max(0, 1 - p.age / Swift.max(p.cools, 0.01))
+            q.cools = 0.12
+            particles.append(q)
+        }
+    }
+
+    func put(_ p: Particle) { particles.append(p) }
 
     // MARK: destruction
 
@@ -127,22 +214,10 @@ final class Effects {
             let p = fires[f].pos, k = fires[f].size
             while fires[f].emit >= 1 {
                 fires[f].emit -= 1
-                // Along the wreck's length and across it, more in the middle.
-                let spot = p + float3(randf(-1, 1) * randf(0.3, 1.2), randf(-0.1, 0.25), randf(-1, 1) * randf(0.3, 1.2)) * k
-                if randf(0, 1) < flame * 0.8 {
-                    // Tongues of flame: hot and yellow low down, licking up and thinning to orange.
-                    let up = randf(1.2, 3.0)
-                    let hot = randf(0.7, 1.15)
-                    particles.append(Particle(pos: spot, vel: float3(randf(-0.25, 0.25), up, randf(-0.25, 0.25)), life: randf(0.3, 0.75), maxLife: 0.75,
-                                              size: randf(0.16, 0.38) * k, growth: -0.28,
-                                              color: float4(4.6, 1.75 * hot, 0.32, 0) * hot, gravity: -2.2, drag: 1.4))
-                } else {
-                    let grey = randf(0.025, 0.05)
-                    particles.append(Particle(pos: spot + float3(0, 0.7, 0) * k, vel: float3(randf(-0.35, 0.35), randf(1.4, 2.8), randf(-0.35, 0.35)),
-                                              life: randf(2.5, 5), maxLife: 5, size: randf(0.5, 0.95) * k, growth: 0.95,
-                                              color: float4(grey, grey * 0.95, grey * 0.9, 0.6), gravity: -0.3, drag: 0.55))
-                }
+                // (What each lick of flame or puff of smoke used to draw.)
+                burn(12)
             }
+            feed(fires[f], flame: flame, smoke: smoke, dt: dt)
             // Its light flickers on what is round it.
             if flame > 0.05 && Int.random(in: 0..<3, using: &simRandom) == 0 {
                 addLight(p + float3(0, 1.0, 0), color: float3(9, 4.2, 1.2) * flame * randf(0.7, 1.15), radius: 9, life: 0.12)
@@ -153,19 +228,27 @@ final class Effects {
 
     /// A car going up: hot metal and glass flung out, black lumps of it raining down round it.
     func addCarWreckage(at p: float3) {
+        burn(332)
         let floor = p.y - 0.5
-        for _ in 0..<26 {
-            let d = normalize(float3(randf(-1, 1), randf(0.4, 1.6), randf(-1, 1)))
-            let dark = randf(0.03, 0.08)
-            let life = randf(1.4, 2.6)
-            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(5, 13), life: life, maxLife: life * 0.35,
-                                      size: randf(0.05, 0.14), growth: 0, color: float4(dark, dark, dark * 0.9, 1), gravity: 13, drag: 0.6,
-                                      floor: floor, solid: true))
-        }
-        for _ in 0..<30 {
-            let d = normalize(float3(randf(-1, 1), randf(0.2, 1.4), randf(-1, 1)))
-            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(8, 20), life: randf(0.3, 0.9), maxLife: 0.9,
-                                      size: 0.025, growth: -0.02, color: float4(4, 2.4, 0.8, 0), gravity: 9, drag: 0.8, floor: floor))
+        for k in 0..<30 {
+            let d = normalize(float3(fx(-1, 1), fx(0.4, 1.7), fx(-1, 1)))
+            let dark = fx(0.03, 0.10)
+            let life = fx(1.8, 3.4)
+            var b = Particle(pos: p + float3(0, 0.3, 0), vel: d * fx(5, 14), life: life, maxLife: life, size: fx(0.05, 0.13), growth: 0,
+                             color: float4(dark, dark, dark * 0.9, 1), gravity: 12, drag: 0.45, floor: floor, solid: true)
+            b.look = k % 3 == 0 ? .glass : .scrap
+            if k % 3 == 0 {
+                b.size *= 0.4
+                b.color = float4(0.55, 0.62, 0.62, 1)
+            } else {
+                b.fire = fx(0.3, 0.9)
+                b.cools = fx(0.6, 1.8)
+                if k % 6 == 1 {
+                    b.size *= 1.8
+                    b.trail = 0.13
+                }
+            }
+            put(b)
         }
     }
 
@@ -265,16 +348,12 @@ final class Effects {
 
     func addSylvaraFlash(at p: float3) {
         addLight(p, color: float3(6, 10, 18), radius: 24, life: 0.2)
-        for _ in 0..<4 {
-            particles.append(Particle(pos: p, vel: float3(randf(-1, 1), randf(-1, 1), randf(-1, 1)), life: randf(0.06, 0.12), maxLife: 0.12,
-                                      size: randf(0.9, 1.6), growth: 4, color: float4(3, 5.5, 11, 0), gravity: 0, drag: 8))
-        }
+        burn(76)
+        flash(at: p, size: 2.3, life: 0.06, color: float4(3, 5.5, 11, 0))
         for k in 0..<14 {
             let a = Float(k) / 14 * 2 * .pi
             let d = float3(cos(a), sin(a) * 0.6 + 0.2, sin(a) * 0.3)
-            let shade = randf(0.2, 0.3)
-            particles.append(Particle(pos: p, vel: d * randf(3, 7), life: randf(0.6, 1.2), maxLife: 1.2,
-                                      size: randf(0.4, 0.8), growth: 1.6, color: float4(shade, shade, shade * 1.05, 0.4), gravity: -0.3, drag: 2.4))
+            wisp(at: p + d * 0.2, vel: d * fx(3, 7), life: fx(0.6, 1.2), size: fx(0.3, 0.5), growth: 1.5, color: float3(repeating: fx(0.5, 0.62)), thick: 0.3, drag: 2.4, gravity: -0.3)
         }
     }
 
@@ -283,33 +362,41 @@ final class Effects {
         tracers.append(Tracer(a: a, b: b, life: 0.05))
     }
 
-    private func addDecal(at p: float3, normal: float3, size: Float, color: float4, barrel: Int = -1) {
+    /// The marks within `r` of a point go (a door's, as it swings away from under them).
+    func removeDecals(near p: float3, _ r: Float) {
+        decals.removeAll { $0.barrel < 0 && length_squared($0.center - p) < r * r }
+    }
+
+    func addDecal(at p: float3, normal: float3, size: Float, color: float4, barrel: Int = -1, mark: Mark = .bruise, hot: Float = 0, cools: Float = 1) {
         if decals.count >= maxDecals { decals.removeFirst() }
         var t = abs(normal.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), normal))
         let a = randf(0, 2 * .pi)
         let b0 = cross(normal, t)
         t = t * cos(a) + b0 * sin(a)
         let b = cross(normal, t)
-        decals.append(Decal(center: p + normal * 0.012, right: t * size, up: b * size, color: color, barrel: barrel))
+        decals.append(Decal(center: p + normal * 0.012, right: t * size, up: b * size, color: color, barrel: barrel, mark: mark, hot: hot, cools: cools))
     }
 
     /// A bullet's strike: its hole (`size` half across, by the round's width: `WeaponDef.holeSize`), dust and sparks.
     func addImpact(at p: float3, normal: float3, metal: Bool, size: Float = 0.055) {
-        addDecal(at: p, normal: normal, size: size, color: float4(0.0, 0.0, 0.0, 0.85), barrel: decalBarrel?(p) ?? -1)
-        let dust = metal ? float3(0.5, 0.5, 0.5) : float3(0.55, 0.47, 0.36)
-        for _ in 0..<5 {
-            let v = normal * randf(0.4, 1.8) + float3(randf(-0.7, 0.7), randf(-0.2, 0.9), randf(-0.7, 0.7))
-            particles.append(Particle(pos: p + normal * 0.03, vel: v, life: randf(0.25, 0.65), maxLife: 0.65,
-                                      size: randf(0.05, 0.1), growth: 0.5,
-                                      color: float4(dust.x, dust.y, dust.z, 0.34), gravity: 0.6, drag: 3.5))
+        let barrel = decalBarrel?(p) ?? -1
+        let near = seenFrom.map { length_squared($0 - p) < 90 * 90 } ?? false
+        let (surface, tint) = (near ? surfaceAt?(p, normal, metal) : nil) ?? (metal ? .metal : .stone, float3(0.5, 0.47, 0.42))
+        let mark: Mark = switch surface {
+        case .stone: .stone
+        case .metal: .metal
+        case .wood: .wood
+        case .glass: .glass
+        case .earth, .sand, .water: .earth
         }
-        let sparks = metal ? 8 : 2
-        for _ in 0..<sparks {
-            let v = (normal * randf(1.5, 4) + float3(randf(-2, 2), randf(-1, 3), randf(-2, 2)))
-            particles.append(Particle(pos: p + normal * 0.03, vel: v, life: randf(0.08, 0.26), maxLife: 0.26,
-                                      size: 0.018, growth: -0.03,
-                                      color: float4(3.4, 2.2, 0.8, 0), gravity: 9, drag: 1))
+        if near, barrel < 0, markable?(p, normal) == false {
+            // Off a mech, or in the air: nothing there to be marked.
+            burn(1)
+        } else {
+            addDecal(at: p, normal: normal, size: size, color: float4(tint, surface == .water ? 0 : 1), barrel: barrel, mark: mark, hot: metal ? 0.6 : 0, cools: 0.3)
         }
+        burn(metal ? 70 : 40)
+        strike(at: p, normal: normal, surface: surface, size: size, tint: tint)
     }
 
     /// A small crack in the ground (a blade driven down into it): a dark bruise, thin dark lines running out from it
@@ -319,7 +406,7 @@ final class Effects {
         let b0 = cross(n, t0)
         func mark(_ c: float3, along d: float3, length: Float, width: Float, alpha: Float) {
             if decals.count >= maxDecals { decals.removeFirst() }
-            decals.append(Decal(center: c + n * 0.012, right: d * length, up: cross(n, d) * width, color: float4(0, 0, 0, alpha)))
+            decals.append(Decal(center: c + n * 0.012, right: d * length, up: cross(n, d) * width, color: float4(0, 0, 0, alpha), mark: width < 0.1 ? .crack : .bruise))
         }
         mark(p, along: t0, length: 0.2, width: 0.2, alpha: 0.5)
         let arms = 6 + Int(randf(0, 3))
@@ -340,7 +427,7 @@ final class Effects {
         for _ in 0..<10 {
             let v = n * randf(1.5, 3.5) + (t0 * randf(-1, 1) + b0 * randf(-1, 1)) * 1.6
             particles.append(Particle(pos: p + n * 0.05, vel: v, life: randf(0.35, 0.7), maxLife: 0.7, size: randf(0.02, 0.04), growth: 0,
-                                      color: float4(0.22, 0.2, 0.18, 1), gravity: 9, drag: 0.6))
+                                      color: float4(0.22, 0.2, 0.18, 1), gravity: 9, drag: 0.6, look: .rubble))
         }
         for k in 0..<14 {
             let a = Float(k) / 14 * 2 * .pi + randf(-0.2, 0.2)
@@ -375,19 +462,9 @@ final class Effects {
 
     func addExplosion(at p: float3) {
         addLight(p + float3(0, 1.5, 0), color: float3(40, 25, 10), radius: 36, life: 0.55)
-        for _ in 0..<90 {
-            let d = normalize(float3(randf(-1, 1), randf(0.05, 1.2), randf(-1, 1)))
-            let v = d * randf(4, 19)
-            particles.append(Particle(pos: p + float3(0, 0.4, 0), vel: v, life: randf(0.3, 0.95), maxLife: 0.95,
-                                      size: randf(0.5, 1.5), growth: 2.8,
-                                      color: float4(5.2, 2.5, 0.7, 0), gravity: 0.5, drag: 3.2))
-        }
-        for _ in 0..<70 {
-            let d = normalize(float3(randf(-1, 1), randf(0.1, 1.4), randf(-1, 1)))
-            particles.append(Particle(pos: p + float3(0, 0.6, 0), vel: d * randf(2, 10), life: randf(1.8, 4.5), maxLife: 4.5,
-                                      size: randf(0.9, 2.2), growth: 1.7,
-                                      color: float4(0.09, 0.08, 0.07, 0.52), gravity: -0.4, drag: 1.6))
-        }
+        burn(960)
+        let (g, soil) = under(p)
+        blast(at: p, ground: g, size: 3.6, smoke: 14, smokeLife: 4.6, bits: 26, sparks: 60, dust: 18, plumes: 0, soil: soil)
     }
 
     /// Mech Royale's bomb on a hex (`HexGame.swift`): a fireball the size of a city block rising as it burns, a column
@@ -395,61 +472,54 @@ final class Effects {
     /// shockwave of dust racing out across the hex. The flash over the picture is drawn by the presenter.
     func addMegaBlast(at p: float3) {
         addLight(p + float3(0, 150, 0), color: float3(2600, 2000, 1300), radius: 2000, life: 2.5)
-        for _ in 0..<70 {
-            let d = normalize(float3(randf(-1, 1), randf(0.05, 1.0), randf(-1, 1)))
-            particles.append(Particle(pos: p + float3(0, 30, 0) + d * randf(0, 60), vel: d * randf(60, 240), life: randf(2.0, 4.5), maxLife: 4.5,
-                                      size: randf(80, 170), growth: 2.5, color: float4(7, 4.2, 1.6, 0), gravity: -8, drag: 1.8, floor: p.y))
+        burn(1540)
+        func puff(_ at: float3, _ vel: float3, life: Float, size: Float, growth: Float, color: float3, thick: Float, drag: Float, glow: Float = 0, cools: Float = 1) {
+            var b = Particle(pos: at, vel: vel, life: life, maxLife: life, size: size, growth: growth, color: float4(color, thick), gravity: 0, drag: drag, floor: p.y)
+            b.look = .puff
+            b.page = 0.1
+            b.fire = glow
+            b.cools = cools
+            put(b)
         }
-        for k in 0..<45 {
-            let h = Float(k) / 45
-            particles.append(Particle(pos: p + float3(randf(-40, 40), h * 60, randf(-40, 40)), vel: float3(randf(-6, 6), 60 + 140 * h, randf(-6, 6)),
-                                      life: randf(14, 22), maxLife: 22, size: randf(70, 120), growth: 1.6, color: float4(0.09, 0.08, 0.07, 0.65),
-                                      gravity: 0, drag: 0.35, floor: p.y))
+        // The fire: one ball the size of a block, and more bulging out of it as it climbs.
+        for k in 0..<12 {
+            let a = Float(k) * 2.4, r: Float = k == 0 ? 0 : 1
+            let d = float3(cos(a), fx(0.1, 0.9), sin(a)) * r
+            let life = k == 0 ? 5.0 : fx(2.8, 4.4)
+            var b = Particle(pos: p + float3(0, 110, 0) + d * 60, vel: d * fx(60, 130) + float3(0, 55, 0), life: life, maxLife: life, size: k == 0 ? 210 : fx(100, 150), growth: 14,
+                             color: float4(0.1, 0.09, 0.08, 1.3), gravity: -8, drag: 1.2, floor: p.y)
+            b.look = .fireball
+            b.fire = 1.15
+            b.wait = k == 0 ? 0 : fx(0, 0.35)
+            put(b)
         }
-        for k in 0..<60 {
-            let a = Float(k) / 60 * 2 * .pi, r = randf(0.3, 1)
-            let spread = float3(cos(a), 0, sin(a))
-            particles.append(Particle(pos: p + spread * 40 * r + float3(0, 80, 0), vel: spread * randf(30, 70) + float3(0, randf(150, 220), 0),
-                                      life: randf(16, 26), maxLife: 26, size: randf(140, 240), growth: 1.4, color: float4(0.12, 0.1, 0.09, 0.6),
-                                      gravity: 0, drag: 0.4, floor: p.y))
-            if k % 2 == 0 {
-                particles.append(Particle(pos: p + spread * 40 * r + float3(0, 70, 0), vel: spread * randf(30, 60) + float3(0, randf(140, 200), 0),
-                                          life: randf(3, 5), maxLife: 5, size: randf(120, 200), growth: 1.3, color: float4(4, 1.8, 0.45, 0),
-                                          gravity: 0, drag: 0.4, floor: p.y))
-            }
+        // A column climbing after it, and the cap it rolls out into, lit from under for the first seconds.
+        for k in 0..<34 {
+            let h = Float(k) / 34
+            puff(p + float3(fx(-40, 40), h * 60, fx(-40, 40)), float3(fx(-6, 6), 60 + 140 * h, fx(-6, 6)), life: fx(14, 22), size: fx(65, 100), growth: 2.5,
+                 color: float3(0.15, 0.135, 0.12), thick: 0.72, drag: 0.35, glow: 1.6 * (1 - h), cools: 3)
         }
-        for k in 0..<90 {
-            let a = Float(k) / 90 * 2 * .pi + randf(-0.03, 0.03)
+        for k in 0..<54 {
+            let a = Float(k) / 54 * 2 * .pi, r = fx(0.3, 1)
+            let out = float3(cos(a), 0, sin(a))
+            puff(p + out * 40 * r + float3(0, 80, 0), out * fx(30, 70) + float3(0, fx(150, 220), 0), life: fx(16, 26), size: fx(120, 200), growth: 2.5,
+                 color: float3(0.18, 0.155, 0.14), thick: 0.72, drag: 0.4, glow: 2.6, cools: fx(3, 5))
+        }
+        // The shock's dust racing out over the ground.
+        for k in 0..<80 {
+            let a = Float(k) / 80 * 2 * .pi + fx(-0.03, 0.03)
             let d = float3(cos(a), 0.03, sin(a))
-            particles.append(Particle(pos: p + float3(0, 8, 0) + d * 40, vel: d * randf(300, 420), life: randf(3, 6), maxLife: 6,
-                                      size: randf(50, 90), growth: 2.2, color: float4(0.4, 0.34, 0.27, 0.5), gravity: 0, drag: 1.0, floor: p.y))
+            puff(p + float3(0, 12, 0) + d * 40, d * fx(300, 420), life: fx(3, 6), size: fx(40, 70), growth: 7, color: float3(0.42, 0.36, 0.29), thick: 0.55, drag: 1.0)
         }
     }
 
     /// Much smaller than the charge: a hard flash, a burst of hot fragments and a quick ball of dirty smoke.
     func addGrenadeBlast(at p: float3) {
         addLight(p + float3(0, 0.6, 0), color: float3(24, 15, 6), radius: 15, life: 0.28)
-        // Fire from the middle outward, so that the ball stays filled as it grows.
-        for i in 0..<40 {
-            let d = normalize(float3(randf(-1, 1), randf(-0.1, 1), randf(-1, 1)))
-            let speed = i < 18 ? randf(0.2, 2.5) : randf(3, 11)
-            particles.append(Particle(pos: p + float3(0, 0.25, 0), vel: d * speed, life: randf(0.1, 0.32), maxLife: 0.32,
-                                      size: randf(0.2, 0.55), growth: 2.0,
-                                      color: float4(3.6, 2.0, 0.65, 0), gravity: 0.5, drag: 5))
-        }
-        for _ in 0..<40 {
-            let d = normalize(float3(randf(-1, 1), randf(0, 1), randf(-1, 1)))
-            particles.append(Particle(pos: p + float3(0, 0.05, 0), vel: d * randf(9, 24), life: randf(0.15, 0.5), maxLife: 0.5,
-                                      size: 0.022, growth: -0.03,
-                                      color: float4(3.6, 2.3, 0.8, 0), gravity: 9, drag: 1))
-        }
-        for _ in 0..<30 {
-            let d = normalize(float3(randf(-1, 1), randf(0.1, 1.2), randf(-1, 1)))
-            let grey = randf(0.07, 0.13)
-            particles.append(Particle(pos: p + float3(0, 0.2, 0), vel: d * randf(1, 6), life: randf(0.8, 2.2), maxLife: 2.2,
-                                      size: randf(0.35, 0.9), growth: 1.1,
-                                      color: float4(grey, grey * 0.92, grey * 0.84, 0.5), gravity: -0.3, drag: 2.2))
-        }
+        burn(650)
+        let (g, soil) = under(p)
+        lastBlast = (p, particles.count)
+        blast(at: p, ground: g, size: 1.5, smoke: 6, smokeLife: 2.1, bits: 18, sparks: 46, dust: 12, plumes: 6, soil: soil)
     }
 
     /// On top of a grenade's blast, for a launcher's or a mech's rocket: a fireball twice the size, burning pieces
@@ -457,48 +527,15 @@ final class Effects {
     /// and a column of dirty smoke.
     func addRocketBlast(at p: float3, ground: Float?) {
         addLight(p + float3(0, 1.0, 0), color: float3(34, 21, 8), radius: 26, life: 0.42)
-        let floor = ground ?? (p.y - 3)
-        for i in 0..<56 {
-            let d = normalize(float3(randf(-1, 1), randf(-0.05, 1.1), randf(-1, 1)))
-            let speed = i < 24 ? randf(0.3, 3.5) : randf(4, 15)
-            particles.append(Particle(pos: p + float3(0, 0.4, 0), vel: d * speed, life: randf(0.16, 0.48), maxLife: 0.48,
-                                      size: randf(0.4, 1.0), growth: 2.5, color: float4(4.2, 2.2, 0.7, 0), gravity: 0.4, drag: 4.5))
-        }
-        for _ in 0..<26 {
-            let d = normalize(float3(randf(-1, 1), randf(0.3, 1.5), randf(-1, 1)))
-            let life = randf(0.6, 1.5)
-            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(6, 17), life: life, maxLife: life,
-                                      size: randf(0.035, 0.07), growth: -0.02, color: float4(3.4, 1.7, 0.5, 0), gravity: 9.8, drag: 0.7, floor: floor))
-        }
-        for _ in 0..<18 {
-            let d = normalize(float3(randf(-1, 1), randf(0.3, 1.6), randf(-1, 1)))
-            let dark = randf(0.03, 0.08)
-            let life = randf(1.4, 2.6)
-            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(5, 13), life: life, maxLife: life * 0.35,
-                                      size: randf(0.05, 0.13), growth: 0, color: float4(dark, dark, dark * 0.9, 1), gravity: 12, drag: 0.6,
-                                      floor: floor, solid: true))
-        }
-        if let g = ground {
-            for k in 0..<36 {
-                let a = Float(k) / 36 * 2 * .pi + randf(-0.08, 0.08)
-                let d = float3(cos(a), 0, sin(a))
-                let alpha = randf(0.22, 0.38)
-                let c = float3(0.36, 0.33, 0.29) * alpha
-                particles.append(Particle(pos: float3(p.x, g + 0.25, p.z) + d * 0.6, vel: d * randf(5, 11) + float3(0, randf(0.5, 1.6), 0),
-                                          life: randf(1.6, 3.2), maxLife: 3.2, size: randf(0.6, 1.3), growth: 1.7,
-                                          color: float4(c.x, c.y, c.z, alpha), gravity: -0.05, drag: 2.2, floor: g))
-            }
-        }
-        for _ in 0..<26 {
-            let grey = randf(0.07, 0.12)
-            particles.append(Particle(pos: p + float3(randf(-0.6, 0.6), 0.6, randf(-0.6, 0.6)), vel: float3(randf(-1.2, 1.2), randf(2, 5), randf(-1.2, 1.2)),
-                                      life: randf(2.5, 5), maxLife: 5, size: randf(0.7, 1.5), growth: 1.3,
-                                      color: float4(grey, grey * 0.93, grey * 0.86, 0.55), gravity: -0.35, drag: 1.4))
-        }
+        burn(ground == nil ? 826 : 1042)
+        // (In place of the grenade's, not on top of it.)
+        if let l = lastBlast, length(l.at - p) < 1, l.from < particles.count, particles[l.from].age == 0 { particles.removeSubrange(l.from...) }
+        lastBlast = nil
+        blast(at: p, ground: ground, size: 2.5, smoke: 11, smokeLife: 4.4, bits: 24, sparks: 60, dust: 16, plumes: 7, soil: under(p).soil)
     }
 
     func addScorch(at p: float3, normal: float3, size: Float = 0.8) {
-        addDecal(at: p, normal: normal, size: size, color: float4(0, 0, 0, 0.6))
+        addDecal(at: p, normal: normal, size: size, color: float4(0, 0, 0, 0.75), mark: .scorch, hot: size > 0.7 ? 0.7 : 0, cools: 1.6)
     }
 
     /// PHASM's bomblet going off (`MechPhasm.swift`), two dozen together over a circle: each a fireball bigger than a
@@ -508,55 +545,51 @@ final class Effects {
     /// and hanging over the lot.
     func addBombletBlast(at p: float3, ground: Float?) {
         addLight(p + float3(0, 2, 0), color: float3(28, 15, 5), radius: 28, life: 0.55)
-        let floor = ground ?? (p.y - 3)
-        for i in 0..<44 {
-            let d = normalize(float3(randf(-1, 1), randf(0.1, 1.6), randf(-1, 1)))
-            let speed = i < 18 ? randf(0.5, 4) : randf(5, 15)
-            particles.append(Particle(pos: p + float3(0, 0.5, 0), vel: d * speed, life: randf(0.35, 0.9), maxLife: 0.9,
-                                      size: randf(0.7, 1.5), growth: 2.6, color: float4(2.4, 1.0, 0.24, 0), gravity: -8, drag: 3.0, floor: floor))
-        }
-        for _ in 0..<16 {
-            particles.append(Particle(pos: p + float3(0, 0.6, 0), vel: float3(randf(-2.5, 2.5), randf(14, 24), randf(-2.5, 2.5)),
-                                      life: randf(0.6, 1.1), maxLife: 1.1, size: randf(0.7, 1.4), growth: 2.0,
-                                      color: float4(2.6, 1.05, 0.22, 0), gravity: -3, drag: 2.0, floor: floor))
-        }
-        for _ in 0..<30 {
-            let d = normalize(float3(randf(-1, 1), randf(0.6, 2.2), randf(-1, 1)))
-            let life = randf(0.9, 2.0)
-            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(10, 26), life: life, maxLife: life,
-                                      size: randf(0.04, 0.08), growth: -0.02, color: float4(3.6, 1.7, 0.45, 0), gravity: 9.8, drag: 0.6, floor: floor))
-        }
-        for _ in 0..<28 {
-            let d = normalize(float3(randf(-1, 1), randf(1.0, 3.0), randf(-1, 1)))
-            let dark = randf(0.04, 0.09)
-            let life = randf(1.6, 3.0)
-            particles.append(Particle(pos: p + float3(0, 0.2, 0), vel: d * randf(8, 20), life: life, maxLife: life * 0.35,
-                                      size: randf(0.06, 0.2), growth: 0, color: float4(dark, dark * 0.85, dark * 0.7, 1), gravity: 12, drag: 0.5,
-                                      floor: floor, solid: true))
-        }
-        for _ in 0..<12 {
-            let alpha = randf(0.55, 0.7)
-            let c = float3(0.16, 0.12, 0.08) * alpha
-            particles.append(Particle(pos: p + float3(randf(-0.6, 0.6), 0.4, randf(-0.6, 0.6)), vel: float3(randf(-2.5, 2.5), randf(9, 16), randf(-2.5, 2.5)),
-                                      life: randf(1.4, 2.4), maxLife: 2.4, size: randf(0.6, 1.2), growth: 1.4,
-                                      color: float4(c.x, c.y, c.z, alpha), gravity: 7, drag: 1.0, floor: floor))
-        }
-        if let g = ground {
-            for k in 0..<30 {
-                let a = Float(k) / 30 * 2 * .pi + randf(-0.1, 0.1)
-                let d = float3(cos(a), 0, sin(a))
-                let alpha = randf(0.22, 0.34)
-                let c = float3(0.26, 0.23, 0.19) * alpha
-                particles.append(Particle(pos: float3(p.x, g + 0.3, p.z) + d * 0.8, vel: d * randf(9, 18) + float3(0, randf(0.6, 2), 0),
-                                          life: randf(1.8, 3.4), maxLife: 3.4, size: randf(0.9, 1.7), growth: 2.0,
-                                          color: float4(c.x, c.y, c.z, alpha), gravity: -0.05, drag: 2.0, floor: g))
-            }
-        }
-        for _ in 0..<16 {
-            let grey = randf(0.025, 0.05)
-            particles.append(Particle(pos: p + float3(randf(-1, 1), 1.5, randf(-1, 1)), vel: float3(randf(-1.2, 1.2), randf(4, 9), randf(-1.2, 1.2)),
-                                      life: randf(5, 9), maxLife: 9, size: randf(1.2, 2.2), growth: 1.3,
-                                      color: float4(grey, grey * 0.94, grey * 0.88, 0.7), gravity: -0.4, drag: 0.7))
+        burn(ground == nil ? 944 : 1124)
+        // (Few of each: there are two dozen of these at once.)
+        blast(at: p, ground: ground, size: 2.7, smoke: 3, smokeLife: 7.5, bits: 14, sparks: 22, dust: 8, plumes: 5, soil: under(p).soil, heat: 1.02)
+    }
+
+    /// The ground close under a point, if it is, and the colour of its dust.
+    func under(_ p: float3) -> (ground: Float?, soil: float3) {
+        let g = groundAt?(p) ?? p.y - 0.4
+        guard p.y - g < 3.2 else { return (nil, float3(0.36, 0.32, 0.26)) }
+        // (Not the paint of a car it went off in; and dust is never white.)
+        guard let (surface, tint) = surfaceAt?(float3(p.x, g, p.z), float3(0, 1, 0), false), surface != .metal, surface != .glass else { return (g, float3(0.33, 0.28, 0.21)) }
+        return (g, simd_min(tint, float3(0.42, 0.39, 0.35)))
+    }
+
+    /// A hard flash: a burst of points with a soft light round it.
+    func flash(at p: float3, size s: Float, life: Float, color c: float4) {
+        var f = Particle(pos: p, vel: .zero, life: life, maxLife: life, size: s, growth: s * 5, color: c, gravity: 0, drag: 0)
+        f.look = .star
+        put(f)
+        f.look = .glow
+        f.life = life * 1.7
+        f.maxLife = life * 1.7
+        f.size = s * 1.5
+        f.color = c * 0.22
+        put(f)
+    }
+
+    /// One puff of smoke, dust or steam.
+    func wisp(at p: float3, vel: float3, life: Float, size: Float, growth: Float, color: float3, thick: Float, drag: Float, gravity: Float, glow: Float = 0) {
+        var b = Particle(pos: p, vel: vel, life: life, maxLife: life, size: size, growth: growth, color: float4(color, thick), gravity: gravity, drag: drag)
+        b.look = .puff
+        b.page = 0.08
+        b.fire = glow
+        b.cools = life * 0.3
+        put(b)
+    }
+
+    /// Sparks thrown out within `wide` of `d`.
+    func sprayOfSparks(_ n: Int, at p: float3, dir d: float3, wide: Float, speed: ClosedRange<Float>, life: ClosedRange<Float>, size: Float, color: float4, floor: Float = 0.02) {
+        for _ in 0..<n {
+            let l = fx(life.lowerBound, life.upperBound)
+            var b = Particle(pos: p, vel: spread(d, wide) * fx(speed.lowerBound, speed.upperBound), life: l, maxLife: l, size: size * fx(0.6, 1.3), growth: 0, color: color,
+                             gravity: 9, drag: 1, floor: floor)
+            b.look = .spark
+            put(b)
         }
     }
 
@@ -568,33 +601,15 @@ final class Effects {
         let surface = length_squared(normal) > 0.25
         let n = surface ? normalize(normal) : float3(0, 1, 0)
         addLight(p + n * 0.6, color: float3(4, 8, 20), radius: 13, life: 0.3)
-        // A small hot core that blooms and is gone, and a spray of sparks.
+        burn(surface ? 236 : 216)
+        flash(at: p + n * 0.12, size: 0.75, life: 0.07, color: float4(1.8, 3.6, 9, 0))
+        sprayOfSparks(26, at: p + n * 0.05, dir: n, wide: 0.95, speed: 5...17, life: 0.15...0.5, size: 0.018, color: float4(2.4, 4.4, 9.5, 0), floor: p.y - 6)
         for _ in 0..<5 {
-            let d = normalize(n * randf(0.3, 1) + float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)))
-            particles.append(Particle(pos: p + n * 0.1, vel: d * randf(0.3, 1.5), life: randf(0.08, 0.18), maxLife: 0.18,
-                                      size: randf(0.18, 0.32), growth: 2.4, color: float4(0.9, 1.9, 5.2, 0), gravity: 0, drag: 6))
-        }
-        for _ in 0..<22 {
-            let d = normalize(n * randf(0.2, 1.2) + float3(randf(-1, 1), randf(-0.6, 1), randf(-1, 1)))
-            particles.append(Particle(pos: p + n * 0.05, vel: d * randf(5, 15), life: randf(0.15, 0.5), maxLife: 0.5,
-                                      size: 0.025, growth: -0.03, color: float4(2.2, 3.8, 8, 0), gravity: 7, drag: 1.2))
-        }
-        for _ in 0..<7 {
-            let d = normalize(n + float3(randf(-0.8, 0.8), randf(0, 0.8), randf(-0.8, 0.8)))
-            let grey = randf(0.05, 0.09)
-            particles.append(Particle(pos: p + n * 0.15, vel: d * randf(0.5, 2), life: randf(0.7, 1.5), maxLife: 1.5,
-                                      size: randf(0.2, 0.4), growth: 0.8, color: float4(grey, grey * 1.05, grey * 1.2, 0.3), gravity: -0.4, drag: 2))
+            wisp(at: p + n * 0.15, vel: spread(n, 0.6) * fx(0.5, 2), life: fx(0.7, 1.5), size: fx(0.16, 0.3), growth: 0.7, color: float3(0.2, 0.21, 0.24), thick: 0.26, drag: 2, gravity: -0.4)
         }
         guard surface else { return }
-        addDecal(at: p, normal: n, size: 0.45, color: float4(0, 0, 0, 0.7))
-        // The rim stays hot a moment.
-        for _ in 0..<5 {
-            let a = randf(0, 2 * .pi)
-            let t = abs(n.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), n))
-            let b = cross(n, t)
-            particles.append(Particle(pos: p + n * 0.04 + (t * cos(a) + b * sin(a)) * randf(0.1, 0.3), vel: .zero, life: randf(0.4, 0.9), maxLife: 0.9,
-                                      size: randf(0.05, 0.1), growth: -0.05, color: float4(2.6, 1.2, 0.35, 0), gravity: 0, drag: 0))
-        }
+        // (The scorch's rim stays hot a moment.)
+        addDecal(at: p, normal: n, size: 0.45, color: float4(0, 0, 0, 0.8), mark: .scorch, hot: 1.1, cools: 0.9)
     }
 
     /// The ANVIL's cannons venting: `amount` puffs of steam (fractions carry over at random) blown out along `dir`, lit
@@ -620,32 +635,25 @@ final class Effects {
     /// A rocket leaving one of the ANVIL's shoulder boxes: a flash at the tube and a puff of smoke blown back out of it.
     func addRocketLaunch(at p: float3, dir: float3) {
         addLight(p, color: float3(10, 6, 2.5), radius: 9, life: 0.12)
-        for _ in 0..<6 {
-            particles.append(Particle(pos: p, vel: dir * randf(2, 6) + float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)), life: randf(0.06, 0.14), maxLife: 0.14,
-                                      size: randf(0.25, 0.45), growth: 1.5, color: float4(4, 2.4, 0.8, 0), gravity: 0, drag: 6))
-        }
-        for _ in 0..<10 {
-            let grey = randf(0.12, 0.2)
-            let back = -dir * randf(2, 6) + float3(randf(-1.2, 1.2), randf(-0.3, 1.2), randf(-1.2, 1.2))
-            particles.append(Particle(pos: p - dir * 0.3, vel: back, life: randf(0.8, 1.8), maxLife: 1.8, size: randf(0.3, 0.6), growth: 1.4,
-                                      color: float4(grey * 0.4, grey * 0.38, grey * 0.36, 0.4), gravity: -0.3, drag: 1.8))
+        burn(106)
+        flash(at: p + dir * 0.2, size: 0.6, life: 0.06, color: float4(6, 3.8, 1.6, 0))
+        sprayOfSparks(8, at: p, dir: dir, wide: 0.5, speed: 5...14, life: 0.1...0.35, size: 0.014, color: float4(5.5, 2.8, 0.8, 0), floor: p.y - 30)
+        for k in 0..<9 {
+            wisp(at: p - dir * 0.3, vel: -dir * fx(2, 6) + anyWay() * 1.1, life: fx(0.8, 1.8), size: fx(0.22, 0.42), growth: 1.2, color: float3(repeating: fx(0.36, 0.5)), thick: 0.42, drag: 1.8,
+                 gravity: -0.3, glow: k < 4 ? 2 : 0)
         }
     }
 
     /// The ANVIL's punch landing: a flash and a burst of sparks off the fist, and a ring of dust thrown out ahead of it.
     func addPunch(at p: float3, dir: float3) {
         addLight(p, color: float3(18, 13, 8), radius: 14, life: 0.2)
-        for _ in 0..<36 {
-            let d = normalize(dir * randf(0.3, 1.4) + float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)))
-            particles.append(Particle(pos: p, vel: d * randf(6, 18), life: randf(0.15, 0.5), maxLife: 0.5,
-                                      size: 0.03, growth: -0.04, color: float4(3.6, 2.4, 0.9, 0), gravity: 9, drag: 1))
-        }
-        for k in 0..<28 {
-            let a = Float(k) / 28 * 2 * .pi
+        burn(328)
+        flash(at: p, size: 0.8, life: 0.06, color: float4(6, 4.4, 2.4, 0))
+        sprayOfSparks(40, at: p, dir: dir, wide: 0.9, speed: 6...20, life: 0.15...0.55, size: 0.02, color: float4(6, 3.6, 1.2, 0), floor: p.y - 8)
+        for k in 0..<18 {
+            let a = Float(k) / 18 * 2 * .pi
             let d = normalize(float3(cos(a), 0.15, sin(a)) + dir * 0.6)
-            let shade = randf(0.16, 0.26)
-            particles.append(Particle(pos: p + d * 0.5, vel: d * randf(5, 11), life: randf(0.6, 1.3), maxLife: 1.3,
-                                      size: randf(0.45, 0.9), growth: 1.8, color: float4(shade, shade * 0.95, shade * 0.85, 0.5), gravity: -0.2, drag: 2.6))
+            wisp(at: p + d * 0.5, vel: d * fx(5, 11), life: fx(0.6, 1.3), size: fx(0.35, 0.65), growth: 1.6, color: float3(0.40, 0.37, 0.32), thick: 0.42, drag: 2.6, gravity: -0.2)
         }
     }
 
@@ -725,11 +733,8 @@ final class Effects {
         let k = Swift.min(Swift.max(size, 0.1), 1.5)
         let d0 = length_squared(dir) > 1e-4 ? normalize(dir) : float3(0, 1, 0)
         addLight(p, color: float3(34, 25, 12) * k, radius: 3 + 19 * k, life: 0.14 + 0.14 * k)
-        for _ in 0..<Int(4 + 7 * k) {
-            let d = normalize(float3(randf(-1, 1), randf(-1, 1), randf(-1, 1)))
-            particles.append(Particle(pos: p, vel: d * randf(0.5, 3) * k, life: randf(0.08, 0.2), maxLife: 0.2,
-                                      size: randf(0.5, 1.0) * k, growth: 5 * k, color: float4(7, 5.6, 3.4, 0), gravity: 0, drag: 5))
-        }
+        burn(Int(4 + 7 * k) * 6)
+        flash(at: p, size: 0.9 * k, life: 0.06, color: float4(7, 5.6, 3.4, 0))
         for i in 0..<Int(14 + 86 * k) {
             let spread = normalize(float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)))
             let d = normalize(d0 * (i % 3 == 0 ? randf(0.6, 1.6) : 0.15) + spread)
@@ -748,8 +753,10 @@ final class Effects {
         }
     }
 
-    /// Appends all visible effects as billboards.
+    /// Everything there is to see of the effects, into the frame.
     func build(into frame: RenderFrame, eye: float3, right: float3, up: float3) {
+        seenFrom = eye
+        buildFrame(into: frame)
         func vert(_ p: float3, _ u: Float, _ v: Float, _ mode: Float, _ c: float4) -> ParticleVertex {
             ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: v, mode: mode, r: c.x, g: c.y, b: c.z, a: c.w)
         }
@@ -757,28 +764,6 @@ final class Effects {
             let va = vert(a, 0, 0, mode, color), vb = vert(b, 1, 0, mode, color)
             let vc = vert(c, 1, 1, mode, color), vd = vert(d, 0, 1, mode, color)
             frame.particles.append(contentsOf: [va, vb, vc, va, vc, vd])
-        }
-        for d in decals {
-            quad(d.center - d.right + d.up, d.center + d.right + d.up, d.center + d.right - d.up, d.center - d.right - d.up,
-                 mode: 0, color: d.color)
-        }
-        for p in particles {
-            let fade = saturate(p.life / p.maxLife)
-            let col = float4(p.color.x * fade, p.color.y * fade, p.color.z * fade, p.color.w * fade)
-            let r = right * p.size, u = up * p.size
-            quad(p.pos - r + u, p.pos + r + u, p.pos + r - u, p.pos - r - u, mode: p.solid ? 3 : 0, color: col)
-        }
-        for t in tracers {
-            let dir = t.b - t.a
-            let len = length(dir)
-            guard len > 0.1 else { continue }
-            let toEye = eye - t.a
-            var side = cross(dir / len, toEye)
-            let l = length(side)
-            guard l > 1e-3 else { continue }
-            side = side / l * 0.018
-            let k = saturate(t.life / 0.05)
-            quad(t.a + side, t.b + side, t.b - side, t.a - side, mode: 1, color: float4(6, 4.6, 2.4, 0) * k)
         }
         for t in beams {
             let dir = t.b - t.a

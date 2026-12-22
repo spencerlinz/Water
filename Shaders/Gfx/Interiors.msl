@@ -1,0 +1,1166 @@
+// The insides of buildings: how light gets into a room and what its floor, walls, ceiling and stairs are finished with.
+//
+// `Engine/InteriorField.swift` works out, floor by floor when the map loads, how much of the light outside reaches each
+// square metre by the windows of each wall, how much comes back off the room, and how much its lamps give; the frame's
+// uniforms point to that. `roomLight` turns it into light for anything at a point (walls, furniture, people, the gun in
+// your hands) under the sky of the moment. `roomFinish` is for the building itself: it knows a floor, a ceiling, a wall
+// or a stair by where it is, and draws what suits the room's use on it (`RoomKind`).
+
+#define ROOM_OAK 0
+#define ROOM_PLANKS 1
+#define ROOM_CARPET 2
+#define ROOM_TILES 3
+#define ROOM_PAINT 4
+#define ROOM_TERRAZZO 5
+#define ROOM_STONE 6
+#define ROOM_VINYL 7
+#define ROOM_GLAZED 8
+#define ROOM_VENEER 9
+#define ROOM_PAPER 10
+#define ROOM_BLOCK 11
+#define ROOM_DECK 12
+#define ROOM_RUG 13
+#define ROOM_SLAB 14
+#define ROOM_BEAD 15
+
+// `RoomKind` (Game/Interiors.swift).
+#define KIND_OFFICE 0u
+#define KIND_LOBBY 1u
+#define KIND_SHOP 2u
+#define KIND_BAR 3u
+#define KIND_HOME 4u
+#define KIND_HALL 5u
+#define KIND_WAREHOUSE 6u
+#define KIND_CIVIC 7u
+#define KIND_RUSTIC 8u
+#define KIND_KITCHEN 9u
+
+// Metres each finish covers.
+constant float roomDull[16] = {0.47, 0.79, 0.97, 0.89, 0.62, 0.24, 0.25, 0.31, 0.14, 0.40, 0.66, 0.60, 0.46, 0.98, 0.44, 0.40};
+constant float roomMetres[16] = {2.0, 2.4, 1.0, 1.2, 1.5, 1.0, 2.4, 1.2, 1.2, 1.2, 1.2, 1.6, 1.2, 2.0, 4.0, 1.2};
+// `InteriorDressing.Paint`.
+constant float3 roomPaints[16] = {
+    float3(0.78, 0.77, 0.74), float3(0.035, 0.035, 0.038), float3(0.50, 0.51, 0.52), float3(0.74, 0.68, 0.54),
+    float3(0.62, 0.43, 0.18), float3(0.42, 0.045, 0.03), float3(0.045, 0.16, 0.10), float3(0.16, 0.105, 0.07),
+    float3(0.46, 0.48, 0.49), float3(0.075, 0.13, 0.22), float3(0.50, 0.46, 0.38), float3(0.12, 0.125, 0.135),
+    float3(0.30, 0.38, 0.30), float3(0.50, 0.20, 0.05), float3(1.0, 1.0, 1.0), float3(0.62, 0.55, 0.48)};
+// Walls: warm white, cool grey, sage, sand, dusty blue, clay, olive, stone.
+constant float3 roomWalls[8] = {
+    float3(0.94, 0.91, 0.84), float3(0.80, 0.83, 0.85), float3(0.62, 0.71, 0.59), float3(0.90, 0.79, 0.60),
+    float3(0.52, 0.64, 0.74), float3(0.74, 0.55, 0.41), float3(0.62, 0.60, 0.42), float3(0.80, 0.75, 0.67)};
+
+static uint roomHash(uint h) {
+    h ^= h >> 16; h *= 0x7feb352du;
+    h ^= h >> 15; h *= 0x846ca68bu;
+    return h ^ (h >> 16);
+}
+static float roomDice(uint h) { return float(roomHash(h) & 0xFFFFu) / 65536.0; }
+
+struct RoomPoint {
+    uint building, floor;
+    float2 l, size;     // where in it, a along and b across from its inner corner, and how far those go
+    float h, H;         // over the floor; from floor to ceiling
+    float edge;         // how far in from the nearest outer wall (negative: in the wall)
+    int side;           // which wall that is: north, south, west, east
+};
+
+// Which room a point is in. `grow` takes in a little of the outer walls too.
+static bool roomAt(float3 p, float grow, constant FrameUniforms &frame, thread RoomPoint &r) {
+    if (frame.rooms.x < 0.5) return false;
+    float2 g = (p.xz - frame.rooms.z) * frame.rooms.y;
+    if (any(g < 0.0) || any(g >= frame.rooms.x)) return false;
+    uint2 c = uint2(g);
+    RoomSquare s = frame.roomSquares[c.y * uint(frame.rooms.x) + c.x];
+    if (s.a == 0) return false;
+    uint ids[4] = {s.a, s.b, s.c, s.d};
+    for (int k = 0; k < 4; ++k) {
+        if (ids[k] == 0u) return false;
+        device const RoomBuilding &b = frame.roomBuildings[ids[k] - 1u];
+        float4 d = float4(p.z - b.inner.y, b.inner.w - p.z, p.x - b.inner.x, b.inner.z - p.x);
+        float e = min(min(d.x, d.y), min(d.z, d.w));
+        if (e < -grow || p.y < b.height.x - 0.06 || p.y > b.height.z - 0.02) continue;
+        r.building = ids[k] - 1u;
+        float up = max(p.y - b.height.x, 0.0) / b.height.y;
+        r.floor = min(uint(up), uint(b.height.w) - 1u);
+        r.h = p.y - b.height.x - float(r.floor) * b.height.y;
+        r.H = b.height.y - 0.3;
+        r.edge = e;
+        r.side = e == d.x ? 0 : (e == d.y ? 1 : (e == d.z ? 2 : 3));
+        bool ax = b.info.z != 0u;
+        float2 q = p.xz - b.inner.xy, L = b.inner.zw - b.inner.xy;
+        r.l = ax ? q : q.yx;
+        r.size = ax ? L : L.yx;
+        return true;
+    }
+    return false;
+}
+
+// Whether a shop has its ceiling bare, with battens hung from it (`InteriorDressing.dress`).
+static bool roomBare(uint kind, uint seed) { return kind == KIND_SHOP && ((seed >> 4) & 1u) == 0u; }
+// Whether its lamps are panels set in the ceiling, drawn on it here.
+static bool roomPanels(uint kind, uint seed) {
+    return kind == KIND_OFFICE || kind == KIND_LOBBY || kind == KIND_KITCHEN || (kind == KIND_SHOP && !roomBare(kind, seed));
+}
+static bool roomLampDead(uint seed, uint i, uint j) { return roomHash(seed + i * 73u + j * 179u) % 14u == 0u; }
+
+// Whether a lamp would hang in the stairwell, where there is none. `at`: where, from the building's inner corner.
+static bool roomInWell(device const RoomBuilding &b, float2 at) {
+    float2 o = b.info.z != 0u ? b.inner.xy : b.inner.yx;
+    return b.stairs.y > b.stairs.x && all(at > b.stairs.xz - o) && all(at < b.stairs.yw - o);
+}
+
+// The lamps' colour and strength (what an endless ceiling of them would light a white floor to).
+static float3 roomLampColour(uint kind) {
+    switch (kind) {
+        case KIND_OFFICE: case KIND_KITCHEN: return float3(1.0, 0.95, 0.86) * 0.33;
+        case KIND_LOBBY: case KIND_CIVIC: case KIND_HALL: return float3(1.0, 0.88, 0.70) * 0.33;
+        case KIND_SHOP: return float3(1.0, 0.92, 0.79) * 0.36;
+        case KIND_BAR: return float3(1.0, 0.73, 0.45) * 0.36;
+        case KIND_HOME: return float3(1.0, 0.79, 0.53) * 0.33;
+        case KIND_WAREHOUSE: return float3(1.0, 0.93, 0.80) * 0.36;
+        default: return float3(1.0, 0.76, 0.50) * 0.33;
+    }
+}
+
+// How much of the lamps of the half of the floor under the dividing wall's b (x), and over it (y), are on.
+static float2 roomLampsOn(uint lamps, constant FrameUniforms &frame) {
+    float night = smoothstep(0.2, 0.6, frame.weather.z);
+    return float2(mix((lamps >> 16) & 1u ? 1.0 : 0.0, (lamps >> 18) & 1u ? 1.0 : 0.0, night),
+                  mix((lamps >> 17) & 1u ? 1.0 : 0.0, (lamps >> 19) & 1u ? 1.0 : 0.0, night));
+}
+
+struct RoomLight {
+    float k;            // how far indoors: 0 outside, 1 in
+    float open;         // how much of what is outside this point sees
+    float3 ambient;     // light from all round, on a surface facing N
+    float3 env;         // what a shiny one mirrors
+    float3 lampDir;     // toward the nearest lamp, and its light by itself
+    float3 lamp;
+};
+
+static float roomLum(float3 c) { return dot(c, float3(0.3, 0.6, 0.1)); }
+
+// `skyAmbient`, with what the ground gives back (`earth`) worked out once.
+static float3 roomSky(float3 n, float3 earth, texture2d<float> sky) {
+    return mix(earth, sky.sample(linearClamp, equirect(normalize(float3(n.x, abs(n.y) + 0.25, n.z))), level(7.0)).rgb, smoothstep(-0.6, 0.45, n.y));
+}
+
+// Light at a point inside a building. `soft`: for people and what they carry, who walk in and out: the change comes over
+// the depth of a doorway, not at a line across them.
+static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float rough, bool soft,
+                           constant FrameUniforms &frame, texture2d<float> sky) {
+    RoomLight o;
+    o.k = 0.0; o.open = 1.0; o.ambient = 0.0; o.env = 0.0; o.lampDir = float3(0, 1, 0); o.lamp = 0.0;
+    RoomPoint r;
+    float3 p = world + Ng * 0.05;
+    if (!roomAt(p, soft ? 0.3 : 0.0, frame, r)) return o;
+    device const RoomBuilding &b = frame.roomBuildings[r.building];
+    float along = r.side < 2 ? p.x : p.z;
+    o.k = 1.0;
+    if (soft) {
+        bool door = r.floor == 0u && abs(along - b.doors[r.side]) < 1.3;
+        o.k = door ? smoothstep(-0.3, 0.6, r.edge) : (r.edge < 0.0 ? 0.0 : 1.0);
+        if (o.k <= 0.0) return o;
+    }
+    RoomFloor fl = frame.roomFloors[b.info.x + r.floor];
+    bool ax = b.info.z != 0u;
+
+    // The four cells round it, a little way out from a wall's face.
+    float2 Nl = ax ? N.xz : N.zx;
+    float2 at = clamp(r.l + Nl * 0.25, 0.0, r.size);
+    float2 n = float2(fl.grid & 0xFFFFu, fl.grid >> 16);
+    float2 g = at / r.size * n - 0.5;
+    float mid = b.divider.x - (ax ? b.inner.y : b.inner.x);
+    float2 span = b.divider.yz - (ax ? b.inner.x : b.inner.y);
+    if (b.divider.w > 0.5) {
+        // Never from the other side of the dividing wall.
+        float held = r.l.y > mid ? max(g.y, n.y * 0.5) : min(g.y, n.y * 0.5 - 1.0);
+        g.y = mix(g.y, held, smoothstep(span.x - 0.25, span.x + 0.05, r.l.x) * (1.0 - smoothstep(span.y - 0.05, span.y + 0.25, r.l.x)));
+    }
+    g = clamp(g, 0.0, n - 1.0);
+    uint2 i0 = uint2(g), i1 = min(i0 + 1u, uint2(n) - 1u);
+    float2 t = g - float2(i0);
+    device const uchar4 *cells = (device const uchar4 *)(frame.roomCells + fl.cells);
+    uint row = uint(n.x);
+    uint c00 = (i0.y * row + i0.x) * 2u, c10 = (i0.y * row + i1.x) * 2u, c01 = (i1.y * row + i0.x) * 2u, c11 = (i1.y * row + i1.x) * 2u;
+    float4 F = mix(mix(float4(cells[c00]), float4(cells[c10]), t.x), mix(float4(cells[c01]), float4(cells[c11]), t.x), t.y) / 255.0;
+    float4 M = mix(mix(float4(cells[c00 + 1u]), float4(cells[c10 + 1u]), t.x), mix(float4(cells[c01 + 1u]), float4(cells[c11 + 1u]), t.x), t.y) / 255.0;
+    F *= F;
+    M *= M;
+    // A building coming down lets the day in.
+    float gone = b.rows.z;
+    F = mix(F, max(F, 0.3), gone);
+    M.x = mix(M.x, max(M.x, 0.5), gone);
+    o.open = saturate((F.x + F.y + F.z + F.w + M.w) * 5.0);
+
+    // Daylight by the windows of each wall: the sky seen out of them by what faces up, the ground by what faces down.
+    float4 d = float4(p.z - b.inner.y, b.inner.w - p.z, p.x - b.inner.x, b.inner.z - p.x);
+    float dy = (b.window.z + b.window.w) * 0.5 - r.h;
+    float3 day = 0.0, seen = 0.0;
+    float total = 1e-4, sun = 0.0;
+    bool fine = frame.gfx.x > 2.5;
+    float3 earth = skyAmbient(float3(0, -1, 0), sky), above = roomSky(float3(0, 1, 0), earth, sky);
+    float3 plain = mix(earth, above, smoothstep(-0.6, 0.45, N.y * 0.5 + 0.15));
+    for (int s = 0; s < 4; ++s) {
+        float3 out = s == 0 ? float3(0, 0, -1) : (s == 1 ? float3(0, 0, 1) : (s == 2 ? float3(-1, 0, 0) : float3(1, 0, 0)));
+        sun += max(dot(frame.sunDir, out), 0.0) * (s < 2 ? (b.rows.x >= 0.0 ? 1.0 : 0.0) : (b.rows.y >= 0.0 ? 1.0 : 0.0));
+        if (F[s] < 0.0015) continue;
+        float3 to = normalize(out * max(d[s], 0.5) + float3(0, dy, 0));
+        float c = saturate((dot(N, to) + 0.32) / 1.32);
+        float3 colour = fine && F[s] > 0.008 ? roomSky(float3(out.x, N.y * 0.5 + 0.12, out.z), earth, sky) : plain;
+        colour = mix(colour, float3(1.03, 1.0, 0.95) * roomLum(colour), 0.55);   // (off streets and walls as much as off the sky)
+        day += colour * (F[s] * c);
+        seen += colour * F[s];
+        total += F[s];
+    }
+    // What the room gives back: skylight, and the sun lying on its floor.
+    float3 back = (total > 0.002 ? seen / total : above) * float3(0.98, 0.93, 0.86);
+    float upness = N.y;
+    float3 sunny = frame.sunColor * (sun * 0.17 / M_PI_F) * float3(1.0, 0.92, 0.80);
+    day += (back * 0.9 + sunny / max(frame.ambient, 0.05)) * M.x * (1.0 - 0.28 * upness);
+    day += above * M.w * saturate(upness * 0.5 + 0.6);
+    // An eye gets used to a room: what is dim is drawn less dim than it is, all in proportion.
+    float ref = max(roomLum(above), 1e-4), rel = max(roomLum(day) / ref, 1e-4);
+    day *= (pow(rel, 0.60) * 0.92 + 0.02) / rel;
+    float3 dayRound = back * (pow(max(M.x + total * 0.5, 1e-4), 0.60) * 0.9 + 0.02);
+
+    // Lamps.
+    float2 on = roomLampsOn(fl.lamps, frame);
+    float3 glow = roomLampColour(fl.kind);
+    if (b.divider.w > 0.5 && !soft && abs(Nl.y) > 0.9 && abs(r.l.y - mid) < 0.2) {
+        // On the dividing wall itself, next to nothing by its doorways from behind it.
+        if (r.l.y < mid) M.z *= 0.12; else M.y *= 0.12;
+    }
+    float lit = (M.y * on.x + M.z * on.y) * 2.0;
+    float2 lampN = float2(fl.lamps & 0xFFu, (fl.lamps >> 8) & 0xFFu);
+    float2 cell = r.size / lampN;
+    float2 li = min(floor(r.l / cell), lampN - 1.0);
+    float2 toLamp = (li + 0.5) * cell - r.l;
+    bool panels = roomPanels(fl.kind, b.info.y);
+    float hang = panels ? 0.0 : (fl.kind == KIND_WAREHOUSE ? min(1.0, max(r.H - 3.0, 0.35)) : (fl.kind == KIND_BAR || fl.kind == KIND_RUSTIC ? min(1.0, max(r.H - 2.35, 0.3)) : 0.1));
+    float rise = r.H - hang - r.h;
+    float3 L = ax ? float3(toLamp.x, rise, toLamp.y) : float3(toLamp.y, rise, toLamp.x);
+    float l2 = max(dot(L, L), 0.04);
+    L *= rsqrt(l2);
+    bool alive = !roomLampDead(b.info.y, uint(li.x), uint(li.y)) && !roomInWell(b, (li + 0.5) * cell);
+    float mine = alive ? (b.divider.w > 0.5 && (li.y + 0.5) * cell.y > mid ? on.y : on.x) : 0.0;
+    float over = max(r.H - 1.0 - hang, 1.2);
+    // Facing up it has all of the lamps; a wall most of them, more where it is near one; a ceiling what comes back up.
+    float facing = saturate(dot(N, L) * 0.5 + 0.5);
+    float share = mix(panels ? 0.42 : 0.55, 1.0, facing * facing * (3.0 - 2.0 * facing));
+    o.ambient = day * frame.ambient + glow * (lit * share);
+    // Never so dark that somebody standing there can't be made out.
+    float have = max(roomLum(o.ambient), 1e-4);
+    const float least = 0.052 * (1.0 + 0.25 * N.y);
+    o.ambient += float3(0.92, 1.0, 1.16) * (sqrt(have * have + least * least) - have);
+    o.lampDir = L;
+    o.lamp = glow * (mine * M_PI_F * 0.9 * min(over * over * cell.x * cell.y / (M_PI_F * l2 * (l2 + 1.0)), 4.0));
+
+    // What shines mirrors the room round it: its windows, its lamps, and its walls between.
+    float3 round = dayRound * frame.ambient + glow * (lit * 0.7);
+    float3 R = reflect(-V, N);
+    o.env = round * 0.5;
+    if (frame.gfx.x > 2.5 && rough < 0.72) {
+        float2 Rl = ax ? R.xz : R.zx;
+        float2 inv = 1.0 / (abs(Rl) + 1e-4);
+        float2 far = (select(r.l, r.size - r.l, Rl > 0.0)) * inv;
+        float th = min(far.x, far.y);
+        bool blocked = false;
+        if (b.divider.w > 0.5) {
+            float td = (mid - r.l.y) / (abs(Rl.y) > 1e-4 ? Rl.y : 1e-4);
+            float ad = r.l.x + Rl.x * td;
+            if (td > 0.05 && td < th && ad > span.x && ad < span.y) { th = td; blocked = true; }
+        }
+        float tv = R.y > 0.0 ? (r.H - r.h) / max(R.y, 1e-4) : r.h / max(-R.y, 1e-4);
+        float blur = rough * rough * 1.6;
+        if (tv < th) {
+            float3 back2 = round * (R.y > 0.0 ? 0.62 : 0.32);
+            if (R.y > 0.0) {
+                // The nearest lamp to where it meets the ceiling.
+                float2 q = r.l + Rl * tv;
+                float2 lj = clamp(floor(q / cell), float2(0.0), lampN - 1.0);
+                float2 e = abs(q - (lj + 0.5) * cell);
+                float w = blur * tv + 0.03;
+                float2 hs = panels ? float2(0.58, 0.28) : float2(0.2);
+                float2 cov = smoothstep(hs + w, max(hs - w, 0.0), e) * min(hs / w, 1.0);
+                bool lives = !roomLampDead(b.info.y, uint(lj.x), uint(lj.y));
+                float its = lives ? (b.divider.w > 0.5 && (lj.y + 0.5) * cell.y > mid ? on.y : on.x) : 0.0;
+                back2 += glow * (cov.x * cov.y * its * 4.0);
+            }
+            o.env = back2;
+        } else {
+            float y = r.h + R.y * th, w = blur * th + 0.03;
+            o.env = round * mix(0.45, 0.62, saturate(y / r.H));
+            if (!blocked) {
+                bool onA = far.x < far.y;                              // it meets an end wall
+                bool xWall = onA != ax;                                // the north or the south one
+                float s = xWall ? p.x + R.x * th : p.z + R.z * th;
+                float m = xWall ? (b.inner.x + b.inner.z) * 0.5 : (b.inner.y + b.inner.w) * 0.5;
+                float rows = xWall ? b.rows.x : b.rows.y;
+                float k = rint((s - m) / b.window.x);
+                float cov = 0.0;
+                if (rows >= 0.0 && abs(k) <= rows + 0.01 && float(r.floor) < b.rows.w) {
+                    float e = abs(s - m - k * b.window.x);
+                    cov = smoothstep(b.window.y * 0.5 + w, b.window.y * 0.5 - w, e)
+                        * smoothstep(b.window.z - w, b.window.z + w, y) * smoothstep(b.window.w + w, b.window.w - w, y);
+                }
+                if (cov > 0.0) {
+                    float3 out = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.06, R.z))), level(max(rough * 8.0, 2.0))).rgb;
+                    out = mix(out, earth * 0.7, smoothstep(0.05, -0.15, R.y));
+                    o.env = mix(o.env, out * frame.ambient, cov);
+                }
+            }
+        }
+    } else {
+        o.env += seen * frame.ambient * 0.5;
+    }
+    return o;
+}
+
+// What the light in a room (all but the sun, the street and gun lights) makes of a surface.
+static float3 roomGlow(thread const RoomLight &room, float3 diffuseColor, float3 F0, float spec, float rough, float NoV, float3 N, float3 V, bool gleam) {
+    float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
+    float2 ab = float2(-1.04, 1.04) * (min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y) + r.zw;
+    float3 color = diffuseColor * room.ambient + room.env * (F0 * ab.x + ab.y * spec);
+    if (gleam) color += brdf(room.lampDir, room.lamp * 0.5, N, V, NoV, max(rough, 0.16), F0, float3(0.0), spec);
+    return color;
+}
+
+// A building's own floors, walls, ceilings, stairs and dressing, lit: `shadeWorld` with nothing of the open air in it.
+static float3 roomShade(float3 albedo, float rough, float metal, float specular, float occl, float3 emit, float3 N, float3 world, float3 Ng,
+                        constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap) {
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    RoomLight room = roomLight(world, Ng, N, V, rough, false, frame, sky);
+    if (room.k <= 0.0) room.ambient = skyAmbient(N, sky) * frame.ambient * 0.5;
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);
+    float3 F0 = mix(float3(0.04 * specular), albedo, metal);
+    float3 diffuseColor = albedo * (1.0 - metal);
+    float spec = mix(specular, 1.0, metal);
+    float3 color = roomGlow(room, diffuseColor, F0, spec, rough, NoV, N, V, frame.gfx.x > 1.5) * occl;
+    // The sun, where some of the sky is seen from; and the street's lamps.
+    if (room.open > 0.0) {
+        if (dot(N, frame.sunDir) > 0.0)
+            color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadowAt(world, Ng, frame.sunDir, camDist, frame, shadowMap);
+        if (frame.nightInfo.x + frame.nightInfo.y > 0.0 && room.open > 0.01) color += nightLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl * room.open;
+    }
+    if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
+    return applyFog(color, world, camDist, frame) + emit * (1.0 - fogAmount(world, camDist, frame));
+}
+
+// ------------------------------------------------------------------ finishes
+
+struct RoomLook {
+    float3 albedo;
+    float2 slope;       // of the relief, across and up the face
+    float rough, metal, specular, occl;
+};
+
+// One finish at (metres across, metres down), with how those change from pixel to pixel.
+static RoomLook roomPicture(int layer, float2 m, float2 dx, float2 dy, float3 tint, constant FrameUniforms &frame) {
+    float s = 1.0 / roomMetres[layer];
+    RoomLook o;
+    o.albedo = frame.roomColour.sample(linearRepeat, m * s, layer, gradient2d(dx * s, dy * s)).rgb * tint;
+    // (At the graphics slider's lowest steps without its relief: smooth, and as dull as it is on the whole.)
+    float3 r = float3(0.5, 0.5, roomDull[layer]);
+    if (frame.gfx.x > 1.5) r = frame.roomRelief.sample(linearRepeat, m * s, layer, gradient2d(dx * s, dy * s)).rgb;
+    o.slope = (r.xy * 2.0 - 1.0) * (layer == ROOM_PAINT ? 0.45 : 1.0);
+    o.rough = r.z;
+    o.metal = layer == ROOM_DECK ? 0.35 : 0.0;
+    o.specular = layer == ROOM_CARPET || layer == ROOM_RUG ? 0.15 : 0.9;
+    o.occl = 1.0;
+    return o;
+}
+
+// 1 inside a line `w` wide on `d` = 0, soft over a pixel (`px`), and as faint as it is thin.
+static float roomLine(float d, float w, float px) {
+    float e = max(px, 1e-4);
+    return smoothstep(w * 0.5 + e, max(w * 0.5 - e, 0.0), abs(d)) * min(w / e, 1.0);
+}
+static float roomStep(float edge, float x, float px) { return smoothstep(edge - px, edge + px, x); }
+
+// Wood trim, painted or stained, over a wall: a flat board with a round to its edges. `d` in from its edge, `w` its width.
+static void roomTrim(thread RoomLook &o, float cover, float3 colour, float rough, float d, float w, float2 out, float px) {
+    if (cover <= 0.0) return;
+    float edge = min(d, w - d);
+    float bevel = 1.0 - smoothstep(0.0, max(0.012, px * 1.5), edge);
+    float side = d < w - d ? 1.0 : -1.0;
+    o.albedo = mix(o.albedo, colour * (1.0 - 0.18 * bevel), cover);
+    o.slope = mix(o.slope, out * side * bevel * 0.75, cover);
+    o.rough = mix(o.rough, rough, cover);
+    o.specular = mix(o.specular, 1.0, cover);
+    o.metal = mix(o.metal, 0.0, cover);
+}
+
+// Raised-and-fielded panels `w` wide between two heights: the slope of their edges.
+static float2 roomPanelling(float s, float h, float w, float y0, float y1, float px, thread float &shade) {
+    float u = fract(s / w) * w;
+    float d = min(min(u - 0.07, w - 0.07 - u), min(h - y0, y1 - h));
+    float2 n = float2(0.0);
+    float band = max(0.018, px);
+    float bevel = smoothstep(0.0, band * 0.3, d) * (1.0 - smoothstep(band * 0.7, band, d));
+    if (d < band * 1.2) {
+        if (d == u - 0.07) n = float2(1, 0); else if (d == w - 0.07 - u) n = float2(-1, 0); else if (d == h - y0) n = float2(0, 1); else n = float2(0, -1);
+    }
+    shade *= 1.0 - 0.45 * roomLine(d, 0.008, px);
+    return n * bevel * 0.7;
+}
+
+static float3 roomWood(uint seed) {   // stain over the oak and the veneer
+    uint k = roomHash(seed + 41u) % 4u;
+    return k == 0u ? float3(1.0) : (k == 1u ? float3(0.62, 0.50, 0.42) : (k == 2u ? float3(1.18, 1.16, 1.12) : float3(0.86, 0.70, 0.52)));
+}
+
+struct RoomFace {
+    float2 m;           // metres across the face and down it (or x and z on a floor)
+    float2 dx, dy;
+    float px;           // metres to a pixel
+};
+
+static RoomLook roomFloorFinish(uint kind, uint seed, thread const RoomPoint &r, RoomFace f, device const RoomBuilding &b, constant FrameUniforms &frame,
+                                uint lamps) {
+    float d = roomDice(seed + r.floor * 7u + 3u);
+    RoomLook o;
+    // Boards run the long way.
+    bool ax = b.info.z != 0u;
+    float2 q = r.l, qx = ax ? f.dx : f.dx.yx, qy = ax ? f.dy : f.dy.yx;
+    switch (kind) {
+        case KIND_OFFICE: {
+            // Carpet tiles in one of a few mixes, each tile a touch its own.
+            uint2 t = uint2(floor(q / 0.5));
+            uint h = roomHash(t.x * 31u + t.y * 977u + seed);
+            float3 base = d < 0.35 ? float3(0.30, 0.35, 0.42) : (d < 0.7 ? float3(0.40, 0.40, 0.40) : float3(0.44, 0.38, 0.31));
+            base *= 0.94 + 0.12 * float(h & 255u) / 255.0;
+            if (h >> 8 & 7u ? false : d < 0.8) base *= d < 0.35 ? float3(1.25, 1.22, 1.12) : float3(0.74, 0.77, 0.83);
+            o = roomPicture(ROOM_CARPET, q, qx, qy, base, frame);
+            break;
+        }
+        case KIND_LOBBY: case KIND_CIVIC:
+            o = d < 0.45 ? roomPicture(ROOM_TERRAZZO, q, qx, qy, d < 0.2 ? float3(0.80, 0.80, 0.82) : float3(0.92, 0.88, 0.82), frame)
+                         : roomPicture(ROOM_STONE, q, qx, qy, d < 0.75 ? float3(0.82) : float3(0.66, 0.70, 0.74), frame);
+            if (d < 0.45) {
+                // Brass strips between the pours.
+                float2 e = abs(fract(q / 2.4 + 0.5) - 0.5) * 2.4;
+                float line = max(roomLine(e.x, 0.005, f.px), roomLine(e.y, 0.005, f.px));
+                o.albedo = mix(o.albedo, float3(0.55, 0.40, 0.18), line);
+                o.metal = line;
+            }
+            break;
+        case KIND_SHOP:
+            if (d < 0.4) o = roomPicture(ROOM_OAK, q, qx, qy, roomWood(seed), frame);
+            else if (d < 0.75) {
+                uint2 t = uint2(floor(q / 0.3));
+                bool dark = ((t.x + t.y) & 1u) == 1u && d < 0.58;
+                o = roomPicture(ROOM_VINYL, q, qx, qy, dark ? float3(0.36, 0.40, 0.42) : float3(0.92, 0.88, 0.78), frame);
+            } else o = roomPicture(ROOM_SLAB, q, qx, qy, float3(1.0, 0.98, 0.94), frame);
+            break;
+        case KIND_BAR:
+            o = roomPicture(d < 0.6 ? ROOM_OAK : ROOM_PLANKS, q, qx, qy, d < 0.6 ? float3(0.62, 0.50, 0.40) : float3(1.0, 0.86, 0.72), frame);
+            break;
+        case KIND_HALL:
+            if (d < 0.5) o = roomPicture(ROOM_TERRAZZO, q, qx, qy, float3(0.9, 0.86, 0.80), frame);
+            else {
+                uint2 t = uint2(floor(q / 0.3));
+                o = roomPicture(ROOM_VINYL, q, qx, qy, ((t.x + t.y) & 1u) == 1u ? float3(0.22, 0.24, 0.25) : float3(0.98, 0.95, 0.86), frame);
+            }
+            break;
+        case KIND_WAREHOUSE:
+            o = roomPicture(ROOM_SLAB, q, qx, qy, float3(1.0), frame);
+            {
+                // Yellow lines a stride in from the walls, worn.
+                float2 e = min(r.l, r.size - r.l);
+                float2 along = abs(e - 1.6);
+                float line = max(roomLine(along.x, 0.1, f.px) * step(1.55, e.y), roomLine(along.y, 0.1, f.px) * step(1.55, e.x));
+                line *= smoothstep(0.30, 0.62, weatherNoise(q * 3.1) * 0.6 + weatherNoise(q * 11.0) * 0.4 + 0.12);
+                o.albedo = mix(o.albedo, float3(0.62, 0.40, 0.05), line * 0.85);
+            }
+            break;
+        case KIND_KITCHEN: {
+            // Quarry tile: 150 mm, red-brown.
+            float2 c = q / 0.15, e = abs(fract(c) - 0.5) * 0.15;
+            float joint = max(roomLine(0.075 - e.x, 0.007, f.px), roomLine(0.075 - e.y, 0.007, f.px));
+            uint2 t = uint2(floor(c));
+            float v = roomDice(t.x * 7u + t.y * 1013u);
+            o = roomPicture(ROOM_VINYL, q, qx, qy, float3(0.52, 0.25, 0.16) * (0.85 + 0.3 * v), frame);
+            o.albedo = mix(o.albedo, float3(0.22, 0.20, 0.18), joint);
+            o.rough = mix(0.42, 0.9, joint);
+            break;
+        }
+        case KIND_RUSTIC:
+            o = roomPicture(ROOM_PLANKS, q, qx, qy, float3(1.12, 1.0, 0.86), frame);
+            break;
+        default:
+            // Homes: boards, or carpet upstairs in some.
+            if (d < 0.25 && r.floor > 0u) {
+                o = roomPicture(ROOM_CARPET, q * 1.4, qx * 1.4, qy * 1.4, d < 0.12 ? float3(0.92, 0.82, 0.66) : float3(0.62, 0.64, 0.66), frame);
+            } else o = roomPicture(ROOM_OAK, q, qx, qy, roomWood(seed), frame);
+            break;
+    }
+    if (!ax) o.slope = o.slope.yx;   // (back to the world's x and z)
+    // Rugs, under some of a home's lamps.
+    if (kind == KIND_HOME || kind == KIND_BAR) {
+        float2 n = float2(lamps & 0xFFu, (lamps >> 8) & 0xFFu), cell = r.size / n;
+        float2 i = min(floor(r.l / cell), n - 1.0);
+        float2 c = r.l - (i + 0.5) * cell, half_ = float2(1.5, 1.0);
+        uint h = roomHash(seed + uint(i.x) * 311u + uint(i.y) * 53u + r.floor * 19u);
+        float2 at = (i + 0.5) * cell;
+        float2 stairs0 = b.stairs.xz - (ax ? b.inner.xy : b.inner.yx), stairs1 = b.stairs.yw - (ax ? b.inner.xy : b.inner.yx);
+        bool onStairs = b.stairs.y > b.stairs.x && at.x > stairs0.x - 1.7 && at.x < stairs1.x + 1.7 && at.y > stairs0.y - 1.2 && at.y < stairs1.y + 1.2;
+        if (float(h & 255u) / 255.0 < (kind == KIND_HOME ? 0.34 : 0.12) && o.specular > 0.2 && all(cell > float2(3.5, 2.4)) && !onStairs) {
+            float2 e = half_ - abs(c);
+            float in = min(e.x, e.y);
+            if (in > -0.12) {
+                float2 uv = c / (half_ * 2.0) + 0.5;
+                float3 tone = (h >> 8 & 3u) == 0u ? float3(0.9, 1.25, 1.9) : ((h >> 8 & 3u) == 1u ? float3(1.5, 1.35, 1.1) : float3(1.15));
+                RoomLook g = roomPicture(ROOM_RUG, uv * 2.0, qx / half_, qy / half_, tone, frame);
+                if ((h >> 8 & 3u) == 0u) g.albedo = mix(g.albedo, g.albedo.bgr, 0.8);
+                // Walked on for years: faded, and more so in some places than others.
+                g.albedo = mix(g.albedo, roomLum(g.albedo) * float3(1.08, 1.0, 0.88) + 0.02, 0.30 + 0.25 * weatherNoise(q * 1.7));
+                if (!ax) g.slope = g.slope.yx;
+                float on = roomStep(0.0, in, f.px);
+                // Its fringe, at the short ends.
+                float fringe = e.x < 0.0 && e.x > -0.07 && e.y > 0.0 ? step(0.4, fract(c.y / 0.02)) * 0.8 : 0.0;
+                o.occl *= 1.0 - 0.45 * smoothstep(-0.10, 0.0, in) * (1.0 - on);
+                o.albedo = mix(o.albedo, float3(0.55, 0.48, 0.36), fringe * (1.0 - smoothstep(0.004, 0.02, f.px)));
+                o.albedo = mix(o.albedo, g.albedo, on);
+                o.slope = mix(o.slope, g.slope, on);
+                o.rough = mix(o.rough, 0.98, on);
+                o.specular = mix(o.specular, 0.12, on);
+                o.metal *= 1.0 - on;
+            }
+        }
+    }
+    // A mat inside each door.
+    if (r.floor == 0u && kind != KIND_WAREHOUSE) {
+        for (int s = 0; s < 4; ++s) {
+            if (b.doors[s] < -1e5) continue;
+            float2 w = ax ? r.l : r.l.yx;   // x and z from the inner corner
+            float2 L = b.inner.zw - b.inner.xy;
+            float u = s < 2 ? w.x + b.inner.x - b.doors[s] : w.y + b.inner.y - b.doors[s];
+            float v = s == 0 ? w.y : (s == 1 ? L.y - w.y : (s == 2 ? w.x : L.x - w.x));
+            float in = min(0.9 - abs(u), min(v - 0.12, 1.22 - v));
+            if (in < 0.0) continue;
+            float ribs = 0.5 + 0.5 * cos(u / 0.016 * 2.0 * M_PI_F);
+            ribs = mix(ribs, 0.5, smoothstep(0.003, 0.010, f.px));
+            float edge = 1.0 - smoothstep(0.035, 0.04 + f.px, in);
+            o.albedo = mix(float3(0.045, 0.045, 0.048) * (0.6 + 0.8 * ribs), float3(0.03), edge);
+            o.rough = 0.92;
+            o.specular = 0.4;
+            o.metal = 0.0;
+            o.slope = 0.0;
+        }
+    }
+    return o;
+}
+
+static RoomLook roomCeilingFinish(uint kind, uint seed, thread const RoomPoint &r, RoomFace f, device const RoomBuilding &b, constant FrameUniforms &frame,
+                                  uint lamps, thread float3 &emit) {
+    bool ax = b.info.z != 0u;
+    float2 q = r.l, qx = ax ? f.dx : f.dx.yx, qy = ax ? f.dy : f.dy.yx;
+    RoomLook o;
+    if (roomPanels(kind, seed)) {
+        // Tiles on their grid, even at both walls, some of them lamps and some grilles.
+        float2 off = fract(r.size * 0.5 / 0.6) * 0.6;
+        float2 g = q - off;
+        o = roomPicture(ROOM_TILES, g, qx, qy, float3(1.0), frame);
+        int2 t = int2(floor(g / 0.6));
+        // A stain here and there.
+        uint th = roomHash(uint(t.x + 64) * 131u + uint(t.y + 64) * 7919u + seed + r.floor * 57u);
+        if (th % 97u == 0u) {
+            float2 c = (fract(g / 0.6) - 0.5);
+            float ring = length(c + 0.1 * float2(weatherNoise(q * 9.0) - 0.5, weatherNoise(q * 9.0 + 5.0) - 0.5));
+            o.albedo *= mix(float3(1.0), float3(0.80, 0.68, 0.48), smoothstep(0.44, 0.30, ring) * (0.30 + 0.25 * smoothstep(0.10, 0.36, ring)));
+        }
+        float2 n = float2(lamps & 0xFFu, (lamps >> 8) & 0xFFu), cell = r.size / n;
+        float2 i = min(floor(r.l / cell), n - 1.0);
+        float2 lc = (i + 0.5) * cell - off;
+        int2 l0 = int2(floor(lc / 0.6 - float2(0.5, 0.0)));
+        bool lamp = t.y == l0.y && (t.x == l0.x || t.x == l0.x + 1) && !roomInWell(b, (i + 0.5) * cell);
+        if (lamp) {
+            float2 p = g - float2(l0) * 0.6;
+            float e = min(min(p.x, 1.2 - p.x), min(p.y, 0.6 - p.y));
+            float frameW = 0.028;
+            float face = roomStep(frameW, e, f.px);
+            // Prismatic diffuser: a fine diamond grain, brighter along the tubes behind it.
+            float2 pr = abs(fract(p / 0.012) - 0.5);
+            float grain = mix(0.9 + 0.28 * (pr.x + pr.y), 1.04, smoothstep(0.003, 0.010, f.px));
+            float tubes = 0.86 + 0.20 * exp(-pow((p.y - 0.18) / 0.06, 2.0)) + 0.20 * exp(-pow((p.y - 0.42) / 0.06, 2.0));
+            o.albedo = mix(float3(0.80), float3(0.70, 0.71, 0.70) * grain, face);
+            o.slope = 0.0;
+            o.rough = 0.35;
+            o.occl = 1.0 - 0.3 * roomLine(e - frameW, 0.012, f.px);
+            float2 on2 = roomLampsOn(lamps, frame);
+            float mid = b.divider.x - (ax ? b.inner.y : b.inner.x);
+            float on = roomLampDead(seed, uint(i.x), uint(i.y)) ? 0.0 : (b.divider.w > 0.5 && (i.y + 0.5) * cell.y > mid ? on2.y : on2.x);
+            float3 glow = roomLampColour(kind);
+            emit += glow * (on * face * grain * tubes * smoothstep(0.0, 0.05, e - frameW + 0.03) * 4.2);
+        } else if (th % 29u == 3u) {
+            // An air grille: four rings of louvres.
+            float2 c = abs(fract(g / 0.6) - 0.5) * 0.6;
+            float m = max(c.x, c.y);
+            if (m < 0.272) {
+                float k = fract(m / 0.052);
+                float slot = smoothstep(0.55, 0.62, k) * (1.0 - smoothstep(0.93, 1.0, k));
+                slot = mix(slot, 0.38, smoothstep(0.01, 0.04, f.px));
+                o.albedo = mix(float3(0.74, 0.74, 0.72), float3(0.34, 0.34, 0.33), slot);
+                o.slope = 0.0;
+                o.rough = 0.5;
+            }
+        }
+        return o;
+    }
+    if (kind == KIND_WAREHOUSE || roomBare(kind, seed)) {
+        o = roomPicture(ROOM_DECK, q, qx, qy, float3(1.25), frame);
+        if (kind == KIND_WAREHOUSE) {   // primed at the works, a long time ago
+            o.albedo = mix(o.albedo, float3(0.50, 0.51, 0.51) * (0.55 + 1.1 * roomLum(o.albedo)), 0.72);
+            o.metal = 0.0; o.rough = 0.62;
+        }
+        if (kind != KIND_WAREHOUSE) { o.albedo = mix(o.albedo, float3(0.70, 0.69, 0.66), 0.86); o.metal = 0.0; o.rough = 0.6; }   // painted out
+    } else if (kind == KIND_RUSTIC) {
+        o = roomPicture(ROOM_PLANKS, q, qx, qy, float3(1.35, 1.15, 0.95), frame);
+    } else {
+        o = roomPicture(ROOM_PAINT, q, qx, qy, kind == KIND_BAR ? float3(0.70, 0.63, 0.53) : float3(0.92, 0.90, 0.86), frame);
+        o.slope *= 0.5;
+        // A plaster cornice round the edge.
+        float2 e = min(r.l, r.size - r.l);
+        float m = min(e.x, e.y);
+        float shade = 1.0 - 0.28 * roomLine(m - 0.085, 0.006, f.px) - 0.22 * roomLine(m - 0.06, 0.008, f.px);
+        o.albedo *= shade;
+    }
+    if (!ax) o.slope = o.slope.yx;
+    return o;
+}
+
+// A wall: `s` along it from the building's inner corner (world x or z), `h` over the floor.
+static RoomLook roomWallFinish(uint kind, uint seed, thread const RoomPoint &r, RoomFace f, float s, float len, int side, bool inner,
+                               device const RoomBuilding &b, constant FrameUniforms &frame, thread bool &keep) {
+    float h = r.h, H = r.H, px = f.px;
+    uint fs = seed + r.floor * 7u;
+    float d = roomDice(fs + 11u), d2 = roomDice(fs + 23u);
+    uint hue = roomHash(fs + 5u) & 7u;
+    RoomLook o;
+    float3 trim = float3(0.80, 0.79, 0.75);
+    float trimRough = 0.35;
+    float skirt = 0.12, casing = 0.09, crown = 0.0;
+    float dado = 0.0;       // how high the lower wall goes
+    float lowShade = 1.0;
+    keep = false;
+    switch (kind) {
+        case KIND_OFFICE: {
+            float3 c = inner && d < 0.6 ? roomWalls[2 + (hue % 4u)] : (d2 < 0.5 ? float3(0.92, 0.90, 0.86) : float3(0.84, 0.86, 0.87));
+            o = roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, c, frame);
+            trim = float3(0.13, 0.13, 0.14); skirt = 0.10; casing = 0.05; trimRough = 0.5;
+            break;
+        }
+        case KIND_LOBBY:
+            if (inner || (d < 0.4 && side < 2)) {
+                o = roomPicture(ROOM_VENEER, f.m, f.dx, f.dy, float3(1.35, 1.25, 1.15), frame);
+                // Panels a stride wide with a shadow gap between.
+                float gap = max(roomLine(abs(fract(s / 1.2) - 0.5) * 1.2 - 0.6, 0.012, px), roomLine(h - 2.1, 0.012, px));
+                o.albedo *= 1.0 - 0.85 * gap;
+            } else o = roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, roomWalls[hue == 5u ? 0u : hue], frame);
+            trim = float3(0.30, 0.27, 0.23); skirt = 0.14; casing = 0.07;
+            break;
+        case KIND_SHOP:
+            if (!inner && d < 0.3) keep = true;
+            o = d < 0.45 ? roomPicture(ROOM_BLOCK, f.m, f.dx, f.dy, float3(1.18, 1.16, 1.10), frame)
+                         : roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, roomWalls[hue], frame);
+            break;
+        case KIND_BAR:
+            dado = 1.12;
+            if (h < dado) o = roomPicture(ROOM_VENEER, f.m, f.dx, f.dy, float3(1.0, 0.86, 0.76), frame);
+            else {
+                if (!inner && d < 0.45) keep = true;
+                o = roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, hue < 3u ? float3(0.34, 0.45, 0.38) : (hue < 6u ? float3(0.62, 0.30, 0.22) : float3(0.80, 0.68, 0.48)), frame);
+            }
+            trim = float3(0.13, 0.07, 0.04); trimRough = 0.32; crown = 0.08;
+            break;
+        case KIND_HALL:
+            dado = 1.0;
+            o = h < dado ? roomPicture(ROOM_BEAD, f.m, f.dx, f.dy, roomWalls[(hue & 1u) ? 2 : 7] * 0.92, frame)
+                         : roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, float3(0.94, 0.90, 0.80), frame);
+            crown = 0.07;
+            break;
+        case KIND_WAREHOUSE:
+            o = d < 0.35 && !inner ? roomPicture(ROOM_DECK, f.m.yx, f.dx.yx, f.dy.yx, float3(1.7, 1.7, 1.65), frame) : roomPicture(ROOM_BLOCK, f.m, f.dx, f.dy, float3(1.0, 0.98, 0.93), frame);
+            if (h < 1.4) o.albedo *= (hue & 1u) ? float3(0.40, 0.50, 0.46) : float3(0.44, 0.48, 0.55);
+            o.albedo = mix(o.albedo, float3(0.70, 0.46, 0.05), roomLine(h - 1.4, 0.06, px));
+            trim = float3(0.16, 0.17, 0.18); skirt = 0.0; casing = 0.06; trimRough = 0.5;
+            break;
+        case KIND_CIVIC:
+            dado = 1.25;
+            o = h < dado ? roomPicture(ROOM_STONE, f.m, f.dx, f.dy, float3(0.95, 0.90, 0.82), frame) : roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, roomWalls[hue % 5u], frame);
+            trim = float3(0.52, 0.47, 0.39); skirt = 0.18; casing = 0.14; crown = 0.12; trimRough = 0.3;
+            break;
+        case KIND_RUSTIC:
+            if (!inner && d < 0.5) keep = true;
+            o = roomPicture(ROOM_PLANKS, f.m, f.dx, f.dy, d2 < 0.5 ? float3(1.35, 1.2, 1.0) : float3(2.3, 2.5, 2.7), frame);
+            trim = float3(0.16, 0.10, 0.06); casing = 0.11; trimRough = 0.7;
+            break;
+        case KIND_KITCHEN:
+            o = roomPicture(ROOM_GLAZED, f.m, f.dx, f.dy, float3(1.0), frame);
+            trim = float3(0.46, 0.47, 0.47); skirt = 0.08; casing = 0.05;
+            break;
+        default:   // homes
+            if (d < 0.4) o = roomPicture(ROOM_PAPER, f.m, f.dx, f.dy, mix(roomWalls[hue], float3(0.95, 0.93, 0.88), 0.35) * 1.22, frame);
+            else o = roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, roomWalls[hue], frame);
+            if (d2 < 0.35) {
+                dado = 0.92;
+                if (h < dado) o = roomPicture(ROOM_BEAD, f.m, f.dx, f.dy, float3(1.0, 0.98, 0.93), frame);
+            }
+            crown = 0.07;
+            break;
+    }
+    // Panels in a bar's lower wall.
+    if (kind == KIND_BAR && h < dado) o.slope += roomPanelling(s, h, 0.62, 0.22, dado - 0.14, px, lowShade);
+    o.albedo *= lowShade;
+    if (dado > 0.0) {
+        float w = kind == KIND_CIVIC ? 0.09 : 0.06, u = h - (dado - w * 0.5);
+        roomTrim(o, roomStep(0.0, u, px) * (1.0 - roomStep(w, u, px)), trim, trimRough, u, w, float2(0, -1), px);
+        o.albedo *= 1.0 - 0.35 * smoothstep(0.03, 0.0, dado - w * 0.5 - h) * step(h, dado - w * 0.5);
+    }
+    if (crown > 0.0 && h > H - crown - 0.02) {
+        float u = h - (H - crown);
+        float on = roomStep(0.0, u, px);
+        o.albedo = mix(o.albedo, float3(0.82, 0.81, 0.77) * (1.0 - 0.25 * roomLine(u - crown * 0.35, 0.006, px) - 0.2 * roomLine(u - crown * 0.75, 0.006, px)), on);
+        o.slope = mix(o.slope, float2(0.0, -0.6 * (0.5 + 0.5 * cos(u / crown * 9.0))), on);
+        if (on > 0.5) keep = false;
+    }
+    if (skirt > 0.0) {
+        float u = h, on = 1.0 - roomStep(skirt, u, px);
+        if (on > 0.0) {
+            roomTrim(o, on, trim, trimRough, skirt - u, skirt, float2(0, 1), px);
+            keep = keep && on < 0.5;
+        }
+        o.albedo *= 1.0 - 0.30 * roomLine(h - skirt - 0.004, 0.008, px);
+    }
+    // Round the windows and the doors.
+    if (!inner) {
+        float m = side < 2 ? (b.inner.x + b.inner.z) * 0.5 : (b.inner.y + b.inner.w) * 0.5;
+        float ws = s + (side < 2 ? b.inner.x : b.inner.y);    // in the world
+        float rows = side < 2 ? b.rows.x : b.rows.y;
+        float door = r.floor == 0u ? b.doors[side] : -1e6;
+        float k = rint((ws - m) / b.window.x);
+        float at = m + k * b.window.x;
+        float best = 1e3;
+        float2 way = 0.0;
+        bool sill = false;
+        if (rows >= 0.0 && abs(k) <= rows + 0.01 && float(r.floor) < b.rows.w && !(door > -1e5 && abs(at - door) < b.window.x * 0.5)) {
+            float ex = abs(ws - at) - b.window.y * 0.5, et = h - b.window.w, eb = b.window.z - h;
+            best = max(ex, max(et, eb));
+            way = best == ex ? float2(sign(ws - at), 0) : (best == et ? float2(0, 1) : float2(0, -1));
+            sill = eb > 0.0 && ex < casing + 0.03;
+            if (sill) {
+                // A board under it, with its shadow.
+                float bw = 0.035;
+                float cover = roomStep(0.0, eb, px) * (1.0 - roomStep(bw, eb, px));
+                roomTrim(o, cover, trim, trimRough, eb, bw, float2(0, 1), px);
+                o.albedo *= 1.0 - 0.5 * smoothstep(bw + 0.05, bw, eb) * step(bw, eb);
+                if (eb < bw + 0.05) keep = false;
+            }
+        }
+        if (door > -1e5) {
+            float ex = abs(ws - door) - 0.8, et = h - min(2.5, b.height.y - 0.4);
+            float e = max(ex, et);
+            if (e < best) { best = e; way = e == ex ? float2(sign(ws - door), 0) : float2(0, 1); sill = false; }
+        }
+        if (!sill && best < casing + 0.02) {
+            float cover = 1.0 - roomStep(casing, best, px);
+            roomTrim(o, cover, trim, trimRough, max(best, 0.0), casing, way * float2(1, 1), px);
+            o.albedo *= 1.0 - 0.3 * roomLine(best - casing - 0.004, 0.008, px);
+            if (cover > 0.5) keep = false;
+        }
+    }
+    // Sockets and switches: white plates.
+    if (kind != KIND_RUSTIC && px < 0.02) {
+        float cellW = 3.4, i = floor(s / cellW);
+        float2 c = float2(s - (i + 0.35 + 0.3 * roomDice(fs + uint(i) * 3u + uint(side) * 17u)) * cellW, h - 0.32);
+        float2 e = float2(0.037, 0.058) - abs(c);
+        float in = min(e.x, e.y);
+        if (in > -0.006 && s > 0.3 && s < len - 0.3) {
+            float on = roomStep(0.0, in, px);
+            float slot = 0.0;
+            for (float q = -1.0; q < 2.0; q += 2.0) {
+                float2 u = c - float2(0.0, q * 0.024);
+                slot = max(slot, max(roomLine(abs(u.x) - 0.008, 0.003, px), 0.0) * step(abs(u.y), 0.006));
+            }
+            o.occl *= 1.0 - 0.35 * (1.0 - on);
+            o.albedo = mix(o.albedo, float3(0.80, 0.79, 0.75) * (1.0 - 0.85 * slot), on);
+            o.rough = mix(o.rough, 0.3, on);
+            o.slope = mix(o.slope, float2(0.0), on);
+            o.metal *= 1.0 - on;
+            if (on > 0.5) keep = false;
+        }
+    }
+    return o;
+}
+
+// ------------------------------------------------------------- what stands there
+
+// A face of a box (`stampThing`): metres in from its left and bottom edges, its size, and where it starts (in 512ths of a
+// metre, every eight metres over again). False if it isn't known.
+static bool roomFaceOf(float2 piece, float2 uv, thread float2 &at, thread float2 &size, thread uint2 &start) {
+    if (piece.x < 4096.0 || piece.y < 4096.0) return false;
+    uint2 k = uint2(piece);
+    start = k & 4095u;
+    size = float2(k >> 12u) / 512.0;
+    at = fract((uv - float2(start) / 512.0) / 8.0) * 8.0;
+    at = select(at, float2(0.0), at > 7.95);
+    at = min(at, size);
+    return true;
+}
+
+constant float3 roomPackets[10] = {   // packets and tins
+    float3(0.55, 0.06, 0.04), float3(0.70, 0.36, 0.04), float3(0.74, 0.60, 0.12), float3(0.10, 0.30, 0.12), float3(0.05, 0.15, 0.38),
+    float3(0.72, 0.70, 0.64), float3(0.08, 0.08, 0.09), float3(0.42, 0.22, 0.10), float3(0.10, 0.38, 0.42), float3(0.60, 0.22, 0.30)};
+constant float3 roomSpines[8] = {
+    float3(0.22, 0.045, 0.04), float3(0.05, 0.09, 0.18), float3(0.07, 0.15, 0.09), float3(0.40, 0.30, 0.18),
+    float3(0.055, 0.05, 0.05), float3(0.52, 0.47, 0.37), float3(0.28, 0.13, 0.05), float3(0.18, 0.20, 0.23)};
+
+// Things in a room that are the map's own boxes: the scans that suit a street (planks, chequer plate, old linen) give way
+// to veneer, coated steel and paint of the same colour, with their edges rounded over; and what stands for a row of goods
+// or books gets its packets or its spines.
+static bool roomThing(float3 world, float3 Ng, float2 uv, float2 dux, float2 duy, float2 piece, uint mat, uint paint, uint what, float3 dye,
+                      thread const RoomPoint &r, uint kind, float px, constant FrameUniforms &frame,
+                      thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular, thread float &occl) {
+    if ((what & 3u) == 0u) {
+        // Panels let into the ceiling: white, as it is.
+        if (Ng.y > 0.1 || r.h < r.H - (Ng.y < -0.9 ? 0.2 : 0.12) || r.edge < 0.4) return false;
+        albedo = float3(0.76, 0.75, 0.72);
+        N = Ng;
+        rough = 0.85;
+        metal = 0.0;
+        specular = 0.5;
+        occl = 0.95;
+        return true;
+    }
+    // Wood, coated steel, paint and cloth; else the scan stays (stone, brick, leaves).
+    int as = -1;
+    if (mat == 12u || (mat == 19u && paint == 0u)) as = 0;
+    else if ((mat == 11u && paint == 13u) || (mat == 21u && paint == 12u)) as = 1;
+    else if (mat == 18u || mat == 17u || mat == 20u) as = 2;
+    else if (mat == 11u || mat == 10u || mat == 22u || mat == 23u || mat == 19u) as = 3;
+    float2 at = 0.0, size = 1.0;
+    uint2 start = 0u;
+    bool known = roomFaceOf(piece, uv, at, size, start);
+    bool side = abs(Ng.y) < 0.5;
+    // Across and up the face, the ways its coordinates run.
+    float3 T = side ? (abs(Ng.x) > 0.5 ? float3(0, 0, -sign(Ng.x)) : float3(sign(Ng.z), 0, 0)) : float3(1, 0, 0);
+    float3 B = side ? float3(0, 1, 0) : float3(0, 0, 1);
+    uint h = roomHash((what >> 2) * 977u + paint * 31u + start.x * 7u + start.y * 4099u);
+    what &= 3u;
+    float2 slope = 0.0;
+    float shade = 1.0;
+
+    if (what >= 2u && known) {
+        bool books = what == 3u;
+        // Along the row, whichever way a top's coordinates run.
+        if (!side && size.y > size.x) { at = at.yx; size = size.yx; }
+        float3 base = float3(0.60, 0.55, 0.44) * dye;
+        float want = books ? 0.030 + 0.010 * float(h & 3u) : (0.075 + 0.045 * float(h & 3u));
+        float n = max(1.0, round(size.x / want)), w = size.x / n;
+        float u = at.x / w, i = min(floor(u), n - 1.0), f = (u - i) * w;
+        uint g = roomHash(h + (books ? uint(i) : uint(i) / 3u) * 911u);
+        float3 c = books ? roomSpines[g % 8u] : roomPackets[g % 10u];
+        c = mix(c, base, books ? 0.25 : 0.35) * (0.85 + 0.3 * float(g >> 8 & 255u) / 255.0);
+        float far = smoothstep(w * 0.18, w * 0.6, px);
+        float gap = min(f, w - f);
+        float top = size.y * (books ? 0.74 + 0.26 * float(g >> 16 & 255u) / 255.0 : 0.84 + 0.16 * float(g >> 16 & 255u) / 255.0);
+        float3 look = c;
+        rough = books ? 0.7 : 0.38;
+        if (side) {
+            float y = at.y;
+            if (books) {
+                // A round back, two bands and a title on it.
+                slope.x = (f / w * 2.0 - 1.0) * 0.7;
+                float bands = max(roomLine(y - top * 0.16, 0.004, px), roomLine(y - top * 0.84, 0.004, px));
+                float title = step(abs(y - top * 0.60), top * 0.13) * step(w * 0.26, gap) * step(0.35, fract(y / 0.011 + float(g & 7u)));
+                look = mix(look, roomLum(c) > 0.2 ? float3(0.07) : float3(0.50, 0.38, 0.16), max(bands, title * 0.8));
+            } else {
+                // A label with a stripe of its own, a name on it, and small print.
+                float3 other = roomPackets[(g >> 4) % 10u];
+                float v = y / top;
+                float label = step(0.28, v) * step(v, 0.74) * step(w * 0.09, gap);
+                look = mix(look, (g & 32u) != 0u ? float3(0.72, 0.70, 0.64) : other, label);
+                float name = step(abs(v - 0.60), 0.055) * step(w * 0.2, gap) * step(0.28, fract(f / (w * 0.13) + 0.2));
+                float print = step(abs(v - 0.42), 0.07) * step(w * 0.24, gap) * step(0.5, fract(y / 0.012)) * 0.6;
+                look = mix(look, (g & 32u) != 0u ? c * 0.6 : float3(0.75), max(name, print));
+                slope.x = clamp((f / w * 2.0 - 1.0) * 6.0 - sign(f - w * 0.5) * 5.0, -1.0, 1.0) * step(gap, w * 0.08);
+            }
+            float over = roomStep(top, y, px);
+            look = mix(look, float3(0.02), over);
+            slope *= 1.0 - over;
+            shade *= 1.0 - 0.6 * over;
+            shade *= 1.0 - 0.75 * roomLine(gap, books ? 0.004 : 0.007, px);
+            // In the shade of the shelf over it.
+            shade *= 1.0 - 0.35 * smoothstep(size.y * 0.55, size.y, y);
+        } else {
+            look = books ? float3(0.62, 0.57, 0.46) : c;
+            shade *= 1.0 - 0.6 * roomLine(gap, books ? 0.006 : 0.007, px);
+        }
+        albedo = mix(look, c * 0.8, far);
+        slope *= 1.0 - far;
+        metal = 0.0;
+        specular = books ? 0.5 : 0.9;
+    } else if (known && what == 1u && r.h > r.H - 0.3 && (side ? size.y < 0.15 : Ng.y < 0.0)) {
+        // Panels up on the ceiling: white, as it is.
+        albedo = float3(0.76, 0.75, 0.72);
+        rough = 0.85;
+        metal = 0.0;
+        specular = 0.5;
+    } else if (as < 0) {
+        return false;
+    } else if (as < 2) {
+        // Veneer, its grain along the longer way of each face.
+        bool across = known ? size.x > size.y * 1.15 : (!side && fract(uv.x) < 2.0);
+        float2 g = across ? uv.yx : uv, gx = across ? dux.yx : dux, gy = across ? duy.yx : duy;
+        g += float2(float(h & 63u) * 0.137, float(h >> 6 & 63u) * 0.211);
+        RoomLook o = roomPicture(ROOM_VENEER, g, gx, gy, float3(1.0), frame);
+        float3 rel = o.albedo / float3(0.196, 0.107, 0.053);
+        float3 want = as == 1 ? float3(0.40, 0.26, 0.135) : (mat == 19u ? float3(0.115, 0.046, 0.025) : float3(0.125, 0.074, 0.045) * dye);
+        albedo = want * mix(float3(1.0), rel, 0.8);
+        rough = as == 1 ? 0.42 : 0.34;
+        metal = 0.0;
+        specular = 1.0;
+    } else if (as == 2) {
+        float3 tone = mat == 20u ? float3(0.10, 0.045, 0.03) : float3(0.115, 0.115, 0.12);
+        albedo = tone * dye;
+        rough = 0.40 + 0.10 * weatherNoise(uv * 3.0);
+        metal = mat == 17u ? 0.7 : 0.25;
+        specular = 1.0;
+    } else {
+        float3 tone = mat == 11u ? float3(0.60, 0.555, 0.46) : (mat == 23u ? float3(0.52, 0.515, 0.48) : (mat == 19u ? float3(0.24, 0.062, 0.03) : float3(0.40, 0.33, 0.22)));
+        albedo = tone * dye * (0.97 + 0.06 * weatherNoise(uv * 2.3));
+        rough = 0.48;
+        metal = 0.0;
+        specular = 0.9;
+    }
+    if (known) {
+        // Edges rounded over, and worn a little.
+        float2 e = min(at, size - at);
+        float m = min(e.x, e.y), round_ = min(0.011, min(size.x, size.y) * 0.22);
+        if (what == 1u && px < 0.03) {
+            float2 k = 1.0 - smoothstep(0.0, max(round_, px), e);
+            slope += k * sign(at - size * 0.5) * 0.85 * min(round_ / px, 1.0);
+            float rub = (1.0 - smoothstep(0.0, 0.006, m)) * smoothstep(0.45, 0.75, weatherNoise(uv * 17.0)) * smoothstep(0.012, 0.004, px);
+            albedo = mix(albedo, albedo * 1.7 + 0.03, rub * 0.6);
+        }
+    }
+    // The shade at its foot.
+    if (side) shade *= 1.0 - 0.38 * exp(-max(r.h, 0.0) / 0.10);
+    N = normalize(Ng + T * slope.x + B * slope.y);
+    occl = shade;
+    return true;
+}
+
+// Letters of the exit signs, five by seven.
+static float roomExit(float2 uv) {
+    float2 p = float2((uv.x * 0.5 + 0.5) * 29.0 - 3.0, (0.5 - uv.y * 0.5) * 11.0 - 2.0);
+    if (any(p < 0.0) || p.x >= 23.0 || p.y >= 7.0) return 0.0;
+    int letter = int(p.x) / 6, x = int(p.x) % 6, y = int(p.y);
+    if (x > 4) return 0.0;
+    switch (letter) {
+        case 0: return x == 0 || y == 0 || y == 6 || (y == 3 && x < 4) ? 1.0 : 0.0;
+        case 1: return abs(x - 2) == (abs(y - 3) + 1) * 2 / 3 ? 1.0 : 0.0;
+        case 2: return x == 2 || y == 0 || y == 6 ? 1.0 : 0.0;
+        default: return y == 0 || x == 2 ? 1.0 : 0.0;
+    }
+}
+
+// The building's own surfaces indoors, finished: called by `cityShade` once it has sampled the material the map gave the
+// box. `paint` is the box's tint and `dye` its colour, `piece` the vertex's `fw` and `fh`, `what` a thing in the room
+// (`stampThing`, InteriorDressing.swift).
+static bool roomFinish(float3 world, float3 Ng, float2 uv, float2 piece, uint mat, uint paint, uint what, float3 dye, constant FrameUniforms &frame,
+                       thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
+                       thread float &occl, thread float3 &emit, thread float &nook) {
+    float3 dpx = dfdx(world), dpy = dfdy(world);
+    float2 dux = dfdx(uv), duy = dfdy(uv);
+    bool dressing = piece.x < -1.5;
+    RoomPoint r;
+    if (!roomAt(world + Ng * 0.05, 0.0, frame, r)) {
+        if (dressing) { albedo = roomPaints[paint & 15u]; N = Ng; rough = 0.6; metal = 0.0; occl = 1.0; }
+        return dressing;
+    }
+    device const RoomBuilding &b = frame.roomBuildings[r.building];
+    RoomFloor fl = frame.roomFloors[b.info.x + r.floor];
+    uint seed = b.info.y;
+    bool ax = b.info.z != 0u;
+    float px = max(max(length(dpx), length(dpy)) * 0.6, 1e-4);
+
+    if (dressing) {
+        float3 tint = roomPaints[paint & 15u];
+        N = Ng;
+        occl = 1.0;
+        metal = 0.0;
+        specular = 0.9;
+        int code = int(piece.y + 0.5);
+        if (code < 16) {
+            // (Along the grain is down the piece's own coordinates; boards run across their picture.)
+            if (code == ROOM_OAK || code == ROOM_PLANKS) { uv = uv.yx; dux = dux.yx; duy = duy.yx; }
+            float s = 1.0 / roomMetres[code];
+            albedo = frame.roomColour.sample(linearRepeat, uv * s, code, gradient2d(dux * s, duy * s)).rgb * tint;
+            float3 q = frame.roomRelief.sample(linearRepeat, uv * s, code, gradient2d(dux * s, duy * s)).rgb;
+            rough = q.z;
+            // Any two ways across the face will do for so slight a relief.
+            float3 T = abs(Ng.y) > 0.7 ? float3(1, 0, 0) : float3(0, 1, 0);
+            T = normalize(T - Ng * dot(T, Ng));
+            N = normalize(Ng + (T * (q.y * 2.0 - 1.0) + cross(Ng, T) * (q.x * 2.0 - 1.0)) * 0.8);
+        } else if (code == 16) {
+            albedo = tint;
+            rough = 0.42;
+        } else if (code == 17) {
+            albedo = tint;
+            rough = 0.34;
+            metal = 0.9;
+        } else {
+            // A lamp's glass, or a sign lit from inside (always on).
+            float2 n = float2(fl.lamps & 0xFFu, (fl.lamps >> 8) & 0xFFu), cell = r.size / n;
+            float2 i = min(floor(r.l / cell), n - 1.0);
+            float2 on2 = roomLampsOn(fl.lamps, frame);
+            float mid = b.divider.x - (ax ? b.inner.y : b.inner.x);
+            float on = roomLampDead(seed, uint(i.x), uint(i.y)) ? 0.0 : (b.divider.w > 0.5 && (i.y + 0.5) * cell.y > mid ? on2.y : on2.x);
+            albedo = float3(0.78, 0.77, 0.73);
+            rough = 0.3;
+            if (code == 20) {
+                float letter = roomExit(uv);
+                albedo = mix(float3(0.55), float3(0.01, 0.12, 0.03), letter);
+                emit += mix(float3(0.30, 0.32, 0.29), float3(0.0, 0.07, 0.015), letter);
+            } else emit += roomLampColour(fl.kind) * (on * (fl.kind == KIND_BAR || fl.kind == KIND_RUSTIC ? 12.0 : 5.0));
+        }
+        return true;
+    }
+
+    float y = world.y - b.height.x - float(r.floor) * b.height.y;     // over this storey's slab
+    float ground = r.floor == 0u ? 0.02 : 0.0;
+    float2 l = r.l;                                                    // (5 cm out along the normal, which moves nothing along a wall)
+    float2 Nl = ax ? Ng.xz : Ng.zx;
+    RoomLook o;
+    float mid = b.divider.x - (ax ? b.inner.y : b.inner.x);
+    float2 span = b.divider.yz - (ax ? b.inner.x : b.inner.y);
+    bool divided = b.divider.w > 0.5;
+    float3 T, B;    // across and up the face, for its relief
+    if (Ng.y > 0.9 && abs(y - ground) < 0.006) {
+        RoomFace f = {l, dpx.xz, dpy.xz, px};
+        o = roomFloorFinish(fl.kind, seed, r, f, b, frame, fl.lamps);
+        T = float3(1, 0, 0);
+        B = float3(0, 0, -1);
+        // Dirt and shade gather along the walls.
+        float2 e = min(l, r.size - l);
+        float m = min(e.x, e.y);
+        if (divided && l.x > span.x && l.x < span.y) m = min(m, abs(l.y - mid) - 0.08);
+        o.occl *= (1.0 - 0.34 * exp(-max(m, 0.0) / 0.20)) * (1.0 - 0.16 * exp(-max(m, 0.0) / 0.9));
+    } else if (Ng.y < -0.9 && abs(y - r.H) < 0.006) {
+        RoomFace f = {l, dpx.xz, dpy.xz, px};
+        o = roomCeilingFinish(fl.kind, seed, r, f, b, frame, fl.lamps, emit);
+        T = float3(1, 0, 0);
+        B = float3(0, 0, -1);
+        float2 e = min(l, r.size - l);
+        float m = min(e.x, e.y);
+        if (divided && l.x > span.x && l.x < span.y) m = min(m, abs(l.y - mid) - 0.08);
+        o.occl *= (1.0 - 0.26 * exp(-max(m, 0.0) / 0.22)) * (1.0 - 0.20 * exp(-max(m, 0.0) / 1.1));
+    } else if (abs(Ng.y) < 0.1) {
+        bool xWall = abs(Ng.z) > 0.5;                                  // it faces north or south
+        float s = xWall ? world.x - b.inner.x : world.z - b.inner.y;
+        float2 dx = float2(xWall ? dpx.x : dpx.z, -dpx.y), dy = float2(xWall ? dpy.x : dpy.z, -dpy.y);
+        bool outer = r.edge > 0.044 && r.edge < 0.056 && dot(Ng, r.side == 0 ? float3(0, 0, 1) : (r.side == 1 ? float3(0, 0, -1) : (r.side == 2 ? float3(1, 0, 0) : float3(-1, 0, 0)))) > 0.9;
+        // (A post that stands in the corner of two walls is papered or painted as they are.)
+        float2 post = min(l, r.size - l);
+        outer = outer || ((what & 3u) == 0u && max(post.x, post.y) < 0.3);
+        bool part = divided && !outer && l.x > span.x - 0.06 && l.x < span.y + 0.06 && abs(abs(l.y - mid) - 0.13) < 0.006 && abs(Nl.y) > 0.9;
+        bool jamb = divided && !outer && !part && abs(Nl.x) > 0.9 && abs(l.y - mid) < 0.081 && l.x > span.x - 0.1 && l.x < span.y + 0.1;
+        T = xWall ? float3(1, 0, 0) : float3(0, 0, 1);
+        B = float3(0, 1, 0);
+        if (outer || part) {
+            RoomFace f = {float2(s, -y), dx, dy, px};
+            bool keep = false;
+            float len = xWall ? b.inner.z - b.inner.x : b.inner.w - b.inner.y;
+            o = roomWallFinish(fl.kind, seed, r, f, s, len, part ? 0 : r.side, part, b, frame, keep);
+            // Where the wall meets the floor, the ceiling and the next wall.
+            float2 e = min(l, r.size - l);
+            float c = part ? e.x : (abs(Nl.y) > 0.5 ? e.x : e.y);
+            float corner = (1.0 - 0.34 * exp(-max(y, 0.0) / 0.22)) * (1.0 - 0.30 * exp(-max(r.H - y, 0.0) / 0.25)) * (1.0 - 0.24 * exp(-max(c, 0.0) / 0.22)) * (1.0 - 0.14 * exp(-max(c, 0.0) / 1.0)) * (1.0 - 0.12 * exp(-max(r.H - y, 0.0) / 0.9));
+            if (part) {
+                // The two doorways' casings.
+                float a = l.x;
+                float len2 = span.y - span.x;
+                float dd = min(abs(a - span.x - len2 * 0.25), abs(a - span.x - len2 * 0.72)) - 0.75;
+                float e2 = max(dd, y - ground - 2.2);
+                float w = fl.kind == KIND_OFFICE || fl.kind == KIND_WAREHOUSE || fl.kind == KIND_KITCHEN ? 0.05 : 0.09;
+                float3 colour = fl.kind == KIND_BAR || fl.kind == KIND_RUSTIC ? float3(0.13, 0.07, 0.04) : (w < 0.06 ? float3(0.20, 0.20, 0.21) : float3(0.80, 0.79, 0.75));
+                if (e2 < w + 0.02) {
+                    roomTrim(o, 1.0 - roomStep(w, e2, px), colour, 0.35, max(e2, 0.0), w, dd > y - ground - 2.2 ? float2(0, 0) : float2(0, 1), px);
+                    o.albedo *= 1.0 - 0.3 * roomLine(e2 - w - 0.004, 0.008, px);
+                }
+            }
+            // (Bare brick, stone or boards: never a skim of old plaster.)
+            if (keep && (mat == 8u || mat == 9u || mat == 12u || mat == 13u || mat == 14u || mat == 21u)) {
+                nook = corner;
+                return false;
+            }
+            o.occl *= corner;
+        } else if (jamb) {
+            o.albedo = fl.kind == KIND_BAR || fl.kind == KIND_RUSTIC ? float3(0.13, 0.07, 0.04) : float3(0.78, 0.77, 0.73);
+            o.slope = 0.0; o.rough = 0.35; o.metal = 0.0; o.specular = 1.0; o.occl = 0.92;
+        } else if (r.h > r.H - 0.02) {
+            // The edge of a floor, round the stairwell.
+            o.albedo = float3(0.74, 0.73, 0.69);
+            o.slope = 0.0; o.rough = 0.5; o.metal = 0.0; o.specular = 0.9; o.occl = 0.9;
+        } else {
+            o.occl = -1.0;
+        }
+    } else {
+        o.occl = -1.0;
+    }
+    if (o.occl < 0.0) {
+        // The stairs: concrete, in the well.
+        float2 z0 = b.stairs.xz, z1 = b.stairs.yw;
+        float2 w = ax ? world.xz : world.zx;
+        if (mat != 0u || paint != 7u || b.stairs.y < b.stairs.x || any(w < z0 - 0.01) || any(w > z1 + 0.01)) {
+            return r.edge > 0.02 && roomThing(world, Ng, uv, dux, duy, piece, mat, paint, what, dye, r, fl.kind, px, frame, albedo, N, rough, metal, specular, occl);
+        }
+        float up = world.y - b.height.x;
+        uint j = uint(max(up - 0.06, 0.0) / b.height.y);
+        bool even = (j & 1u) == 0u;
+        bool wood = fl.kind == KIND_HOME || fl.kind == KIND_BAR || fl.kind == KIND_RUSTIC || fl.kind == KIND_HALL;
+        float u = (w.x - b.flight.x) / b.flight.y;
+        float2 dx = ax ? dpx.xz : dpx.zx, dy = ax ? dpy.xz : dpy.zx;
+        T = float3(1, 0, 0);
+        B = float3(0, 0, -1);
+        if (Ng.y > 0.9) {
+            float nose = (even ? fract(u) : 1.0 - fract(u)) * b.flight.y;   // back from the step's edge
+            if (wood) o = roomPicture(ROOM_OAK, w.yx + float2(floor(u) * 0.37, 0.0), dx.yx, dy.yx, roomWood(seed) * 0.92, frame);
+            else o = roomPicture(fl.kind == KIND_WAREHOUSE ? ROOM_SLAB : ROOM_TERRAZZO, w, dx, dy, float3(0.86, 0.84, 0.80), frame);
+            o.slope = 0.0;
+            if (wood) {
+                o.albedo *= 1.0 - 0.35 * roomLine(nose - 0.032, 0.006, px);
+            } else {
+                // A black strip with grit in it along the edge.
+                float strip = roomStep(0.02, nose, px) * (1.0 - roomStep(0.065, nose, px));
+                float ribs = mix(0.5 + 0.5 * cos(nose / 0.0075 * 2.0 * M_PI_F), 0.5, smoothstep(0.0015, 0.004, px));
+                o.albedo = mix(o.albedo, float3(0.035) * (0.6 + 0.9 * ribs), strip);
+                o.rough = mix(o.rough, 0.9, strip);
+            }
+            o.occl = 0.62 + 0.38 * smoothstep(b.flight.y, b.flight.y * 0.35, nose);
+        } else if (abs(Nl.x) > 0.9) {
+            float rh = fract(up / b.flight.z) * b.flight.z;
+            o = roomPicture(ROOM_PAINT, w.yx, dx.yx, dy.yx, wood ? float3(0.98, 0.96, 0.91) : float3(0.62, 0.61, 0.58), frame);
+            o.slope = 0.0;
+            // In the shade of the tread's lip.
+            o.occl = (1.0 - 0.45 * smoothstep(b.flight.z - 0.05, b.flight.z, rh)) * (0.75 + 0.25 * smoothstep(0.0, 0.05, rh));
+        } else {
+            // Its sides and its underside, plastered.
+            o = roomPicture(ROOM_PAINT, Ng.y < -0.5 ? w : float2(w.x, -up), Ng.y < -0.5 ? dx : float2(dx.x, -dpx.y), Ng.y < -0.5 ? dy : float2(dy.x, -dpy.y),
+                            float3(0.90, 0.88, 0.83), frame);
+            o.slope = 0.0;
+            o.occl = 0.85;
+        }
+    }
+    albedo = o.albedo;
+    rough = clamp(o.rough, 0.06, 1.0);
+    metal = o.metal;
+    specular = o.specular;
+    occl = o.occl;
+    N = normalize(Ng + T * o.slope.x + B * o.slope.y);
+    return true;
+}

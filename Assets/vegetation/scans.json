@@ -1,40 +1,4 @@
 {
- "species": {
-  "cypress": {
-   "variants": [
-    {
-     "name": "cypress_sf0",
-     "lod0": "scans/cypress_sf0_lod0.gltf",
-     "lod1": "scans/cypress_sf0_lod1.gltf",
-     "height": 23.0,
-     "radius": 6.2381450131400005,
-     "kind": "tree"
-    },
-    {
-     "name": "cypress_sf1",
-     "lod0": "scans/cypress_sf1_lod0.gltf",
-     "lod1": "scans/cypress_sf1_lod1.gltf",
-     "height": 23.0,
-     "radius": 12.226421874654553,
-     "kind": "tree"
-    }
-   ],
-   "source": "sketchfab"
-  },
-  "palm": {
-   "variants": [
-    {
-     "name": "palm_sf0",
-     "lod0": "scans/palm_sf0_lod0.gltf",
-     "lod1": "scans/palm_sf0_lod1.gltf",
-     "height": 15.0,
-     "radius": 6.397271979037874,
-     "kind": "tree"
-    }
-   ],
-   "source": "sketchfab"
-  }
- },
  "shrubs": [
   {
    "name": "wildshrub_a",

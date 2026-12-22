@@ -284,7 +284,7 @@ final class WaterMesh {
         for (n, s) in field.sprays.enumerated() {
             let d = length(s.center - eye)
             guard d < 220 else { continue }
-            let count = Int((s.amount * Float(s.half.x + s.half.y) * 1.2).rounded(.up)) + 3
+            let count = Int((s.amount * Float(s.half.x + s.half.y) * (s.rise > 2 ? 2.4 : 1.4)).rounded(.up)) + 3
             let fade = 1 - smoothstep(140, 220, d)
             for k in 0..<count {
                 var r = SplitMix(UInt64(n * 7919 + k * 104729 + 1))
@@ -294,10 +294,10 @@ final class WaterMesh {
                 let rise = s.rise * r.range(0.5, 1.2)
                 let drift = s.drift * (age * life) + SIMD2(r.range(-0.4, 0.4), r.range(-0.4, 0.4)) * age * life
                 let p = base + float3(drift.x, rise * (1 - (1 - age) * (1 - age)), drift.y)
-                let size = r.range(0.9, 1.8) * (0.5 + 1.5 * age) * (0.6 + 0.4 * s.amount) * (0.8 + 0.15 * s.rise)
+                let size = r.range(0.8, 2.1) * (0.5 + 1.7 * age) * (0.6 + 0.4 * s.amount) * (0.8 + 0.15 * s.rise)
                 // Thin mist, and none right in front of the eye.
                 let near = smoothstep(1.5, 6, length(p - eye))
-                let a = sin(age * .pi) * 0.09 * s.amount * fade * near
+                let a = sin(age.squareRoot() * .pi) * 0.11 * s.amount * fade * near
                 let c = light * a
                 let rr = right * size, uu = up * size
                 func v(_ q: float3, _ u: Float, _ vv: Float) -> ParticleVertex {

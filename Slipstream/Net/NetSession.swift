@@ -670,7 +670,7 @@ final class NetHost {
                 // And what has been destroyed: cars blown up, holes in walls.
                 let destroyed = game.destructionRecords
                 packets = LootSyncPacket.parts(matchId: matchId, seq: seq, items: items, wrecks: destroyed.wrecks, holes: destroyed.holes,
-                                               buildings: game.collapseRecords).map { $0.encode() }
+                                               buildings: game.collapseRecords, doors: game.doorRecords).map { $0.encode() }
             }
             for data in packets ?? [] { server.send(data, to: peer) }
         }
@@ -1056,6 +1056,7 @@ final class NetGameClient {
             game.applyDestruction(wrecks: parts.flatMap(\.wrecks), holes: parts.flatMap(\.holes))
             // And what of the buildings had come down, lying as it lies (the loot that fell with it after).
             game.applyCollapseRecords(parts.flatMap(\.buildings))
+            game.applyDoorRecords(parts.flatMap(\.doors))
             let items = parts.flatMap(\.items).sorted { $0.index < $1.index }
             for it in items {
                 guard let type = LootType(rawValue: Int(it.type)) else { continue }
@@ -1463,9 +1464,7 @@ extension Soldier {
             st.hook = motion.hookAt
             st.hookMech = motion.hookMech >= 0 ? UInt8(motion.hookMech & 255) : 255
             st.grappleCool = UInt8(clamping: Int((motion.grappleCool * 10).rounded(.up)))
-            st.uziMag = UInt8(clamping: suitGuns.uziMag)
             st.suitRockets = UInt8(clamping: suitGuns.rockets)
-            st.uziReload = UInt8(clamping: Int((suitGuns.uziReload * 50).rounded(.up)))
             st.rocketReload = UInt8(clamping: Int((suitGuns.rocketReload * 50).rounded(.up)))
             st.suitShield = UInt8(clamping: Int(suitGuns.shield.rounded(.up)))
             st.suitBattery = UInt8(clamping: Int((suitGuns.battery * 255).rounded(.up)))
@@ -1562,9 +1561,7 @@ extension Soldier {
         zombieMind.swinging = st.suit & SoldierState.zombieSwinging != 0
         if kit.suit {
             if !isYou || !keepWeaponState {
-                suitGuns.uziMag = Int(st.uziMag)
                 suitGuns.rockets = Int(st.suitRockets)
-                suitGuns.uziReload = Float(st.uziReload) / 50
                 suitGuns.rocketReload = Float(st.rocketReload) / 50
             }
             // The shield and the battery are the host's to count, for the player too.
@@ -1905,7 +1902,10 @@ extension Game {
                 onSound?(.hitConfirm(headshot: headshot))
             }
         case let .step(id):
-            if Int(id) != you, let s = soldier(id) { onSound?(.step(s.pos, on: footing(at: s.pos), own: false)) }
+            if Int(id) != you, let s = soldier(id) {
+                onSound?(.step(s.pos, on: footing(at: s.pos), own: false))
+                effects.addStep(at: s.pos, size: 0.07, strength: 0.7)
+            }
         case .reload:
             break
         case .planted:
@@ -2027,6 +2027,10 @@ extension Game {
             if applyHole(h) { presentHole(h) }
         case let .buildingDown(e):
             applyBuildingDownEvent(e)
+        case let .door(k, state):
+            applyDoorEvent(k, state)
+        case let .doorBroken(k, gone):
+            applyDoorBroken(Int32(k), gone: gone, animate: true)
         case let .barrelBlown(prop, pos):
             if removeBarrel(prop: Int(prop)) { presentBarrelBlast(at: pos) }
         case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):

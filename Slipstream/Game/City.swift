@@ -196,9 +196,16 @@ struct CityBox {
     var facadeTop: Float = 0
     /// Why it may be walked through, when it may (`WalkThrough`).
     var walk: WalkThrough?
+    /// Not drawn as a box but as part of a real tree standing there (`Vegetation.collectPlanted`): its trunk (`streetTree`,
+    /// `potTree`) or its crown (`treeCrown`). It collides as ever.
+    var tree: UInt8 = 0
     /// The part of a building it is (`Structure.swift`, `PartID`), or 0.
     var part: UInt32 = 0
+    /// The models drawn in its place close up (`CityModel.dress`, by group), or 0: it is drawn itself. It is still there
+    /// for everything else.
+    var dress: UInt32 = 0
 
+    static let streetTree: UInt8 = 1, potTree: UInt8 = 2, treeCrown: UInt8 = 3
     static let solid: UInt8 = 1
     static let noBottom: UInt8 = 2
     /// Only drawn close up: insides, furniture, window frames.
@@ -228,6 +235,22 @@ struct CityBeam {
     var walk: WalkThrough?
     /// The part of a building it goes with (a rail on a floor: `PartID.rider`), or 0.
     var part: UInt32 = 0
+    /// As a box's.
+    var dress: UInt32 = 0
+}
+
+/// A model drawn where boxes stand, in place of them, close up (`Placer.dressed`). Only looks: the boxes are what is
+/// bumped into, shot and hashed, and what is drawn from further off (`WorldStream.fullRange`).
+struct CityDress {
+    /// In `CityModel.dressModels`.
+    var model: UInt16
+    /// The boxes it stands for: those whose `dress` is this.
+    var group: UInt32
+    var matrix: float4x4
+    /// Its paint, linear RGB, for a model with paintable parts.
+    var paint: float3?
+    var burnt = false
+    var interior = false
 }
 
 struct CityTree {
@@ -377,8 +400,16 @@ final class CityModel {
     var barrelProps: [PropPlacement] = []
     /// The buildings' outsides, dressed (`Facades.swift`): window units, trim, glass and weathering. Decoration only.
     var facades: FacadeSet?
+    /// The doors in its doorways (`Doors.swift`).
+    var doors: DoorField?
+    /// The buildings' insides, as they are lit and finished (`Interiors.swift`). Decoration only.
+    var interiors: Interiors?
     /// Model names for `CityProp.model`, and for each tree kind.
     var propModels: [String] = []
+    /// Models drawn in place of boxes close up, and their names (`Decor/DecorDress.swift`). Only looks.
+    var dress: [CityDress] = []
+    var dressModels: [String] = []
+    var dressGroups: UInt32 = 0
     static let treeModels = ["fr_oak_a", "fr_spruce_a", "cl_cypress_a", "cl_olive_a", "fr_bush_a"]
 
     // Ground: heights on a square grid (larger than the city, for scenery past its edge), and a cover map of what
@@ -948,13 +979,14 @@ enum FacadeShapes {
         switch m {
         case .winSash, .winSashPair, .winPlain, .winPlainPair, .winSteel, .winSteelWide, .rsWindowCurtain: return .window
         case .doorClassic, .doorSteel, .rsDoorCurtain: return .doorway
+        case _ where m.windowUnit != nil: return .window
         default: return nil
         }
     }
 
     /// Round a piece as it is placed, whatever it is (a window's frame as well).
     static func placed(_ piece: FacadePiece) -> AABB? {
-        guard var b = bounds[piece.module] else { return nil }
+        guard var b = bounds[piece.module] ?? WindowKit.bounds(piece) else { return nil }
         b.max.y = Swift.min(b.max.y, piece.clipTop)
         guard b.max.y > b.min.y else { return nil }
         var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo

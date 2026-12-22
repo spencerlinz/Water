@@ -24,13 +24,13 @@ enum FrameBench {
         var camera: (Int) -> (float3, Float, Float)
     }
 
-    static func setUp() -> (Renderer, GameMap)? {
+    static func setUp(map id: MapID = RoyaleSim.royaleMap) -> (Renderer, GameMap)? {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else {
             print("no Metal device")
             return nil
         }
         let t0 = CACurrentMediaTime()
-        let map = GameMap(id: RoyaleSim.royaleMap)
+        let map = GameMap(id: id)
         let t1 = CACurrentMediaTime()
         // The collision grid is built on first use: count it as part of loading.
         _ = map.world.raycast(origin: float3(0, 300, 0), dir: float3(0, -1, 0), maxT: 400)

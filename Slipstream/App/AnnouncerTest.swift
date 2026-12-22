@@ -171,6 +171,8 @@ enum AnnouncerTest {
             let g = Game(map: GameMap(id: .austinDownpour))
             g.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 6, seed: 7, skill: 0.5)
             if let r = g.royale, let d = r.downpour, let me = g.player {
+                // (In at once, without the picker.)
+                if !me.alive { g.downpourSpawn(me, d) }
                 let us = me.squad, them = 1 - me.squad
                 var w = AnnouncerWatch()
                 func said(_ expected: [AnnouncerLine], _ name: String) {

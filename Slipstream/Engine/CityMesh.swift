@@ -15,8 +15,13 @@ enum CityLOD: Int {
 struct CityMeshData {
     var vertices: [CityVertex] = []
     var indices: [UInt32] = []
-    /// Indices before this are buildings; from here on, the simple trees (left out when the real trees are drawn).
+    /// Indices before this are buildings; from here on, the simple trees (left out when the real trees are drawn), or
+    /// close up the dressing of rooms (lamps, pipes, pictures: left out of shadows, and from `WorldStream.dressRange` on).
     var treeStart = 0
+    /// The towers' faces (`TowerLook`), kept apart as they come and then put together, just before the trees, so that they
+    /// can be drawn by their own pipeline: where they are in `indices`.
+    var towers: [UInt32] = []
+    var towerRanges: [Range<Int>] = []
 }
 
 extension CityModel {
@@ -35,6 +40,15 @@ extension CityModel {
 /// Turns a chunk of the city into triangles.
 struct CityMesher {
     let city: CityModel
+    /// How each tower is faced, by its building.
+    let looks: [Int32: TowerLook]
+    /// Says which faces are buildings' outer walls and roofs, for their materials (`WallSurfaces.swift`).
+    let walls: WallMarks
+    init(city: CityModel) {
+        self.city = city
+        looks = TowerLook.all(city)
+        walls = WallMarks(city)
+    }
     /// Whether chunks carry their trees as simple shapes (only when the vegetation's models are missing).
     static var simpleTrees = true
 
@@ -63,9 +77,15 @@ struct CityMesher {
             let b = city.boxes[i]
             let light = lights.isEmpty || b.part == 0 ? nil : lights[PartID.id(b.part)]
             if b.flags & CityBox.hidden != 0 || (down.has(box: b.part) && light == nil) { continue }
+            if b.tree != 0 && !CityMesher.simpleTrees { continue }
             switch lod {
             case .full:
-                if b.flags & CityBox.shell != 0 { continue }
+                // (What a modelled thing stands for, a crate or a wreck, is drawn as that: `DecorDress.swift`.)
+                if b.dress != 0 { continue }
+                if b.flags & CityBox.shell != 0 {
+                    if !ruined(b.part) { walls.sign(b, in: &m, lod: lod) }
+                    continue
+                }
             case .shell, .far:
                 if b.flags & CityBox.shell != 0 && ruined(b.part) { continue }
                 let standing = b.flags & CityBox.detail != 0 && b.flags & CityBox.interior == 0 && !PartID.isRider(b.part) && ruined(b.part)
@@ -80,8 +100,20 @@ struct CityMesher {
             }
             if let light, let l = structure?.lights.light(ofPart: PartID.id(b.part)).map({ structure!.lights.all[Int($0)] }) {
                 emitLight(b, l, light, into: &m, lod: lod)
+            } else if b.mat == .rock && (b.shape == .dome || b.shape == .pyramid) {
+                emitRock(b, into: &m, lod: lod)
+            } else if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, let kind = city.interiors?.blocks[Interiors.key(b.min)] {
+                // A plain block of furniture, as something that suits the room (`InteriorDressing.swift`).
+                var d = InteriorDressing(x0: 0, z0: 0, x1: 0, z1: 0)
+                swap(&d.m, &m)
+                d.furniture(b.min, b.max, metal: b.mat == .metal, kind)
+                swap(&d.m, &m)
             } else {
+                let first = m.vertices.count
                 emit(b, into: &m, lod: lod)
+                // (In this order: the first clears what the second writes.)
+                walls.mark(b, from: first, in: &m, lod: lod)
+                if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, b.facade == 0 { stampThing(b, from: first, &m) }
             }
         }
         if lod != .far {
@@ -89,12 +121,19 @@ struct CityMesher {
                 let bm = city.beams[i]
                 let light = lights.isEmpty || bm.part == 0 ? nil : lights[PartID.id(bm.part)]
                 if down.has(box: bm.part) && light == nil { continue }
+                if lod == .full && bm.dress != 0 { continue }
                 let first = m.vertices.count
                 emitBeam(bm, into: &m)
                 if let light { for k in first..<m.vertices.count { m.vertices[k].info |= light << 24 } }
             }
         }
+        if !m.towers.isEmpty {
+            m.towerRanges = [m.indices.count..<(m.indices.count + m.towers.count)]
+            m.indices += m.towers
+            m.towers = []
+        }
         m.treeStart = m.indices.count
+        if lod == .full { dressRooms(chunk: chunk, down: down, fallen: !fallen.isEmpty, into: &m) }
         if lod != .full && CityMesher.simpleTrees {
             for i in c.trees {
                 let t = city.trees[i]
@@ -107,30 +146,47 @@ struct CityMesher {
 
     // MARK: primitives
 
-    @inline(__always) private func info(_ mat: CityMat, _ tint: UInt8, _ facade: UInt8 = 0) -> UInt32 {
+    @inline(__always) func info(_ mat: CityMat, _ tint: UInt8, _ facade: UInt8 = 0) -> UInt32 {
         UInt32(mat.rawValue) | UInt32(tint) << 8 | UInt32(facade) << 16
     }
 
-    @inline(__always) private func v(_ p: float3, _ n: float3, _ uv: float2, ao: Float, info: UInt32, fw: Float = 0, fh: Float = 0) -> CityVertex {
+    @inline(__always) func v(_ p: float3, _ n: float3, _ uv: float2, ao: Float, info: UInt32, fw: Float = 0, fh: Float = 0) -> CityVertex {
         CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: ao, info: info, fw: fw, fh: fh)
     }
 
-    private func quad(_ m: inout CityMeshData, _ a: CityVertex, _ b: CityVertex, _ c: CityVertex, _ d: CityVertex) {
+    func quad(_ m: inout CityMeshData, _ a: CityVertex, _ b: CityVertex, _ c: CityVertex, _ d: CityVertex) {
         let base = UInt32(m.vertices.count)
         m.vertices.append(contentsOf: [a, b, c, d])
+        if a.fh >= TowerLook.mark { m.towers.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3]); return }
         m.indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
     }
 
     private func tri(_ m: inout CityMeshData, _ a: CityVertex, _ b: CityVertex, _ c: CityVertex) {
         let base = UInt32(m.vertices.count)
         m.vertices.append(contentsOf: [a, b, c])
+        if a.fh >= TowerLook.mark { m.towers.append(contentsOf: [base, base + 1, base + 2]); return }
         m.indices.append(contentsOf: [base, base + 1, base + 2])
     }
 
     /// A planar polygon's normal from its first three corners (counter-clockwise seen from outside).
     @inline(__always) private func normal(_ a: float3, _ b: float3, _ c: float3) -> float3 { normalize(cross(b - a, c - a)) }
 
-    private func emit(_ b: CityBox, into m: inout CityMeshData, lod: CityLOD) {
+    /// The tower a box is of (a section of it, or what stands on its roof), and how that is faced.
+    private func tower(of b: CityBox) -> (StructureBuilding, TowerLook)? {
+        guard b.part != 0, !looks.isEmpty, let s = city.structure, Int(PartID.id(b.part)) <= s.count else { return nil }
+        let bi = s.building(of: PartID.id(b.part))
+        guard s.buildings[Int(bi)].tower else { return nil }
+        return looks[bi].map { (s.buildings[Int(bi)], $0) }
+    }
+
+    func emit(_ box: CityBox, into m: inout CityMeshData, lod: CityLOD) {
+        var b = box
+        let tower = tower(of: b)
+        if let t = tower {
+            // Its walls are of what its facade is, not of what the map says; what stands on its roof is drawn on its own.
+            if b.facade & 15 != 0 { (b.mat, b.tint) = (t.1.mat, t.1.tint) } else if roofPiece(b, t.0, t.1, into: &m, lod: lod) { return }
+            if frameIsLobby(b, t.0) { canopies(b, t.0, t.1, into: &m) }
+        }
         let mn = b.min, mx = b.max
         let interior = b.flags & CityBox.interior != 0
         let groundY = city.heightAt((mn.x + mx.x) * 0.5, (mn.z + mx.z) * 0.5)
@@ -142,26 +198,30 @@ struct CityMesher {
         let H = b.facadeTop > 0 ? b.facadeTop : mx.y - mn.y
         // A tower's section: the face it was cut from, which its windows are drawn against (`CityStructure.frame`).
         let frame = fac & 15 != 0 && b.part != 0 && !PartID.isRider(b.part) ? city.structure?.frame(of: PartID.id(b.part)) : nil
+        /// The tower's facade over a slope of width `w` and length `l`: a crown (`TowerLook.crown`).
+        func crown(_ w: Float, _ l: Float) -> (Float, Float) { tower.map { $0.1.coded(halfWidth: w * 0.5, height: l, flags: TowerLook.crown) } ?? (0, 0) }
 
         switch b.shape {
         case .box:
             let skipTop = b.flags & CityBox.noTop != 0
             let skipBottom = b.flags & CityBox.noBottom != 0 || (onGround && mn.y < groundY - 0.05)
+            // (A tower's own sections: gravel on what they show of their tops, bare concrete under them.)
+            let own = tower != nil && fac & 15 != 0
             if !skipTop {
-                let n = float3(0, 1, 0)
+                let n = float3(0, 1, 0), infoAll = own ? info(.asphalt, CityTint.darkConcrete) : infoAll
                 quad(&m, v(float3(mn.x, mx.y, mx.z), n, float2(mn.x, mx.z), ao: aoTop, info: infoAll),
                      v(float3(mx.x, mx.y, mx.z), n, float2(mx.x, mx.z), ao: aoTop, info: infoAll),
                      v(float3(mx.x, mx.y, mn.z), n, float2(mx.x, mn.z), ao: aoTop, info: infoAll),
                      v(float3(mn.x, mx.y, mn.z), n, float2(mn.x, mn.z), ao: aoTop, info: infoAll))
             }
             if !skipBottom {
-                let n = float3(0, -1, 0)
+                let n = float3(0, -1, 0), infoAll = own ? info(.concrete, CityTint.lightConcrete) : infoAll
                 quad(&m, v(float3(mn.x, mn.y, mn.z), n, float2(mn.x, mn.z), ao: aoBottom, info: infoAll),
                      v(float3(mx.x, mn.y, mn.z), n, float2(mx.x, mn.z), ao: aoBottom, info: infoAll),
                      v(float3(mx.x, mn.y, mx.z), n, float2(mx.x, mx.z), ao: aoBottom, info: infoAll),
                      v(float3(mn.x, mn.y, mx.z), n, float2(mn.x, mx.z), ao: aoBottom, info: infoAll))
             }
-            sides(b, &m, heights: (mx.y, mx.y, mx.y, mx.y), aoTop: aoTop, aoBottom: aoBottom, info: infoAll, facadeHeight: H, frame: frame)
+            sides(b, &m, heights: (mx.y, mx.y, mx.y, mx.y), aoTop: aoTop, aoBottom: aoBottom, info: infoAll, facadeHeight: H, frame: frame, tower: tower)
         case .wedgePX, .wedgeNX, .wedgePZ, .wedgeNZ:
             // Heights at the corners (x0z0, x1z0, x1z1, x0z1).
             let low = mn.y + (mx.y - mn.y) * 0.12
@@ -174,9 +234,20 @@ struct CityMesher {
             }
             let p0 = float3(mn.x, hs.0, mn.z), p1 = float3(mx.x, hs.1, mn.z), p2 = float3(mx.x, hs.2, mx.z), p3 = float3(mn.x, hs.3, mx.z)
             let n = normal(p3, p2, p1)
-            quad(&m, v(p3, n, float2(p3.x, p3.z), ao: 1, info: info(.steel, 6)), v(p2, n, float2(p2.x, p2.z), ao: 1, info: info(.steel, 6)),
-                 v(p1, n, float2(p1.x, p1.z), ao: 1, info: info(.steel, 6)), v(p0, n, float2(p0.x, p0.z), ao: 1, info: info(.steel, 6)))
-            sides(b, &m, heights: hs, aoTop: 1, aoBottom: aoBottom, info: infoAll, facadeHeight: H, frame: frame)
+            if tower != nil && frame != nil {
+                // Its glass carried on over the slope: metres across it and up it from its foot.
+                let right = normalize(cross(float3(0, 1, 0), n)), up = cross(n, right)
+                let ps = [p3, p2, p1, p0]
+                let c = (p0 + p1 + p2 + p3) * 0.25
+                let foot = ps.map { dot($0 - c, up) }.min()!, head = ps.map { dot($0 - c, up) }.max()!, half = ps.map { dot($0 - c, right) }.max()!
+                let (fw, fh) = crown(half * 2, head - foot)
+                let q = ps.map { v($0, n, float2(dot($0 - c, right), dot($0 - c, up) - foot), ao: 1, info: infoAll, fw: fw, fh: fh) }
+                quad(&m, q[0], q[1], q[2], q[3])
+            } else {
+                quad(&m, v(p3, n, float2(p3.x, p3.z), ao: 1, info: info(.steel, 6)), v(p2, n, float2(p2.x, p2.z), ao: 1, info: info(.steel, 6)),
+                     v(p1, n, float2(p1.x, p1.z), ao: 1, info: info(.steel, 6)), v(p0, n, float2(p0.x, p0.z), ao: 1, info: info(.steel, 6)))
+            }
+            sides(b, &m, heights: hs, aoTop: 1, aoBottom: aoBottom, info: infoAll, facadeHeight: H, frame: frame, tower: tower)
         case .gableX, .gableZ:
             let wallInfo = fac > 0 ? info(CityMat(rawValue: fac - 1) ?? b.mat, UInt8(b.facadeTop)) : info(b.mat, b.tint)
             let roofInfo = info(b.mat, b.tint)
@@ -227,6 +298,14 @@ struct CityMesher {
             for k in 0..<segs {
                 let p = ring[k], q = ring[(k + 1) % segs]
                 let n = normal(p, q, apex)
+                if b.shape == .pyramid, tower != nil, !PartID.isRider(b.part) {
+                    let foot = (p + q) * 0.5, l = length(apex - foot), half = length(q - p) * 0.5
+                    let (fw, fh) = crown(half * 2, l)
+                    let inf = info(b.mat, b.tint, Facade.curtain.rawValue)
+                    tri(&m, v(p, n, float2(-half, 0), ao: 1, info: inf, fw: fw, fh: fh), v(q, n, float2(half, 0), ao: 1, info: inf, fw: fw, fh: fh),
+                        v(apex, n, float2(0, l), ao: 1, info: inf, fw: fw, fh: fh))
+                    continue
+                }
                 tri(&m, v(p, n, float2(p.x + p.z, 0), ao: 0.9, info: infoAll), v(q, n, float2(q.x + q.z, 0), ao: 0.9, info: infoAll),
                     v(apex, n, float2(apex.x + apex.z, mx.y - mn.y), ao: 1, info: infoAll))
             }
@@ -269,6 +348,78 @@ struct CityMesher {
         }
     }
 
+    /// A dome or a pyramid of rock, drawn as a boulder: split along flat faces and uneven between them, its foot carried
+    /// into the ground. Nowhere more than a few centimetres off the plain shape, which it still collides as and is shot at
+    /// as (`triangles(box:)`, `World.inside`).
+    private func emitRock(_ b: CityBox, into m: inout CityMeshData, lod: CityLOD) {
+        let segs = lod == .full ? 24 : (lod == .shell ? 14 : 8), rings = lod == .full ? 9 : (lod == .shell ? 5 : 3)
+        let c = float3((b.min.x + b.max.x) * 0.5, b.min.y, (b.min.z + b.max.z) * 0.5)
+        let r = simd_max((b.max - b.min) * float3(0.5, 1, 0.5), float3(repeating: 0.02))
+        let slack = Swift.min(0.075, 0.13 * Swift.min(r.x, r.y, r.z))
+        // Its own numbers, from where it stands.
+        var seed = UInt64(bitPattern: Int64(c.x * 64)) &* 0x9E37_79B9_7F4A_7C15 ^ UInt64(bitPattern: Int64(c.z * 64)) &* 0xC2B2_AE3D_27D4_EB4F
+            ^ UInt64(bitPattern: Int64(c.y * 64)) &* 0x1656_67B1_9E37_79F9
+        func next() -> Float {
+            seed = seed &+ 0x9E37_79B9_7F4A_7C15
+            var z = seed
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Float((z ^ (z >> 31)) >> 40) / Float(1 << 24)
+        }
+        // How far the plain shape reaches along `n`, and the faces split off it a little inside that.
+        func reach(_ n: float3) -> Float {
+            b.shape == .dome ? length(n * float3(r.x, Swift.max(n.y, 0) > 0 ? r.y : 0, r.z)) : Swift.max(abs(n.x) * r.x + abs(n.z) * r.z, n.y * r.y)
+        }
+        let faces: [(n: float3, d: Float)] = (0..<15).map { _ in
+            let a = next() * 2 * .pi, y = next() * 1.1 - 0.12
+            let n = normalize(float3(cos(a) * r.z, y * Swift.max(r.x, r.z), sin(a) * r.x))
+            return (n, reach(n) - slack * (0.5 + next() * (b.shape == .dome ? 1.0 : 2.0)))
+        }
+        let wave = (0..<5).map { _ in (k: float3(next() - 0.5, next() - 0.5, next() - 0.5) * 11 / Swift.max(Swift.min(r.x, r.z), 0.25), p: next() * 6.28) }
+        func point(_ ring: Int, _ seg: Int) -> float3 {
+            let th = Float(seg % segs) / Float(segs) * 2 * .pi
+            let phi = Float(Swift.max(ring, 0)) / Float(rings) * .pi * 0.5
+            let dir = normalize(float3(cos(phi) * cos(th) * r.x, sin(phi) * r.y, cos(phi) * sin(th) * r.z))
+            var t: Float = b.shape == .dome ? 1 / length(dir / r) : 1 / (Swift.max(abs(dir.x) / r.x, abs(dir.z) / r.z) + dir.y / r.y)
+            for f in faces {
+                let across = dot(f.n, dir)
+                if across > 1e-3 { t = Swift.min(t, Swift.max(f.d, 0) / across) }
+            }
+            var p = c + dir * t
+            var bump: Float = 0
+            for w in wave { bump += sin(dot(p, w.k) + w.p) }
+            p += dir * bump * slack * 0.16
+            // The foot goes on down, so it stands in the ground on a slope and not on it.
+            if ring < 0 { p.y = b.min.y - Swift.min(0.3, r.y * 0.4) }
+            return p
+        }
+        let grid = (-1...rings).map { ring in (0..<segs).map { point(ring, $0) } }
+        func at(_ i: Int, _ k: Int) -> float3 { grid[i][(k + segs) % segs] }
+        // Smooth across a face and hard at its edges: half the lie of the ground round a corner, half that of the face.
+        func smooth(_ i: Int, _ k: Int) -> float3 {
+            if i == rings + 1 { return float3(0, 1, 0) }
+            let up = at(Swift.min(i + 1, rings + 1), k) - at(Swift.max(i - 1, 0), k), along = at(i, k + 1) - at(i, k - 1)
+            let n = cross(up, along)
+            return length_squared(n) > 1e-12 ? normalize(n) : float3(0, 1, 0)
+        }
+        let inf = info(b.mat, b.tint, b.facade)
+        for i in 0...rings {
+            for k in 0..<segs {
+                let p = [at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)]
+                let cr = cross(p[2] - p[0], p[3] - p[1])
+                guard length_squared(cr) > 1e-12 else { continue }
+                var flat = normalize(cr)
+                if dot(flat, (p[0] + p[2]) * 0.5 - c) < 0 { flat = -flat }
+                let s = [smooth(i, k), smooth(i + 1, k), smooth(i + 1, k + 1), smooth(i, k + 1)]
+                let vs = (0..<4).map { q -> CityVertex in
+                    let n = dot(s[q], flat) > 0 ? normalize(s[q] * 0.45 + flat * 0.55) : flat
+                    return v(p[q], n, float2(p[q].x + p[q].z, p[q].y), ao: 0.55 + 0.45 * simd_clamp((p[q].y - b.min.y) / 0.45, 0, 1), info: inf)
+                }
+                quad(&m, vs[0], vs[1], vs[2], vs[3])
+            }
+        }
+    }
+
     private func ringPoints(_ b: CityBox, segs: Int, y: Float, square: Bool) -> [float3] {
         if square {
             return [float3(b.min.x, y, b.min.z), float3(b.min.x, y, b.max.z), float3(b.max.x, y, b.max.z), float3(b.max.x, y, b.min.z)]
@@ -286,7 +437,7 @@ struct CityMesher {
     /// (`frame`, the face it was cut from) has its windows where the whole face has them, and is bare concrete on a
     /// face inside the tower, seen once the section beside it has gone.
     private func sides(_ b: CityBox, _ m: inout CityMeshData, heights h: (Float, Float, Float, Float), aoTop: Float, aoBottom: Float,
-                       info inf: UInt32, facadeHeight H: Float, frame: AABB? = nil) {
+                       info inf: UInt32, facadeHeight H: Float, frame: AABB? = nil, tower: (StructureBuilding, TowerLook)? = nil) {
         let mn = b.min, mx = b.max
         // A picture panel (`CityArt`): each face runs 0 to 1 across, left to right as seen from outside, top to bottom.
         let art = b.facade & 15 == CityArt.style
@@ -297,17 +448,27 @@ struct CityMesher {
         let f = frame ?? AABB(min: mn, max: mx)
         let fy0 = frame?.min.y ?? y0, fH = frame.map { $0.max.y - $0.min.y } ?? H
         let bare = info(.concrete, CityTint.lightConcrete)
+        /// Half the face's width and its height, marked with how the tower is faced (`TowerLook`).
+        func size(_ hw: Float, _ inside: Bool) -> (Float, Float) {
+            guard let (building, look) = tower, let frame, !inside else { return (hw, fH) }
+            var flags = 0
+            if frame.min.y < building.base + 0.3 { flags |= TowerLook.base }
+            if b.shape == .box && frame.max.y > building.roofTop - 0.3 { flags |= TowerLook.cap }
+            if b.shape != .box { flags |= TowerLook.crown }
+            return look.coded(halfWidth: hw, height: fH, flags: flags)
+        }
         // North (-Z): from x1 to x0 seen from outside.
         do {
             let n = float3(0, 0, -1)
             let inside = frame != nil && mn.z > f.min.z + 0.01
             let fac = facade && !inside, fi = inside ? bare : inf
             let hw = (f.max.x - f.min.x) * 0.5, cx = (f.min.x + f.max.x) * 0.5
+            let (fw, fh) = size(hw, inside)
             func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((mx.x - x) / w, y) : fac ? float2(cx - x, y - fy0) : float2(-x, y) }
-            quad(&m, v(float3(mx.x, y0, mn.z), n, uv(mx.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mn.x, y0, mn.z), n, uv(mn.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mn.x, h.0, mn.z), n, uv(mn.x, h.0), ao: aoTop, info: fi, fw: hw, fh: fH),
-                 v(float3(mx.x, h.1, mn.z), n, uv(mx.x, h.1), ao: aoTop, info: fi, fw: hw, fh: fH))
+            quad(&m, v(float3(mx.x, y0, mn.z), n, uv(mx.x, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mn.x, y0, mn.z), n, uv(mn.x, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mn.x, h.0, mn.z), n, uv(mn.x, h.0), ao: aoTop, info: fi, fw: fw, fh: fh),
+                 v(float3(mx.x, h.1, mn.z), n, uv(mx.x, h.1), ao: aoTop, info: fi, fw: fw, fh: fh))
         }
         // South (+Z)
         do {
@@ -315,11 +476,12 @@ struct CityMesher {
             let inside = frame != nil && mx.z < f.max.z - 0.01
             let fac = facade && !inside, fi = inside ? bare : inf
             let hw = (f.max.x - f.min.x) * 0.5, cx = (f.min.x + f.max.x) * 0.5
+            let (fw, fh) = size(hw, inside)
             func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((x - mn.x) / w, y) : fac ? float2(x - cx, y - fy0) : float2(x, y) }
-            quad(&m, v(float3(mn.x, y0, mx.z), n, uv(mn.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mx.x, y0, mx.z), n, uv(mx.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mx.x, h.2, mx.z), n, uv(mx.x, h.2), ao: aoTop, info: fi, fw: hw, fh: fH),
-                 v(float3(mn.x, h.3, mx.z), n, uv(mn.x, h.3), ao: aoTop, info: fi, fw: hw, fh: fH))
+            quad(&m, v(float3(mn.x, y0, mx.z), n, uv(mn.x, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mx.x, y0, mx.z), n, uv(mx.x, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mx.x, h.2, mx.z), n, uv(mx.x, h.2), ao: aoTop, info: fi, fw: fw, fh: fh),
+                 v(float3(mn.x, h.3, mx.z), n, uv(mn.x, h.3), ao: aoTop, info: fi, fw: fw, fh: fh))
         }
         // West (-X)
         do {
@@ -327,11 +489,12 @@ struct CityMesher {
             let inside = frame != nil && mn.x > f.min.x + 0.01
             let fac = facade && !inside, fi = inside ? bare : inf
             let hw = (f.max.z - f.min.z) * 0.5, cz = (f.min.z + f.max.z) * 0.5
+            let (fw, fh) = size(hw, inside)
             func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((z - mn.z) / d, y) : fac ? float2(z - cz, y - fy0) : float2(z, y) }
-            quad(&m, v(float3(mn.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mn.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mn.x, h.3, mx.z), n, uv(mx.z, h.3), ao: aoTop, info: fi, fw: hw, fh: fH),
-                 v(float3(mn.x, h.0, mn.z), n, uv(mn.z, h.0), ao: aoTop, info: fi, fw: hw, fh: fH))
+            quad(&m, v(float3(mn.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mn.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mn.x, h.3, mx.z), n, uv(mx.z, h.3), ao: aoTop, info: fi, fw: fw, fh: fh),
+                 v(float3(mn.x, h.0, mn.z), n, uv(mn.z, h.0), ao: aoTop, info: fi, fw: fw, fh: fh))
         }
         // East (+X)
         do {
@@ -339,11 +502,12 @@ struct CityMesher {
             let inside = frame != nil && mx.x < f.max.x - 0.01
             let fac = facade && !inside, fi = inside ? bare : inf
             let hw = (f.max.z - f.min.z) * 0.5, cz = (f.min.z + f.max.z) * 0.5
+            let (fw, fh) = size(hw, inside)
             func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((mx.z - z) / d, y) : fac ? float2(cz - z, y - fy0) : float2(-z, y) }
-            quad(&m, v(float3(mx.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mx.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
-                 v(float3(mx.x, h.1, mn.z), n, uv(mn.z, h.1), ao: aoTop, info: fi, fw: hw, fh: fH),
-                 v(float3(mx.x, h.2, mx.z), n, uv(mx.z, h.2), ao: aoTop, info: fi, fw: hw, fh: fH))
+            quad(&m, v(float3(mx.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mx.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: fi, fw: fw, fh: fh),
+                 v(float3(mx.x, h.1, mn.z), n, uv(mn.z, h.1), ao: aoTop, info: fi, fw: fw, fh: fh),
+                 v(float3(mx.x, h.2, mx.z), n, uv(mx.z, h.2), ao: aoTop, info: fi, fw: fw, fh: fh))
         }
     }
 

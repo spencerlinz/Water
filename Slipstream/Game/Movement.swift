@@ -413,13 +413,13 @@ extension Game {
         // with the sights still coming down), with the trigger held, or while the gun cycles between shots: nobody
         // shoots at a sprint, and a sniper's bolt between shots, the scope off the eye, isn't the moment to break into
         // one. Held, toggled or automatic, it is the same. In the suit the legs are the suit's and the guns are
-        // steadied for it: it runs and shoots.
+        // steadied for it: it runs and shoots, and only the sights stop it.
         let suit = suitMoving(s)
         // A flat suit is dead weight: half anyone's speed, and no sprint, no jump (`Suit.swift`).
         let powered = suitPowered(s)
         // Downpour's quick legs (`Downpour.swift`): a quarter faster everywhere on the ground.
         let scale: Float = suit ? (powered ? Suit.speedScale : Suit.flatSpeed) : downpourLegs(s) ? Downpour.legSpeed : 1
-        let aiming = !suit && (s.scoped || s.adsT > 0 || cmd.fire || s.cooldown > 0)
+        let aiming = s.scoped || s.adsT > 0 || (!suit && (cmd.fire || s.cooldown > 0))
         let canSprint = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !aiming && s.motion.state != .slide && powered
         s.motion.sprintWind = canSprint ? Swift.min(s.motion.sprintWind + dt, Move.sprintWindUp) : 0
         s.motion.sprinting = canSprint && s.motion.sprintWind >= Move.sprintWindUp

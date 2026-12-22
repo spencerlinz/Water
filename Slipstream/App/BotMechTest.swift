@@ -327,6 +327,9 @@ enum BotMechTest {
 
         // Buying back: the player, at a station, a squadmate who is out.
         for s in fighters { s.brain = nil }
+        // (Squads wiped above were stood up again for the next check, and the match counts each wipe: counted afresh, or it
+        // ends here with most of them on their feet.)
+        r.squadsLeft = Set(fighters.map(\.squad)).count
         let mine = fighters.filter { $0.squad == me.squad && $0 !== me }
         let gone = mine[0]
         gone.brain = BotBrain(soldier: gone)
@@ -388,8 +391,9 @@ enum BotMechTest {
                 clock += 1 / 60
                 if clock >= nextSay {
                     nextSay += 10
-                    said.append(String(format: "     %.0f s: soldier %d %@ at (%.0f %.0f %.0f), %.0f m from the station, tags %d, %@", clock, buyer.id, buyer.alive ? "alive" : "dead",
-                                       buyer.pos.x, buyer.pos.y, buyer.pos.z, length(buyer.pos - station.pos), buyer.kit.tags.count, buyer.brain?.royaleMind.mode ?? "no mind"))
+                    said.append(String(format: "     %.0f s: soldier %d %@ at (%.0f %.0f %.0f), %.0f m from the station, tags %d, %@; match %@ over %d time %.1f, squads standing %@, money %d", clock, buyer.id, buyer.alive ? "alive" : "dead",
+                                       buyer.pos.x, buyer.pos.y, buyer.pos.z, length(buyer.pos - station.pos), buyer.kit.tags.count, buyer.brain?.royaleMind.mode ?? "no mind",
+                                       "\(game.phase)", game.matchOver ? 1 : 0, r.time, "\(Set(fighters.filter { $0.alive && !$0.kit.downed }.map(\.squad)).sorted())", buyer.money))
                 }
                 return me.alive
             }

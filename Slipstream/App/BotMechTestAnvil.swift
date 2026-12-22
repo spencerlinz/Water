@@ -90,6 +90,16 @@ extension BotMechTest {
         foe.brain = nil
         put(foe, spot)
         foe.kit = RoyaleKit()
+        // (Facing them: the open ground may be behind it, and it walks off the way it was going.)
+        m.yaw = atan2(-(spot.x - m.pos.x), -(spot.z - m.pos.z))
+        (bot.yaw, bot.pitch) = (m.yaw, 0)
+        brain.aimYaw = m.yaw
+        _ = step(0.1)
+        if !map.world.canSee(bot.eye, foe.chest) {
+            let to = foe.chest - bot.eye, d = length(to), hit = map.world.shotCast(origin: bot.eye, dir: to / d, maxT: d)
+            print(String(format: "     it can't see them: eye (%.1f %.1f %.1f), them (%.1f %.1f %.1f) %.0f m off, sight stopped at %.1f m, facing (%.2f %.2f %.2f); mech at (%.1f %.1f %.1f), solid in the way %@", bot.eye.x, bot.eye.y, bot.eye.z,
+                         foe.chest.x, foe.chest.y, foe.chest.z, d, hit?.t ?? -1, hit?.normal.x ?? 0, hit?.normal.y ?? 0, hit?.normal.z ?? 0, m.pos.x, m.pos.y, m.pos.z, map.world.lineOfSight(bot.eye, foe.chest) ? "no" : "yes"))
+        }
         var dir: Float = 1, flip: Float = 0, fastest: Float = 0
         game.directedCommand = { s in
             guard s === foe else { return nil }

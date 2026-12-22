@@ -504,7 +504,8 @@ SUPPORT = {
 # the fingers up its right side and the thumb forward along its left.
 SUPPORT |= {n: dict(x=x, across=z) for n, x, z in (("rifle", 0.295, 0), ("carbine", 0.28, 0), ("smg", 0.27, 0), ("marksman", 0.28, -0.005), ("machineGun", 0.37, -0.024),
                                                    ("fal", 0.36, 0), ("fifty", 0.35, 0), ("pumpShotgun", 0.3786, 0), ("autoShotgun", 0.37, 0))}
-SUPPORT["rifle"]["firm"] = SUPPORT["carbine"]["firm"] = 0.07
+SUPPORT["rifle"]["firm"] = SUPPORT["carbine"]["firm"] = 0.05
+SUPPORT["rifle"] |= dict(beside=0.002, above=0.012, off=0.008)
 SUPPORT["machineGun"]["far"] = SUPPORT["pumpShotgun"]["far"] = 0      # (the bipod's leg; the short pump)
 # (Closed round the launcher's upright foregrip.)
 SUPPORT["rocketLauncher"] = dict(fingers=(0.72, 0.16, 0.67), thumb=(-0.12, 1, -0.10), palm=(0.200, 0.004, -0.018), tip=(0.232, 0.040, 0.004), x=0.207,
@@ -532,9 +533,9 @@ def cradle(g, tris):
     print(f"   (handguard: underside {low * 100:.1f} cm, left side {left * 100:.1f} cm)")
     # (Further out the arm is straighter, and the hand turns with it.)
     far = g.get("far", min(max((g["x"] - 0.28) / 0.08, 0), 1))
-    return dict(fingers=(0.42 + 0.22 * far, 0.16, 0.89 - 0.15 * far), thumb=(0.85 - 0.12 * far, 0.25, -0.42 - 0.2 * far), palm=(g["x"], low, g["across"] - 0.006),
-                tip=(g["x"] + 0.074, low + 0.024, left - 0.008), curls={"Index": (56, 62, 34), "Middle": (64, 68, 38), "Ring": (66, 72, 40), "Pinky": (66, 72, 40)},
-                touch={"palm": 1.6, "Middle1": 1.0, "Middle3": 1.6, "Ring1": 1.0, "Ring3": 1.6, "Pinky3": 1.4, "Thumb2": 0.8, "Thumb3": 1.6}, firm=0.16) | g
+    return dict(fingers=(0.42 + 0.22 * far, 0.16, 0.89 - 0.15 * far), thumb=(0.85 - 0.12 * far, 0.0, -0.42 - 0.2 * far), palm=(g["x"], low, g["across"] + g.get("beside", 0)),
+                tip=(g["x"] + 0.080, low + g.get("above", 0.015), left - g.get("off", 0.007)), tipfirm=90, curls={"Index": (56, 62, 34), "Middle": (64, 68, 38), "Ring": (66, 72, 40), "Pinky": (66, 72, 40)},
+                touch={"palm": 1.6, "Middle1": 1.0, "Middle3": 1.6, "Ring1": 1.0, "Ring3": 1.6, "Pinky3": 1.4, "Thumb2": 0.8, "Thumb3": 1.6}, firm=0.08) | g
 
 
 def right_dirs(g):
@@ -581,7 +582,7 @@ def fit_support(hand, solid, g):
     out = base @ hand.palm
     middle = 0.055 * hand.along + 0.018 * hand.palm
     at = np.array(g["palm"]) - base @ middle
-    tips = [("Thumb", np.array(g["tip"]), 36)]
+    tips = [("Thumb", np.array(g["tip"]), g.get("tipfirm", 36))]
     if "index" in g:
         tips.append(("Index", np.array(g["index"]), 40))
     best = None
@@ -648,7 +649,7 @@ def hold(hand, x, base, off=None, swapped=None):
 
 
 VIEWS = {"right": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "left": [[-1, 0, 0], [0, 1, 0], [0, 0, -1]],
-         "front": [[-0.35, 0, -0.94], [0, 1, 0], [0.94, 0, -0.35]], "behind": [[0.3, 0, 0.95], [0.3, 0.95, -0.1], [-0.9, 0.31, 0.29]]}
+         "front": [[-0.35, 0, -0.94], [0, 1, 0], [0.94, 0, -0.35]], "eye": [[-0.45, 0, 0.89], [0.34, 0.92, 0.17], [-0.82, 0.38, -0.42]]}
 
 
 def look(path, tris, centre=(0.02, 0.0, 0), scale=3000, size=(640, 600)):

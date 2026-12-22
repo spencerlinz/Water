@@ -1838,6 +1838,7 @@ enum Headless {
             place(float3(0, 0, 28), yaw: 0)
             if kind == .pistol {
                 p.primary = nil
+                p.give(.pistol)
                 p.slot = 1
             } else {
                 p.give(kind)
@@ -1961,6 +1962,14 @@ enum Headless {
                 print(line)
             }
             reportHands(name, presenter: presenter, rig: rig)
+            if let vm = presenter.viewModelHands, let hale = rig.outfit(id: "hale", distance: nil) {
+                // The skin itself against the gun, as `--hand-shots` measures it from outside.
+                let skin = HandCheck.skin(hale, rig), gun = vm.rig.inverse * vm.gun
+                func hand(left: Bool) -> HandCheck.Grip {
+                    HandCheck.grip(rig, skin, left: left, globals: vm.joints, gun: gun, triangles: tris(def), alsoOtherHand: left && def.isHandgun)
+                }
+                print(HandCheck.line("\(name) first person", hand(left: false), hand(left: true)))
+            }
             for hand in ["Left", "Right"] {
                 if let (d, joint) = clearance(def, hand: hand) {
                     print(String(format: "%@: %@ hand %@, closest finger joint %@ is %.1f mm from the gun's surface",
@@ -2471,6 +2480,7 @@ enum Headless {
         for (name, kind) in [("fp_pistol", WeaponKind.pistol), ("fp_ak", .rifle), ("fp_m4", .carbine), ("fp_mp5", .smg), ("fp_marksman", .marksman), ("fp_deagle", .heavyPistol), ("fp_m249", .machineGun)] {
             if kind == .pistol {
                 p.primary = nil
+                p.give(.pistol)
                 p.slot = 1
             } else {
                 p.give(kind)

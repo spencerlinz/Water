@@ -124,6 +124,8 @@ struct WeaponDef {
         var fingers: float3    // wrist toward the knuckles
         var thumb: float3      // along the knuckles, little finger toward the index
         var shape: HandShape
+        /// The hold worked out joint by joint instead, for the gun's own left hand moved along with a part of it.
+        var fitted: FittedHold? = nil
 
         func wrist(leftHand: Bool) -> float3 {
             let f = normalize(fingers)
@@ -143,8 +145,9 @@ struct WeaponDef {
     var isHandgun: Bool { kind == .pistol || kind == .heavyPistol || kind == .frag || kind == .pistolShotgun }
 
     /// The most the right wrist bends off the line of the hand in first person, in radians. A pistol's firing grip
-    /// keeps it straight, the gun carrying on the line of the forearm.
-    var viewWristBend: Float { isHandgun ? 0 : 0.35 }
+    /// keeps it straight, the gun carrying on the line of the forearm. (The Howdah's grip rakes back so far that the hand
+    /// on it points down: its forearm comes from below, not from up by the eye.)
+    var viewWristBend: Float { kind == .pistolShotgun ? 0.38 : isHandgun ? 0 : 0.35 }
 
     /// A handgun's off hand: under the grip hand, palm up below the trigger guard, its fingers curled up round the
     /// grip hand's lower fingers and its thumb forward along the frame. From behind the gun the grip hand hides most of

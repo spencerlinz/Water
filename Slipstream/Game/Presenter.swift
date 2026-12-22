@@ -1172,6 +1172,12 @@ final class Presenter {
         return shapes
     }
 
+    /// Each gun's holds as fitted to its own shape (`PresenterHands.swift`), by its kind's raw value; nil where there are none.
+    private(set) lazy var fittedGrips: [FittedGrip?] = {
+        let made = FittedHold.load(rig)
+        return WeaponDef.all.map { made["\($0.kind)"] }
+    }()
+
     /// Solves both arms onto the weapon and closes the hands around it. `gun` maps weapon space to rig space.
     /// How far the off hand's wrist ended up from where it was going, the last time a soldier's arms were solved:
     /// more than a centimetre or so means the arm couldn't reach the gun.
@@ -1184,26 +1190,33 @@ final class Presenter {
     /// `grasp` closes the off hand's fingers round a long gun's handguard one by one; worth it only up close.
     /// `wristBend` overrides how far the right wrist may bend in first person (the gun's own `viewWristBend`).
     /// `leftOverride` takes the off hand somewhere else on the gun, as much as its weight says: a hold in weapon space
-    /// (the FAL's magazine, coming out and going in).
+    /// (the FAL's magazine, coming out and going in). `trigger` is how far the first finger is on the trigger, from
+    /// lying straight along the frame.
     func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
                             wristBend: Float? = nil, grasp: Bool = true, leftOverride: (hold: WeaponDef.Hold, weight: Float)? = nil,
-                            pose: inout Pose, globals g: inout [float4x4]) {
+                            trigger: Float = 1, pose: inout Pose, globals g: inout [float4x4]) {
         let wristBend = wristBend ?? w.viewWristBend
         let a = rig
         let grip = w.grip
-        for f in closedHands[w.kind.rawValue] { pose.q[f.joint] = f.q }
+        let fit = fittedGrips[w.kind.rawValue]
+        if let fit {
+            for f in fit.left.fingers { pose.q[f.joint] = f.q }
+            for f in fit.right.fingers(trigger: trigger) { pose.q[f.joint] = f.q }
+        } else {
+            for f in closedHands[w.kind.rawValue] { pose.q[f.joint] = f.q }
+        }
         let away = saturate(leftOverride?.weight ?? 0)
-        if let o = leftOverride, away > 0.5 { for f in closedHand(o.hold.shape) { pose.q[f.joint] = f.q } }
-        var leftWrist = gun.transformPoint(w.support + grip.left.wrist(leftHand: true))
-        var leftFingers = normalize(grip.left.fingers), leftThumb = normalize(grip.left.thumb)
+        if let o = leftOverride, away > 0.5 { for f in o.hold.fitted?.fingers ?? closedHand(o.hold.shape) { pose.q[f.joint] = f.q } }
+        var leftWrist = gun.transformPoint(fit?.left.wrist ?? w.support + grip.left.wrist(leftHand: true))
+        var leftFingers = fit?.left.along ?? normalize(grip.left.fingers), leftThumb = fit?.left.thumb ?? normalize(grip.left.thumb)
         if let o = leftOverride, away > 0 {
             let k = float3(repeating: smoothstep(0, 1, away))
-            leftWrist = simd_mix(leftWrist, gun.transformPoint(o.hold.wrist(leftHand: true)), k)
-            leftFingers = normalize(simd_mix(leftFingers, normalize(o.hold.fingers), k))
-            leftThumb = normalize(simd_mix(leftThumb, normalize(o.hold.thumb), k))
+            leftWrist = simd_mix(leftWrist, gun.transformPoint(o.hold.fitted?.wrist ?? o.hold.wrist(leftHand: true)), k)
+            leftFingers = normalize(simd_mix(leftFingers, o.hold.fitted?.along ?? normalize(o.hold.fingers), k))
+            leftThumb = normalize(simd_mix(leftThumb, o.hold.fitted?.thumb ?? normalize(o.hold.thumb), k))
         }
-        let rightWrist = gun.transformPoint(grip.right.wrist(leftHand: false))
-        let rightFingers = gun.transformDir(grip.right.fingers), rightThumb = gun.transformDir(grip.right.thumb)
+        let rightWrist = gun.transformPoint(fit?.right.wrist ?? grip.right.wrist(leftHand: false))
+        let rightFingers = gun.transformDir(fit?.right.along ?? grip.right.fingers), rightThumb = gun.transformDir(fit?.right.thumb ?? grip.right.thumb)
         // In first person the shoulders are out of sight behind the eye. A gun held out further than the arm reaches
         // (a pistol at the eye, arms out straight) brings the shoulder forward until the hand is on the grip, rather than
         // leaving the hand short of it with the gun floating in front.
@@ -1220,29 +1233,39 @@ final class Presenter {
         // In first person the wrist bends no more than the gun allows off the hand's own line: the elbow goes where that
         // puts it, and the shoulder, out of sight behind the eye, moves to wherever the upper arm then reaches from. (Seen
         // from outside, a shoulder can't move, so other soldiers keep the plain solve.)
-        let straight = a.straightForearm(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: rightFingers, thumbSide: rightThumb)
-        let natural = normalize(g[a.rHand].translation - g[a.rFore].translation)
-        if firstPerson && acos(simd_clamp(dot(straight, natural), -1, 1)) > wristBend + 0.01 {
+        func straighten(_ upper: Int, _ lower: Int, _ end: Int, _ wrist: float3, _ straight: float3, most: Float) {
+            let natural = normalize(g[end].translation - g[lower].translation)
+            guard firstPerson, acos(simd_clamp(dot(straight, natural), -1, 1)) > most + 0.01 else { return }
             let axis = cross(straight, natural)
-            let forearm = length_squared(axis) > 1e-10 ? simd_quatf(angle: wristBend, axis: normalize(axis)).act(straight) : straight
-            let upperLength = length(g[a.rFore].translation - g[a.rArm].translation)
-            let elbow = rightWrist - forearm * length(g[a.rHand].translation - g[a.rFore].translation)
-            let shoulder = elbow + normalize(g[a.rArm].translation - elbow) * upperLength
-            pose.t[a.rArm] = g[a.parents[a.rArm]].inverse.transformPoint(shoulder)
+            let forearm = length_squared(axis) > 1e-10 ? simd_quatf(angle: most, axis: normalize(axis)).act(straight) : straight
+            let upperLength = length(g[lower].translation - g[upper].translation)
+            let elbow = wrist - forearm * length(g[end].translation - g[lower].translation)
+            let shoulder = elbow + normalize(g[upper].translation - elbow) * upperLength
+            pose.t[upper] = g[a.parents[upper]].inverse.transformPoint(shoulder)
             a.globals(from: pose, into: &g)
-            a.solveTwoBone(upper: a.rArm, lower: a.rFore, end: a.rHand, target: rightWrist, pole: elbow - shoulder, pose: &pose, globals: &g)
+            a.solveTwoBone(upper: upper, lower: lower, end: end, target: wrist, pole: elbow - shoulder, pose: &pose, globals: &g)
         }
+        straighten(a.rArm, a.rFore, a.rHand, rightWrist,
+                   a.straightForearm(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: rightFingers, thumbSide: rightThumb), most: wristBend)
         a.orientHand(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: rightFingers,
                      thumbSide: rightThumb, pose: &pose, globals: &g)
         func solveLeft() {
             reach(a.lArm, a.lFore, a.lHand, leftWrist)
             a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: leftWrist, pole: leftPole, pose: &pose, globals: &g)
+            if fit != nil {
+                // The support wrist the same, as much as a support wrist bends; less strictly while the hand is off somewhere.
+                straighten(a.lArm, a.lFore, a.lHand, leftWrist,
+                           a.straightForearm(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(leftFingers),
+                                             thumbSide: gun.transformDir(leftThumb)), most: 0.5 + 0.3 * away)
+            }
             a.orientHand(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(leftFingers),
                          thumbSide: gun.transformDir(leftThumb), pose: &pose, globals: &g)
             lastSupportMiss = length(g[a.lHand].translation - leftWrist)
         }
         lastGripMiss = length(g[a.rHand].translation - rightWrist)
         solveLeft()
+        // Fitted, both hands are where they belong already.
+        guard fit == nil else { return }
         // On a pistol the off hand goes directly under the middle of the grip hand's fist, its palm up against the
         // fist's underside, so from behind the gun the grip hand hides it. Not while it has gone to the magazine: it
         // goes with that (a full fit here would hold it under the fist while the magazine went out and in alone).
@@ -2788,6 +2811,8 @@ final class Presenter {
 
     /// How far up a grenade held wound up is in the first-person hand.
     private var throwRaise: Float = 0
+    /// How far the first finger is on the trigger in first person (`triggerWanted`).
+    private var vmTrigger: Float = 0
 
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
         // Knocked down there's no gun in hand, and through the scope it's out of sight.
@@ -2862,6 +2887,7 @@ final class Presenter {
         // and steadies; the bob, the sway and the kick's throw mostly go, the shove back of each shot stays.
         let e = w.kind == .frag ? 0 : smoothstep(0, 1, adsPose)
         let still = 1 - 0.85 * e
+        vmTrigger = damp(vmTrigger, triggerWanted(s) ? 1 : 0, 26, dt)
         let (adsOff, adsPitch) = Presenter.sightPose(w, sight: s.sight)
         // Aimed, a shot shoves the gun straight back but hardly lifts or turns it, so the sights stay on the line the
         // bullets take (the view's own recoil carries both together).
@@ -3085,9 +3111,9 @@ final class Presenter {
             guardArm(wrist: KnifeSlash.viewGuard, pole: KnifeSlash.guardPole, aim: rigRoot.inverse * cam, pose: &vmPose, globals: &vmGlobals)
         } else {
             holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
-                       wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend,
+                       wristBend: w.isHandgun ? lerp(w.viewWristBend, fittedGrips[w.kind.rawValue] != nil ? Swift.max(0.25, w.viewWristBend) : w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend,
                        leftOverride: magazineHold ?? roundHold ?? fifty.flatMap(FiftyReload.hold) ?? shotgunHold
-                        ?? supportOverride(w, mods, forend: shotgun?.forend ?? 0), pose: &vmPose, globals: &vmGlobals)
+                        ?? supportOverride(w, mods, forend: shotgun?.forend ?? 0), trigger: vmTrigger, pose: &vmPose, globals: &vmGlobals)
         }
         let knifeView = rigRoot.inverse * cam * float4x4(translation: knifeMotion)
         let knifeAt = cut.weight > 0 ? knifeArm(cut, aim: knifeView, firstPerson: true, pose: &vmPose, globals: &vmGlobals) : nil

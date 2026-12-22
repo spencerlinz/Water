@@ -1,0 +1,15 @@
+# The tour of the graphics, for --gfx-film (the same form as views.txt).
+st_congress_day      | own      | -4,~1.65,170      | 0,~30,-790
+st_sixth_day         | own      | 188,~1.65,-218    | 214,~4,-227
+bl_house_street      | golden   | 654,~2.5,1655     | 734,~5,1720
+in_shop              | own      | room shop 0 0     | 0
+in_bar               | night    | room bar 0 0      | 0
+in_office            | own      | -225.1,42,-312.5  | -231,41.6,-317
+na_greenbelt         | own      | -1330,~4,1230     | -1500,~10,1380
+na_bonnell           | own      | -1488,~3.2,-893   | -1502,~3,-876
+na_street_of_trees   | morning  | -784,~8,-1860     | -820,~4,-1880
+wa_south_bank_gold   | golden   | 40,~1.65,445      | 0,70,60
+st_congress_rain     | rain     | -4,~1.65,170      | 0,~30,-790
+st_congress_night    | night    | -4,~1.65,170      | 0,~30,-790
+ae_hills             | golden   | -1100,200,-500    | -1500,60,-900
+ae_downtown_night    | night    | 300,120,420       | -20,40,-250

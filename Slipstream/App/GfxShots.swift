@@ -10,6 +10,9 @@ import simd
 /// floor or a roof, if one is above it). An eye of `room <kind> <n> <floor>` stands in a corner of that floor of the nth
 /// building with such a room there (`RoomKind`), looking across it (the target says how much further up). `--only`
 /// keeps the views whose name holds the text. Prints each view's median time on the GPU over 40 frames, which only means something with nothing else drawing.
+///
+/// `--gfx-film <dir>`, with the same options, films the list instead (`<dir>/film.mov`, 30 frames a second): each view for
+/// 3.5 s, the camera easing forward and a little across.
 enum GfxShots {
     struct View {
         var name: String
@@ -65,6 +68,9 @@ enum GfxShots {
         }
 
         let barrels = Array(map.barrelItems.values)
+        let filming = CommandLine.arguments.contains("--gfx-film")
+        var movie = filming ? TrailerMovie(url: URL(fileURLWithPath: "\(directory)/film.mov"), width: w, height: h, fps: 30) : nil
+        var filmed = 0
         for v in views {
             // Its own for each, so that the wind, the rain and the roofs over it start the same in every run.
             let fx = WeatherFX()
@@ -96,6 +102,35 @@ enum GfxShots {
                 cb.commit()
                 cb.waitUntilCompleted()
             }
+            if let movie {
+                // Forward and a little across, never far enough to go through what is near: further out of doors.
+                let to = v.target - v.eye
+                let forward = normalize(float3(to.x, 0, to.z)), across = float3(-forward.z, 0, forward.x)
+                let reach: Float = v.name.hasPrefix("ae_") ? 40 : v.name.hasPrefix("in_") ? 0.7 : 4
+                for k in 0..<105 {
+                    let u = Float(k) / 104, e = u * u * (3 - 2 * u)
+                    var eye = v.eye + forward * reach * e + across * reach * 0.25 * (e - 0.5)
+                    if !v.name.hasPrefix("in_") { eye.y = Swift.max(eye.y, map.world.groundHeight(at: eye + float3(0, 2, 0)) + 0.6) }
+                    let (yaw, pitch) = FrameBench.look(from: eye, at: v.target)
+                    frame.reset()
+                    frame.items = barrels
+                    frame.eye = eye
+                    frame.yaw = yaw
+                    frame.pitch = pitch
+                    frame.fovY = v.fov * .pi / 180
+                    frame.time = 3.1 + Float(k) / 30
+                    frame.exposure = map.environment.exposure
+                    fx.build(into: frame, environment: map.environment, world: map.world, city: map.city, eye: eye, dt: 1 / 30)
+                    renderer.ui.begin(size: float2(Float(w), Float(h)))
+                    guard let cb = renderer.render(frame: frame, width: w, height: h) else { continue }
+                    cb.commit()
+                    cb.waitUntilCompleted()
+                    movie.append(renderer, frame: filmed)
+                    filmed += 1
+                }
+                print("filmed \(v.name)")
+                continue
+            }
             var gpu: [Double] = []
             for k in 0..<40 {
                 build(1 / 60, time: 3.1 + later + Float(k) / 60)
@@ -109,5 +144,7 @@ enum GfxShots {
             print(String(format: "%@  GPU %.2f ms  %d draws  %d k tris", v.name.padding(toLength: 28, withPad: " ", startingAt: 0),
                          gpu.sorted()[gpu.count / 2], renderer.worldStream?.stats.drawCalls ?? 0, (renderer.worldStream?.stats.triangles ?? 0) / 1000))
         }
+        movie?.finish()
+        movie = nil
     }
 }

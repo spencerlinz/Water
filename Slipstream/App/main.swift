@@ -729,6 +729,15 @@ if let i = arguments.firstIndex(of: "--gfx-shots") {
     GfxShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--gfx-film") {
+    // (Without a folder it would go on to open the game.)
+    guard i + 1 < arguments.count else {
+        print("usage: --gfx-film <dir> --spec Tools/gfx/views.txt")
+        exit(1)
+    }
+    GfxShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--room-shots") {
     guard i + 1 < arguments.count else {
         print("usage: --room-shots <dir> [gpu]")

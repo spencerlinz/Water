@@ -15,6 +15,14 @@ toward its rifle: what the war is over and what it is fought with. To make them 
 <dir>/pose.json <dir>` (the renders, about two minutes), then `swift Tools/make_logo.swift <dir>` (the icon's sizes into
 the asset catalog, `Assets/logo/water_logo.png`).*
 
+## Videos
+
+Both are rendered by the game itself, with the new graphics. Click a picture to watch.
+
+| [![Gameplay trailer](Docs/videos/water_trailer.jpg)](Docs/videos/water_trailer.mp4) | [![A tour of the graphics](Docs/videos/graphics_tour.jpg)](Docs/videos/graphics_tour.mp4) |
+|:---:|:---:|
+| **Gameplay trailer** (1 min 20 s, with sound) | **A tour of the graphics** (49 s: hills, streets, rooms, rain and night) |
+
 A squad battle royale for macOS, written in Swift with a custom Metal renderer — the sister game to **Strike**. It
 reuses Strike's engine (renderer, GLTF asset loader, skinned characters and animation, guns, bots, networking) and adds
 three things of its own:
@@ -1257,6 +1265,7 @@ None of these opens a window.
 | `Slipstream --hex-test` | Mech Royale: the board and its sides; the plan (two outer hexes to each inner one, the final three touching, each hex's rings closing toward its way out on dry ground, the same plan worked out by a client); the walls stopping shots, sight and the bots' paths, and a shot lighting one up; a whole 120-player match between bots in which nobody crosses a standing wall, nearly everyone gets through each move and is paid, the hexes left are bombed flat with nobody alive in them and nobody bombed out can be bought back, every bot getting its turn to search for a way within 2 s in each move; a lone bot crossing from 150 m out; and a lone bot from inside each hex's last circle getting through every way of both moves within the window the game gives |
 | `Slipstream --net-hex` | Mech Royale online: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain, at three times the pace through the first move and the bombing: the same board and plan from the seed, the clock and the walls agreeing, the joiner never predicting itself through a standing wall, paid for getting through, and the same bombers and bombs; and nothing the host sends too big for one Wi-Fi frame |
 | `Slipstream --net-mech` | A joiner piloting SYLVARA online, in real time, over UDP on loopback (port 0) with 40 ms of delay and 5% loss each way: their own movement crossing whole (the sprint's wind-up and every other field), sprinting on foot with sprint always on; their mech turning, moving, running, taking off, rolling, hovering and scoping the moment they ask, and the host's word moving it only a little (mean 0.003 m); climbing out with the scope up leaves them not aiming and sprinting; someone else's mech walking and stepping sideways posed on the joiner's Mac as on the host at each point of its stride, kneeling there when its pilot climbs out, and wrecked, coming down there the same way and going up on both; nothing sent too big for one Wi-Fi frame |
+| `Slipstream --gfx-film <dir> --spec Tools/gfx/reel.txt` | The tour of the graphics (`<dir>/film.mov`, 1920x1080): each view in the list for 3.5 s, the camera easing forward |
 | `Slipstream --hex-video <dir>` | A film of Mech Royale (`<dir>/mech_royale.mp4`, 1280x720 at 30 frames a second, written with AVFoundation, with the game's own sound and the announcer rendered offline where the camera is; `<dir>/sfx.wav` is kept): the board from the air, a wall from the ground being shot, the walls coming down and the run through, the bombers bringing down the hex left behind (at twice the speed), that hex from the air, and the map with it bombed flat |
 | `Slipstream --hex-shots <dir>` | Mech Royale with the HUD: facing a wall and shooting it, the board from the air and on the map, the move, cut off, the bombers coming over frame by frame (and the map as they go), and a hex bombed flat from across the wall, from the air and on the map |
 | `Slipstream --hex-maps <dir> [--games 4]` | Mech Royale played out between bots a few times, picked to end in different places: for each match `<dir>/game_<k>.json` (the board, the plan, each hex's rings, where everyone was every 3 s, a snapshot at each turn, who died where and how, who won), with the map as it is and bombed flat (`map.png`, `map_ruined.png`). `python3 Tools/hex_diagrams.py <dir>` draws `games.png` (every match on one map each) and `game_<k>_played_out.png` (one match turn by turn) |

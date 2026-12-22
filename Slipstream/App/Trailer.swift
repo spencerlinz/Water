@@ -648,6 +648,8 @@ final class TrailerStage {
                 c.roll += n.z * 0.03 * k
             }
             c.flash = float4(1, 0.97, 0.92, Swift.min(1, flash))
+            // The shots' heights were set on flat ground: never under a hill.
+            c.eye.y = Swift.max(c.eye.y, ground(c.eye) + 0.6)
             presenter.directedCamera = c
         } else {
             presenter.directedCamera = nil

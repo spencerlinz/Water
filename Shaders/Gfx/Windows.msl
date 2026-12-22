@@ -96,6 +96,7 @@ static float4 windowJoinery(FacadeOut in, constant FrameUniforms &frame, constan
             N = normalize(Ng + up * mix(0.35, 0.55, lod));
         }
         if (mat == 6u) specular = 0.8;
+        if (mat == 7u || mat == 8u) { specular = 0.35; rough = max(rough, 0.72); }     // (Old flat paint, not a mirror for a blue sky.)
     } else if (mat == 1u) {
         // Painted steel, rust bleeding where the paint has gone.
         float3 base = paints[paint].rgb;

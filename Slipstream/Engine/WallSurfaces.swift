@@ -153,7 +153,7 @@ struct WallMarks {
             let d = b.max - b.min
             let middle = d.x + d.y + d.z - Swift.max(d.x, d.y, d.z) - Swift.min(d.x, d.y, d.z)
             if Swift.max(d.x, d.y, d.z) > 5 && WallMarks.stone(b.mat) || middle > 1.9 && WallMarks.sheet(b.mat)
-                || middle > 1.2 && b.mat == .wood && b.facade & 15 == 0 && outdoors(b) {
+                || middle > 0.8 && b.mat == .wood && b.facade & 15 == 0 && outdoors(b) {
                 // (Where its sides have a pattern of their own, only its top wants saying.)
                 for i in first..<last where b.facade & 15 == 0 || abs(m.vertices[i].ny) > 0.9 { m.vertices[i].fw = WallMarks.part; m.vertices[i].fh = 0.37 }
             }
@@ -219,7 +219,8 @@ struct WallMarks {
             }
             if info.kind == .piece {
                 let d = b.max - b.min
-                guard WallMarks.stone(b.mat), Swift.max(d.x, d.y, d.z) > 5 else { return }
+                let middle = d.x + d.y + d.z - Swift.max(d.x, d.y, d.z) - Swift.min(d.x, d.y, d.z)
+                guard WallMarks.stone(b.mat) && Swift.max(d.x, d.y, d.z) > 5 || middle > 1.9 && WallMarks.sheet(b.mat) || middle > 0.8 && b.mat == .wood else { return }
             }
             // (Thin small things are cloth, boards and trays, whatever they are drawn with: an awning's stripes.)
             let d = b.max - b.min

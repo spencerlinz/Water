@@ -55,13 +55,14 @@ static float4 wallRand(int2 id, uint seed) {
 //   0: not said (a thing out in the open, or indoors), 0.25: the inside of an outer wall (outdoors above `facade.y`, where
 //   it is the parapet), 0.5: a building's, its seed in `facade.y`, 0.6: a loose piece, 1 or more: an outer wall, that many
 //   metres high, its top at `facade.y`; with 1000, 2000... added, one with an old advert painted on it (`wallSign`).
-static bool wallTakes(uint mat, uint style, float2 facade, float ao, float y) {
+// (`up`: how far it faces up. What faces down and has no mark is a ceiling, and the rooms' own.)
+static bool wallTakes(uint mat, uint style, float2 facade, float ao, float y, float up) {
     if (style == 15u) return false;
     if (style != 0u) return true;
     if (facade.x < -0.5) return false;
     if (facade.x >= 0.45) return true;
     if (facade.x > 0.2) return y > facade.y;
-    if (ao < 0.435) return false;
+    if (ao < 0.435 || up < -0.5) return false;
     // concrete, ashlar, dressed, plaster, brick, sootbrick, roof, cinder, sandstone, limewash
     return mat == 0u || (mat >= 8u && mat <= 10u) || (mat >= 13u && mat <= 16u) || mat == 21u || mat == 23u;
 }

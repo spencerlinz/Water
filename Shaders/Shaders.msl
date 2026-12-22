@@ -1588,7 +1588,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     bool side = abs(Ng.y) < 0.5;
     float3 albedo, N;
     float occl, rough, metal, specular;
-    if (wallTakes(mat, side || (fac & 15u) == 15u ? fac & 15u : 0u, in.facade, in.ao, in.world.y)) {
+    if (wallTakes(mat, side || (fac & 15u) == 15u ? fac & 15u : 0u, in.facade, in.ao, in.world.y, Ng.y)) {
         // What a building's outside is made of (Gfx/Walls.msl).
         wallSurface(in.world, Ng, in.uv, in.facade, side ? fac & 15u : 0u, mat, tint, false, in.ao, frame, city, wallTex,
                     albedo, N, rough, metal, specular, occl);

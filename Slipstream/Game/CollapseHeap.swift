@@ -434,8 +434,8 @@ struct CollapseHeap {
         let cell = HeapField.cell
         // Broken walls (`Game.rubbleCore`), broken floors, and the grey grit between.
         let wallCore = Game.rubbleCore(b.wallMat)
-        let slabCore = UInt32(CityMat.floor.rawValue)
-        let dust = UInt32(CityMat.floor.rawValue) | UInt32(CityTint.darkConcrete) << 8
+        let slabCore = UInt32(CityMat.concrete.rawValue)
+        let dust = UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.darkConcrete) << 8
         // A tower's heap, tens of thousands of cells: fewer lumps and bigger, so it isn't millions of triangles.
         var cells = 0
         for l in f.layers { for c in 0..<(f.nx * f.nz) where !l.floor[c].isNaN && l.top[c] - l.floor[c] > 0.02 { cells += 1 } }

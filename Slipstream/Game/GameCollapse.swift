@@ -1062,7 +1062,7 @@ extension Game {
     static func rubbleCore(_ m: CityMat) -> UInt32 {
         switch m {
         case .brick, .sootbrick, .ashlar, .dressed, .sandstone, .flagstone: return UInt32(m.rawValue) | UInt32(CityTint.lightConcrete) << 8
-        default: return UInt32(CityMat.floor.rawValue) | UInt32(CityTint.lightConcrete) << 8
+        default: return UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.lightConcrete) << 8
         }
     }
 

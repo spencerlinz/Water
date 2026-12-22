@@ -660,6 +660,14 @@ if let i = arguments.firstIndex(of: "--mech-gfx") {
     MechGfxShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--fx-shots") {
+    guard i + 1 < arguments.count else {
+        print("usage: --fx-shots <dir>")
+        exit(1)
+    }
+    EffectShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--gfx-shots") {
     // (Without a folder it would go on to open the game.)
     guard i + 1 < arguments.count else {

@@ -80,8 +80,11 @@ extension Presenter {
                 // A heavier gun's flash is bigger, and leaves the compensator past the muzzle it had.
                 let mark = m.mark(.cannon)
                 let big = m.pistolSize, out = 0.035 * Mech.size * Float(Swift.min(mark, 3)) * big
-                addFlash(to: &f.particles, at: muzzle + along * (0.4 + out), size: 1.1 * n * big, right: right, up: up, color: float4(9, 5.5, 2.2, 0))
-                addFlash(to: &f.particles, at: muzzle + along * (1.4 + out), size: 0.7 * n * big, right: right, up: up, color: float4(6, 3.2, 1.2, 0))
+                let shot: Float = ((f.time + st.kick * 0.1) * 12).rounded()
+                let seed: Float = fract(Float(m.id) * 0.37 + shot * 0.618)
+                let size: Float = n * big
+                f.fxLive.sharp.append(.star(muzzle + along * (0.2 + out), 1.5 * size, float4(7.5, 4.8, 2.1, 0), seed: seed))
+                f.fxLive.sharp.append(.jet(muzzle + along * out, along: along * (3 * size), width: 0.42 * size, float4(7, 4, 1.5, 0), seed: seed))
                 if mark >= Mech.tideMark {
                     addFlash(to: &f.particles, at: muzzle + along * (2.2 + out), size: 0.9 * n, right: right, up: up, color: float4(0.3, 2.6, 7, 0))
                 }

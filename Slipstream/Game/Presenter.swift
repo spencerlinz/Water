@@ -41,6 +41,8 @@ struct SoldierAnim {
     var drawnPitch: Float = 0
     var fireKick: Float = 0
     var muzzleFlash: Float = 0
+    /// The last shot whose smoke and case have been thrown (`PresenterFlash.swift`).
+    var flashSeen: Float = -1
     /// The anti-mech suit's rocket pistol, in the right hand: its kick and its flash (its sidearm's are the two above).
     var rocketKick: Float = 0
     var rocketFlash: Float = 0
@@ -2684,8 +2686,7 @@ final class Presenter {
                 }
                 if gunShown && s.anim.muzzleFlash > 0 && !isViewer {
                     let tip = (root * gunMS).transformPoint(w.muzzle)
-                    let flashSize: Float = w.kind == .fifty ? 0.26 : w.kind == .fal ? 0.19 : 0.14
-                    addFlash(to: &f.particles, at: tip, size: flashSize, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
+                    addGunFlash(f, s, w, gun: root * gunMS, tip: tip)
                     f.lights.append(DynamicLight(position: tip, radius: 7, color: float3(9, 6, 3)))
                 }
             }
@@ -3116,26 +3117,11 @@ final class Presenter {
 
         if s.anim.muzzleFlash > 0 && !bare && !charge {
             let tip = gunWorld.transformPoint(w.muzzle)
-            let view = float4x4.lookAt(eye: f.eye, target: f.eye + viewForward(yaw: f.yaw, pitch: f.pitch), up: float3(0, 1, 0))
-            let right = float3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
-            let up = float3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
-            let size: Float = w.isHandgun ? 0.028 : w.kind == .fifty ? 0.085 : w.kind == .fal ? 0.058 : 0.042
-            addFlash(to: &f.vmParticles, at: tip, size: size * randf(0.8, 1.3), right: right, up: up, color: float4(3.2, 2.2, 1.0, 0))
-            if w.kind == .fifty {
-                // The brake's ports throw the blast out to either side, flat.
-                for side in [Float(-1), 1] {
-                    addFlash(to: &f.vmParticles, at: tip + right * side * 0.05, size: size * 0.8, right: right * 1.8, up: up * 0.45, color: float4(2.8, 1.9, 0.8, 0))
-                }
-            }
-            if w.kind == .fal {
-                // The slotted flash hider throws the flash out sideways in a star round the muzzle.
-                let a = randf(0, .pi)
-                for k in 0..<3 {
-                    let turn = a + Float(k) * .pi / 3
-                    let r2 = right * cos(turn) + up * sin(turn), u2 = up * cos(turn) - right * sin(turn)
-                    addFlash(to: &f.vmParticles, at: tip, size: size * 0.55, right: r2 * 1.6, up: u2 * 0.32, color: float4(2.6, 1.7, 0.7, 0))
-                }
-            }
+            let size: Float = w.isHandgun ? 0.075 : w.kind == .fifty ? 0.21 : w.kind == .fal ? 0.15 : 0.115
+            // (As many random numbers drawn here as there always were: a bot match goes by them.)
+            _ = randf(0.8, 1.3)
+            if w.kind == .fal { _ = randf(0, .pi) }
+            addOwnFlash(f, s, w, gun: gunWorld, tip: tip, size: size)
             let flashRadius: Float = w.kind == .fifty ? 12 : w.kind == .fal ? 9 : 7
             let flashColour: float3 = w.kind == .fal ? float3(8, 5.2, 2.4) : float3(6, 4, 2)
             f.lights.append(DynamicLight(position: s.eye + s.forward * 1.2, radius: flashRadius, color: flashColour))

@@ -1902,7 +1902,10 @@ extension Game {
                 onSound?(.hitConfirm(headshot: headshot))
             }
         case let .step(id):
-            if Int(id) != you, let s = soldier(id) { onSound?(.step(s.pos, on: footing(at: s.pos), own: false)) }
+            if Int(id) != you, let s = soldier(id) {
+                onSound?(.step(s.pos, on: footing(at: s.pos), own: false))
+                effects.addStep(at: s.pos, size: 0.07, strength: 0.7)
+            }
         case .reload:
             break
         case .planted:

@@ -130,7 +130,8 @@ static float smokeShapeOpen(constant SmokeGPU &c, float3 p) {
 
 // And with them: the thick of it stays thick, its edge is carved into rounded heaps, and those frayed into wisps. The
 // heaps grow with the cloud and roll up and out of it as it pours out.
-static float smokeBillowed(constant SmokeGPU &c, float3 p, float shape, texture3d<float> noise) {
+// `crown`: 1 on the crown of a heap, 0 down in a crease between them (for the light: `smoke_fs`).
+static float smokeBillowed(constant SmokeGPU &c, float3 p, float shape, texture3d<float> noise, thread float &crown) {
     float R = max(c.drift.w, 0.3);
     float age = c.look.y;
     float3 mid = c.bounds.xyz;
@@ -142,9 +143,15 @@ static float smokeBillowed(constant SmokeGPU &c, float3 p, float shape, texture3
     float fray = saturate((noise.sample(smokeNoiseSampler, uvw * 6.1 + float3(0.31, -age * 0.07, 0.77)).g - 0.22) * 2.0);
     // Deeper in, the heaps cut less: the middle is solid, the outside all lumps.
     float cut = (1.0 - heaps) * 0.72 + (1.0 - knobs) * 0.28;
+    crown = heaps * 0.42 + knobs * 0.38 + fray * 0.20;
     float rho = saturate((shape - cut) / max(1.0 - cut, 0.05));
     float wisp = fray * 0.6 * (1.0 - rho);
     return saturate((rho - wisp) / max(1.0 - wisp, 0.05));
+}
+
+static float smokeBillowed(constant SmokeGPU &c, float3 p, float shape, texture3d<float> noise) {
+    float crown;
+    return smokeBillowed(c, p, shape, noise, crown);
 }
 
 // What a point of it takes out of light, per metre (`SmokeCloud.opticalDepth` is the same, without the billows).
@@ -301,15 +308,19 @@ fragment SmokeColors smoke_fs(SmokeOut in [[stage_in]],
         float3 p = ro + rd * t;
         float shape = smokeShape(c, p);
         if (shape <= 0.002) continue;
-        float rho = smokeBillowed(c, p, shape, noise);
+        float crown;
+        float rho = smokeBillowed(c, p, shape, noise, crown);
         if (rho <= 0.002) continue;
+        // Its creases see little of the sky and less of the sun than its crowns do: what gives it its billows. (Light
+        // only: what it hides is `rho`'s alone.)
+        float relief = smoothstep(0.18, 0.72, crown);
         float lost = 1.0 - exp(-smokeSigma(rho) * step);
 
         // The sun, through the world's shadow and the cloud's own thick.
         float3 light = float3(0.0);
         float sh = smokeSunShadow(p, t, frame, shadowMap);
         if (sh > 0.001 && L.y > -0.05) {
-            light += frame.sunColor * (smokeThrough(smokeToward(c, p, L, 3.0, noise), cosT) * sunK * sh);
+            light += frame.sunColor * (smokeThrough(smokeToward(c, p, L, 3.0, noise) * 1.5, cosT) * sunK * sh * (0.42 + 0.95 * relief));
         }
         // The sky, from above and from the side it faces out to, less where more of the cloud lies that way; the
         // ground's light from below. A little always gets through, scattered round inside it.
@@ -319,7 +330,7 @@ fragment SmokeColors smoke_fs(SmokeOut in [[stage_in]],
         float side = exp(-smokeTowardSoft(c, p, out));
         float h = saturate((p.y - c.origin.y) / (1.6 * R));
         float open = 0.1 + 0.9 * (up * 0.65 + side * 0.35);
-        light += mix(skyDown, skyUp, 0.35 + 0.65 * h) * open;
+        light += mix(skyDown, skyUp, 0.35 + 0.65 * h) * open * (0.38 + 0.9 * relief);
         // Lamps near it, through whatever of it lies between.
         for (int j = 0; j < lamps; ++j) {
             float3 dl = c.lampPos[j].xyz - p;
@@ -328,7 +339,7 @@ fragment SmokeColors smoke_fs(SmokeOut in [[stage_in]],
             if (fall <= 0.0) continue;
             float3 dir = dl / max(dist, 0.01);
             float od = smokeToward(c, p, dir, dist, noise);
-            light += c.lampColor[j].rgb * (fall * fall * smokeThrough(od, dot(rd, dir)) * lampK);
+            light += c.lampColor[j].rgb * (fall * fall * smokeThrough(od, dot(rd, dir)) * lampK * (0.45 + 0.85 * relief));
         }
         // The frame's own lights (a muzzle flash, a blast, a torch carried into it), falling off as they do on the
         // world, through whatever of it lies between: a torch in it lights a glow round itself, not the whole cloud.
@@ -377,3 +388,6 @@ fragment float4 smoke_apply_fs(SkyOut in [[stage_in]], texture2d<float> smoke [[
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     return smoke.sample(linearClamp, uv);
 }
+
+// Everything else that burns, bangs, sparks and drifts, lit and blended the same way.
+#include "Gfx/Effects.msl"

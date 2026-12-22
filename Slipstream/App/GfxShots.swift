@@ -2,7 +2,7 @@ import Foundation
 import Metal
 import simd
 
-/// `--gfx-shots <dir> [--spec <file>] [--only <text>] [--map <id>] [--size 1920x1080] [--quality 0-4]`: pictures of the
+/// `--gfx-shots <dir> [--spec <file>] [--only <text>] [--map <id>] [--size 1920x1080] [--quality 0-4] [--after <s>]`: pictures of the
 /// world from a list of places, each under its own weather, for comparing how the game looks before and after a change.
 ///
 /// The list is `Tools/gfx/views.txt` (or `--spec`), a line a view: `name | weather | eye x,y,z | target x,y,z [| fov]`.
@@ -30,7 +30,9 @@ enum GfxShots {
             print("--gfx-shots needs --spec <file>: Tools/gfx/views.txt")
             return
         }
-        guard let (renderer, map) = FrameBench.setUp() else { return }
+        // Any map here, the small ones too (`--map saltline`); the other tools know only the royale's.
+        let id = value("--map").flatMap(MapID.init(rawValue:)) ?? RoyaleSim.royaleMap
+        guard let (renderer, map) = FrameBench.setUp(map: id) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         var w = 1920, h = 1080
         if let parts = value("--size")?.split(separator: "x").compactMap({ Int($0) }), parts.count == 2 { (w, h) = (parts[0], parts[1]) }
@@ -46,21 +48,8 @@ enum GfxShots {
         /// A corner of a room, and a point across it.
         func room(_ s: String) -> (float3, float3)? {
             let f = s.split(separator: " ")
-            guard f.count == 4, f[0] == "room", let k = RoomKind.allCases.first(where: { "\($0)" == f[1] }), let n = Int(f[2]), let at = Int(f[3]),
-                  let city = map.city, let rooms = city.interiors else { return nil }
-            let list = rooms.buildings.filter { $0.floors.count > at && $0.floors[at].kind == k && $0.depth > 6 && $0.length > 8 }
-            guard !list.isEmpty else { return nil }
-            let b = list[n * 37 % list.count]
-            let y = b.floorY(at) + 1.65, half = b.divider == nil ? b.depth : b.depth * 0.5
-            let far = b.stairAtB1 ? (b.b0 + 1.1, b.b0 + half * 0.75) : (b.b0 + b.depth - 1.1, b.b0 + b.depth - half * 0.75)
-            for back in stride(from: Float(1.1), to: b.length * 0.5, by: 0.7) {
-                let eye = b.world(b.a0 + b.length - back, far.0, y)
-                if city.boxes.contains(where: { $0.flags & (CityBox.shell | CityBox.hidden) == 0 && all($0.min - 0.35 .< eye) && all($0.max + 0.35 .> eye) }) { continue }
-                let to = b.world(b.a0 + b.length * 0.25, far.1, y - 0.35)
-                print("\(s): \(b.length) x \(b.depth) m, eye \(eye)")
-                return (eye, eye + simd_normalize(to - eye) * 6)
-            }
-            return nil
+            guard f.count == 4, f[0] == "room", let k = RoomKind.allCases.first(where: { "\($0)" == f[1] }), let n = Int(f[2]), let at = Int(f[3]) else { return nil }
+            return InteriorBuilding.corner(of: k, n, floor: at, in: map.city)
         }
         var views: [View] = []
         let only = value("--only")
@@ -96,10 +85,20 @@ enum GfxShots {
                 fx.build(into: frame, environment: map.environment, world: map.world, city: map.city, eye: v.eye, dt: dt)
             }
             for k in 0..<6 { build(1 / 60, time: 3 + Float(k) / 60) }
-            FrameBench.settle(renderer, frame, width: w, height: h, maxFrames: 500)
+            FrameBench.settle(renderer, frame, width: w, height: h, maxFrames: renderer.worldStream == nil ? 8 : 500)
+            // `--after <s>`: that much later in the match, to see the clouds drift and change. 0.1 s a frame, the most the sky
+            // takes at once.
+            let later = value("--after").flatMap(Float.init) ?? 0
+            for k in 0..<Int(later * 10) {
+                build(0.1, time: 3.1 + Float(k) * 0.1)
+                renderer.ui.begin(size: float2(Float(w), Float(h)))
+                guard let cb = renderer.render(frame: frame, width: w, height: h) else { continue }
+                cb.commit()
+                cb.waitUntilCompleted()
+            }
             var gpu: [Double] = []
             for k in 0..<40 {
-                build(1 / 60, time: 3.1 + Float(k) / 60)
+                build(1 / 60, time: 3.1 + later + Float(k) / 60)
                 renderer.ui.begin(size: float2(Float(w), Float(h)))
                 guard let cb = renderer.render(frame: frame, width: w, height: h) else { continue }
                 cb.commit()

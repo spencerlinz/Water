@@ -46,7 +46,7 @@ constant float3 roomPaints[16] = {
 // Walls: warm white, cool grey, sage, sand, dusty blue, clay, olive, stone.
 constant float3 roomWalls[8] = {
     float3(0.94, 0.91, 0.84), float3(0.80, 0.83, 0.85), float3(0.62, 0.71, 0.59), float3(0.90, 0.79, 0.60),
-    float3(0.52, 0.64, 0.74), float3(0.78, 0.50, 0.37), float3(0.62, 0.60, 0.42), float3(0.80, 0.75, 0.67)};
+    float3(0.52, 0.64, 0.74), float3(0.74, 0.55, 0.41), float3(0.62, 0.60, 0.42), float3(0.80, 0.75, 0.67)};
 
 static uint roomHash(uint h) {
     h ^= h >> 16; h *= 0x7feb352du;
@@ -325,7 +325,7 @@ static RoomLook roomPicture(int layer, float2 m, float2 dx, float2 dy, float3 ti
     RoomLook o;
     o.albedo = frame.roomColour.sample(linearRepeat, m * s, layer, gradient2d(dx * s, dy * s)).rgb * tint;
     float3 r = frame.roomRelief.sample(linearRepeat, m * s, layer, gradient2d(dx * s, dy * s)).rgb;
-    o.slope = r.xy * 2.0 - 1.0;
+    o.slope = (r.xy * 2.0 - 1.0) * (layer == ROOM_PAINT ? 0.45 : 1.0);
     o.rough = r.z;
     o.metal = layer == ROOM_DECK ? 0.35 : 0.0;
     o.specular = layer == ROOM_CARPET || layer == ROOM_RUG ? 0.15 : 0.9;
@@ -581,7 +581,7 @@ static RoomLook roomCeilingFinish(uint kind, uint seed, thread const RoomPoint &
         o = roomPicture(ROOM_PLANKS, q, qx, qy, float3(1.35, 1.15, 0.95), frame);
     } else {
         o = roomPicture(ROOM_PAINT, q, qx, qy, kind == KIND_BAR ? float3(0.70, 0.63, 0.53) : float3(0.92, 0.90, 0.86), frame);
-        o.slope *= 0.3;
+        o.slope *= 0.5;
         // A plaster cornice round the edge.
         float2 e = min(r.l, r.size - r.l);
         float m = min(e.x, e.y);
@@ -663,7 +663,7 @@ static RoomLook roomWallFinish(uint kind, uint seed, thread const RoomPoint &r, 
             trim = float3(0.46, 0.47, 0.47); skirt = 0.08; casing = 0.05;
             break;
         default:   // homes
-            if (d < 0.4) o = roomPicture(ROOM_PAPER, f.m, f.dx, f.dy, mix(roomWalls[hue], float3(1.0), 0.25) * 1.25, frame);
+            if (d < 0.4) o = roomPicture(ROOM_PAPER, f.m, f.dx, f.dy, mix(roomWalls[hue], float3(0.95, 0.93, 0.88), 0.35) * 1.22, frame);
             else o = roomPicture(ROOM_PAINT, f.m, f.dx, f.dy, roomWalls[hue], frame);
             if (d2 < 0.35) {
                 dado = 0.92;
@@ -758,12 +758,16 @@ static RoomLook roomWallFinish(uint kind, uint seed, thread const RoomPoint &r, 
 
 // ------------------------------------------------------------- what stands there
 
-// A face of a box: metres in from its left and bottom edges, and its size (0: not known).
-static bool roomFaceOf(float2 piece, thread float2 &at, thread float2 &size) {
-    if (piece.x < 8.0) return false;
-    float2 k = floor(piece / 64.0);
-    size = k / 64.0;
-    at = clamp(piece - k * 64.0 - 16.0, 0.0, size);
+// A face of a box (`stampThing`): metres in from its left and bottom edges, its size, and where it starts (in 512ths of a
+// metre, every eight metres over again). False if it isn't known.
+static bool roomFaceOf(float2 piece, float2 uv, thread float2 &at, thread float2 &size, thread uint2 &start) {
+    if (piece.x < 4096.0 || piece.y < 4096.0) return false;
+    uint2 k = uint2(piece);
+    start = k & 4095u;
+    size = float2(k >> 12u) / 512.0;
+    at = fract((uv - float2(start) / 512.0) / 8.0) * 8.0;
+    at = select(at, float2(0.0), at > 7.95);
+    at = min(at, size);
     return true;
 }
 
@@ -780,32 +784,34 @@ constant float3 roomSpines[8] = {
 static bool roomThing(float3 world, float3 Ng, float2 uv, float2 dux, float2 duy, float2 piece, uint mat, uint paint, uint what, float3 dye,
                       thread const RoomPoint &r, uint kind, float px, constant FrameUniforms &frame,
                       thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular, thread float &occl) {
-    if (what == 0u) return false;
+    if ((what & 3u) == 0u) return false;
     // Wood, coated steel, paint and cloth; else the scan stays (stone, brick, leaves).
     int as = -1;
     if (mat == 12u || (mat == 19u && paint == 0u)) as = 0;
     else if ((mat == 11u && paint == 13u) || (mat == 21u && paint == 12u)) as = 1;
     else if (mat == 18u || mat == 17u || mat == 20u) as = 2;
     else if (mat == 11u || mat == 10u || mat == 22u || mat == 23u || mat == 19u) as = 3;
-    float2 at, size;
-    bool known = roomFaceOf(piece, at, size);
+    float2 at = 0.0, size = 1.0;
+    uint2 start = 0u;
+    bool known = roomFaceOf(piece, uv, at, size, start);
     bool side = abs(Ng.y) < 0.5;
-    float3 T = side ? (abs(Ng.x) > 0.5 ? float3(0, 0, 1) : float3(1, 0, 0)) : float3(1, 0, 0);
+    // Across and up the face, the ways its coordinates run.
+    float3 T = side ? (abs(Ng.x) > 0.5 ? float3(0, 0, -sign(Ng.x)) : float3(sign(Ng.z), 0, 0)) : float3(1, 0, 0);
     float3 B = side ? float3(0, 1, 0) : float3(0, 0, 1);
-    float3 corner = world - T * at.x - B * at.y;       // of the face, the same all over it
-    int3 ci = int3(round(corner * 16.0));
-    uint h = known ? roomHash(uint(ci.x) * 73856093u ^ uint(ci.y) * 19349663u ^ uint(ci.z) * 83492791u) : 0u;
+    uint h = roomHash((what >> 2) * 977u + paint * 31u + start.x * 7u + start.y * 4099u);
+    what &= 3u;
     float2 slope = 0.0;
     float shade = 1.0;
 
     if (what >= 2u && known) {
         bool books = what == 3u;
+        // Along the row, whichever way a top's coordinates run.
+        if (!side && size.y > size.x) { at = at.yx; size = size.yx; }
         float3 base = float3(0.60, 0.55, 0.44) * dye;
         float want = books ? 0.030 + 0.010 * float(h & 3u) : (0.075 + 0.045 * float(h & 3u));
         float n = max(1.0, round(size.x / want)), w = size.x / n;
         float u = at.x / w, i = min(floor(u), n - 1.0), f = (u - i) * w;
-        uint row = side ? 0u : uint(at.y / 0.12);
-        uint g = roomHash(h + (books ? uint(i) : uint(i) / 3u) * 911u + (books ? 0u : row * 0u));
+        uint g = roomHash(h + (books ? uint(i) : uint(i) / 3u) * 911u);
         float3 c = books ? roomSpines[g % 8u] : roomPackets[g % 10u];
         c = mix(c, base, books ? 0.25 : 0.35) * (0.85 + 0.3 * float(g >> 8 & 255u) / 255.0);
         float far = smoothstep(w * 0.18, w * 0.6, px);

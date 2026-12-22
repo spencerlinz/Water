@@ -549,24 +549,25 @@ extension CityMesher {
 }
 
 extension CityMesher {
-    /// Tells the shader about a box that stands in a room (`roomThing`, Interiors.msl): in the two numbers facades use, how
-    /// big each of its faces is and where on it each corner is; and over its facade's style, what it is (1 a thing, 2 a row
-    /// of goods, 3 a row of books).
+    /// Tells the shader about a box that stands in a room (`roomThing`, Interiors.msl): in the two numbers facades use,
+    /// where each of its faces starts and how far it goes, across and up; and over its facade's style, what it is (1 a
+    /// thing, 2 a row of goods, 3 a row of books) and a number from 0 to 3 to tell it from the next.
     func stampThing(_ b: CityBox, from first: Int, _ m: inout CityMeshData) {
-        let what = 1 + UInt32(city.interiors?.goods[Interiors.key(b.min)] ?? 0)
-        let s = b.max - b.min
-        /// 64ths of a metre of size, sixty-four to one, and the metres along from its edge (16 on, so never under nothing).
-        func pack(_ size: Float, _ at: Float) -> Float { (Swift.min(size, 40) * 64).rounded() * 64 + 16 + at }
-        for k in first..<m.vertices.count {
-            m.vertices[k].info |= what << 20
-            guard b.shape == .box, simd_reduce_max(s) < 40 else { continue }
-            let v = m.vertices[k], x = v.px - b.min.x, y = v.py - b.min.y, z = v.pz - b.min.z
-            if abs(v.ny) > 0.5 {
-                m.vertices[k].fw = pack(s.x, x)
-                m.vertices[k].fh = pack(s.z, z)
-            } else {
-                m.vertices[k].fw = abs(v.nx) > 0.5 ? pack(s.z, z) : pack(s.x, x)
-                m.vertices[k].fh = pack(s.y, y)
+        let k = Interiors.key(b.min)
+        let what = 1 + UInt32(city.interiors?.goods[k] ?? 0) + (InteriorBuilding.hash(UInt32(truncatingIfNeeded: k.x &* 31 &+ k.y &* 101 &+ k.z)) & 3) << 2
+        for i in first..<m.vertices.count { m.vertices[i].info |= what << 20 }
+        guard b.shape == .box, simd_reduce_max(b.max - b.min) < 7.9 else { return }
+        /// Both ends in 512ths of a metre: the start, eight metres round, and over it the length. A float holds it exactly.
+        func pack(_ a: Float, _ b: Float) -> Float {
+            let lo = Int((Swift.min(a, b) * 512).rounded()), hi = Int((Swift.max(a, b) * 512).rounded())
+            return Float((lo & 4095) | Swift.max(hi - lo, 1) << 12)
+        }
+        for q in stride(from: first, to: m.vertices.count - 3, by: 4) {   // (a box is all quads)
+            let p = m.vertices[q], r = m.vertices[q + 2]
+            let w = pack(p.u, r.u), h = pack(p.v, r.v)
+            for i in q..<(q + 4) {
+                m.vertices[i].fw = w
+                m.vertices[i].fh = h
             }
         }
     }

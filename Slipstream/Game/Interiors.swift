@@ -203,3 +203,24 @@ final class Interiors {
         SIMD3(Int32((p.x * 50).rounded()), Int32((p.y * 50).rounded()), Int32((p.z * 50).rounded()))
     }
 }
+
+extension InteriorBuilding {
+    /// For the tools' pictures: a free corner of a floor of the nth building with such a room there, at eye height, and a
+    /// point six metres across the room from it.
+    static func corner(of kind: RoomKind, _ n: Int, floor f: Int, in city: CityModel?) -> (float3, float3)? {
+        guard let city, let rooms = city.interiors else { return nil }
+        let list = rooms.buildings.filter { $0.floors.count > f && $0.floors[f].kind == kind && $0.depth > 6 && $0.length > 8 }
+        guard !list.isEmpty else { return nil }
+        let b = list[n * 37 % list.count]
+        let y = b.floorY(f) + 1.65, half = b.divider == nil ? b.depth : b.depth * 0.5
+        let far = b.stairAtB1 ? (b.b0 + 1.1, b.b0 + half * 0.75) : (b.b0 + b.depth - 1.1, b.b0 + b.depth - half * 0.75)
+        for back in stride(from: Float(1.1), to: b.length * 0.5, by: 0.7) {
+            let eye = b.world(b.a0 + b.length - back, far.0, y)
+            if city.boxes.contains(where: { $0.flags & (CityBox.shell | CityBox.hidden) == 0 && all($0.min - 0.35 .< eye) && all($0.max + 0.35 .> eye) }) { continue }
+            let to = b.world(b.a0 + b.length * 0.25, far.1, y - 0.35)
+            print("\(kind) \(n), floor \(f): \(b.length) x \(b.depth) m, eye \(eye)")
+            return (eye, eye + simd_normalize(to - eye) * 6)
+        }
+        return nil
+    }
+}

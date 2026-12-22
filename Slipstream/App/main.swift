@@ -650,6 +650,14 @@ if let i = arguments.firstIndex(of: "--gfx-shots") {
     GfxShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--room-shots") {
+    guard i + 1 < arguments.count else {
+        print("usage: --room-shots <dir>")
+        exit(1)
+    }
+    RoomShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--hill-shots"), i + 1 < arguments.count {
     FrameBench.hillShots(directory: arguments[i + 1])
     exit(0)

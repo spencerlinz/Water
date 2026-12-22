@@ -169,7 +169,7 @@ static RoomLight roomLight(float3 world, float3 Ng, float3 N, float3 V, float ro
     if (b.divider.w > 0.5) {
         // Never from the other side of the dividing wall.
         float held = r.l.y > mid ? max(g.y, n.y * 0.5) : min(g.y, n.y * 0.5 - 1.0);
-        g.y = mix(g.y, held, smoothstep(span.x - 1.2, span.x - 0.1, r.l.x) * (1.0 - smoothstep(span.y + 0.1, span.y + 1.2, r.l.x)));
+        g.y = mix(g.y, held, smoothstep(span.x - 0.25, span.x + 0.05, r.l.x) * (1.0 - smoothstep(span.y - 0.05, span.y + 0.25, r.l.x)));
     }
     g = clamp(g, 0.0, n - 1.0);
     uint2 i0 = uint2(g), i1 = min(i0 + 1u, uint2(n) - 1u);

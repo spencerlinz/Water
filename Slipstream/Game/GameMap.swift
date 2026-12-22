@@ -848,8 +848,9 @@ final class MapBuilder {
                 }
             }
         }
+        let direct = Date()
         if !InteriorField.off { bounce(buckets: &buckets, world: world) }
-        print(String(format: "light bake: %.2fs", Date().timeIntervalSince(start)))
+        print(String(format: "light bake: %.2fs, %.2f of it what comes back off things", Date().timeIntervalSince(start), Date().timeIntervalSince(direct)))
     }
 
     /// Light off what is round it, for what sees little of the sky: a ceiling is lit by its floor. Each point's rays land
@@ -876,7 +877,27 @@ final class MapBuilder {
             }
         }
         for i in 0..<total where count[i] > 0 { light[i] /= count[i] }
-        let dirs = hemisphereSamples(20)
+        // The middle of a big face has no points of its own: as its neighbours are.
+        for _ in 0..<3 {
+            let was = light, had = count
+            for y in 0..<Int(n.y) {
+                for z in 0..<Int(n.z) {
+                    for x in 0..<Int(n.x) {
+                        let i = (y * Int(n.z) + z) * Int(n.x) + x
+                        if had[i] > 0 { continue }
+                        var sum = float4.zero, k: Float = 0
+                        for dz in -1...1 {
+                            for dx in -1...1 where x + dx >= 0 && x + dx < Int(n.x) && z + dz >= 0 && z + dz < Int(n.z) {
+                                let j = i + dz * Int(n.x) + dx
+                                if had[j] > 0 { sum += was[j]; k += 1 }
+                            }
+                        }
+                        if k > 0 { light[i] = sum / k; count[i] = 1 }
+                    }
+                }
+            }
+        }
+        let dirs = hemisphereSamples(16)
         for bi in buckets.indices where !buckets[bi].verts.isEmpty {
             let many = buckets[bi].verts.count
             buckets[bi].verts.withUnsafeMutableBufferPointer { ptr in
@@ -893,7 +914,7 @@ final class MapBuilder {
                     }
                     sum /= Float(dirs.count)
                     // (Never so much that it counts as out in the rain.)
-                    verts[i].ao = Swift.max(v.ao, Swift.min(v.ao + sum.w * 0.42 + 0.03, 0.29))
+                    verts[i].ao = Swift.max(v.ao, Swift.min(v.ao + sum.w * 0.55 + 0.06, 0.29))
                     verts[i].lr += sum.x * 0.4
                     verts[i].lg += sum.y * 0.36
                     verts[i].lb += sum.z * 0.3

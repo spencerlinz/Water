@@ -25,6 +25,9 @@ enum RoomShots {
         for v in game.soldiers {
             v.brain = nil
             v.vel = .zero
+            game.setState(v, .ground)
+            v.onGround = true
+            v.give(.fal)
             if v !== me { v.pos = float3(5000, 0, 5000) }
             if v !== me, !others.contains(where: { $0 === v }) { v.alive = false }
         }

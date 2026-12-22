@@ -19,6 +19,8 @@ struct FittedHold {
 /// Both hands on one gun.
 struct FittedGrip {
     var right: FittedHold, left: FittedHold
+    /// A handgun on its own in the left hand (the anti-mech suit's): the right hand's hold mirrored.
+    var other: FittedHold?
 }
 
 extension FittedHold {
@@ -40,7 +42,7 @@ extension FittedHold {
 
     private struct File: Decodable {
         struct Hand: Decodable { var wrist: [Float]; var turn: [Float]; var fingers: [String: [Float]]; var index: [String: [Float]]? }
-        struct Gun: Decodable { var right: Hand; var left: Hand }
+        struct Gun: Decodable { var right: Hand; var left: Hand; var other: Hand? }
         var guns: [String: Gun]
     }
 
@@ -70,7 +72,7 @@ extension FittedHold {
         }
         return file.guns.compactMapValues { g in
             guard let r = hold(g.right, left: false), let l = hold(g.left, left: true) else { return nil }
-            return FittedGrip(right: r, left: l)
+            return FittedGrip(right: r, left: l, other: g.other.flatMap { hold($0, left: true) })
         }
     }
 }

@@ -151,6 +151,11 @@ FINGERS = ["Index", "Middle", "Ring", "Pinky"]
 INWARD = {"Index": -6, "Middle": 3, "Ring": 9, "Pinky": 12}
 LEAN = {"Index": 0, "Middle": 3, "Ring": 8, "Pinky": 14}
 D = np.pi / 180
+# What a relaxed thumb can do (degrees from the open hand): its root over the palm and out from the fingers, its roll,
+# then its two knuckles. Its middle knuckle hardly goes back at all, and its end one bends no further than the
+# middle one leads it to: the other way about is a thumb being broken, not one holding anything.
+THUMB = np.array([(-35, 22), (-48, 12), (-14, 14), (-4, 45), (-6, 45)], float)
+LEAD = 14
 
 
 class Hand:
@@ -276,6 +281,16 @@ class Hand:
         G[..., :3, 3] = np.einsum("nij,nkj->nki", H, P) + T[:, :1]
         return G
 
+    def thumb(self, x):
+        """What a real thumb's joints are doing, in degrees (batch, 5): how far its root has swung over the palm and out
+        from the fingers, how far it has rolled, and how far its two knuckles are bent."""
+        x = np.atleast_2d(x)
+        b0 = unit(self.B[self.th[1]][:3, 3] - self.B[self.th[0]][:3, 3])
+        b = rotvec(x[:, 22:25]) @ b0
+        over = lambda v: np.arcsin(np.clip(v @ self.palm, -1, 1))
+        out = lambda v: np.arctan2(v @ self.thumbside, v @ self.along)
+        return np.stack([over(b) - over(b0), out(b) - out(b0), x[:, 22:25] @ b0, x[:, 25], x[:, 26]], 1) / D
+
     def skin(self, G, sel=None):
         """The skin's points for a batch of poses: every point is one row of weights times places, so it is one product."""
         if sel is None:
@@ -349,8 +364,8 @@ class Fit:
             mean += [0] + [v * D for v in c[f]]
             free += [5 * D, 24 * D, 24 * D, 12 * D]
         t = thumb or {}
-        mean += list(t.get("base", (0, 0, 0))) + [t.get("bend", (5, 8))[0] * D, t.get("bend", (5, 8))[1] * D]
-        free += [t.get("free", 0.28)] * 3 + [14 * D, 16 * D]
+        mean += list(t.get("base", (0, 0, 0))) + [t.get("bend", (6, 4))[0] * D, t.get("bend", (6, 4))[1] * D]
+        free += [t.get("free", 0.28)] * 3 + [t.get("ease", 6) * D] * 2
         self.mean, self.free = np.array(mean, float), np.array(free, float)
         self.together = together
         self.active = np.arange(27)
@@ -387,6 +402,10 @@ class Fit:
         # The thumb turns at its root but hardly twists there, or its skin wrings and the web opens.
         bone = unit(h.B[h.th[1]][:3, 3] - h.B[h.th[0]][:3, 3])
         out.append((X[:, 22:25] @ bone)[:, None] / 0.12 * 0.16 * 3)
+        # The thumb goes only where a thumb goes.
+        t = h.thumb(X)
+        out.append((np.maximum(0, THUMB[:, 0] - t) + np.maximum(0, t - THUMB[:, 1])) * 0.35)
+        out.append((np.maximum(0, t[:, 4] - np.maximum(t[:, 3], 0) - LEAD) * 0.35)[:, None])
         # An end knuckle follows the middle one.
         for f in range(4):
             b, c = X[:, 8 + 4 * f], X[:, 9 + 4 * f]
@@ -459,17 +478,20 @@ GUNS = {
     "heavyPistol": dict(lean=15, web=(-0.028, 0.034), trigger=(0.050, 0.031), frame=(0.076, 0.043, 0.029), thumb=(0.046, 0.049, -0.027), turn=-6, up=14, side=0.0),
     "pistolShotgun": dict(lean=31, web=(-0.008, 0.020), trigger=(0.064, 0.016), frame=(0.082, 0.032, 0.036), thumb=(0.044, 0.010, -0.027), turn=-2, up=29, firm=0.08, side=0.002),
 }
+# (A short grip ends above the little finger: it closes with the others rather than reach for metal.)
+TUCKED = {"Pinky": (66, 74, 42)}
+LOOSE = {"Pinky1": 0.3, "Pinky2": 0.4, "Pinky3": 0.4}
 GUNS |= {
-    "rifle": dict(lean=18, web=(-0.018, 0.038), trigger=(0.056, 0.048), frame=(0.082, 0.066, 0.026), thumb=(0.046, 0.046, -0.027), turn=22, up=42, firm=0.03, side=0.0),
-    "carbine": dict(lean=30, web=(-0.002, 0.040), trigger=(0.067, 0.030), frame=(0.090, 0.046, 0.022), thumb=(0.052, 0.040, -0.026), turn=14, up=40, firm=0.05, side=0.0),
-    "smg": dict(lean=10, web=(-0.030, 0.028), trigger=(0.058, 0.026), frame=(0.082, 0.046, 0.026), thumb=(0.040, 0.038, -0.027), turn=26, up=28, firm=0.03, side=0.0),
-    "machineGun": dict(lean=10, web=(-0.033, 0.020), trigger=(0.058, 0.018), frame=(0.080, 0.036, 0.028), thumb=(0.036, 0.030, -0.027), turn=2, up=26, firm=0.07, side=0.0),
-    "fal": dict(lean=22, web=(-0.020, 0.032), trigger=(0.080, 0.032), frame=(0.092, 0.050, 0.028), thumb=(0.044, 0.040, -0.029), turn=18, up=44, firm=0.03, side=0.0),
+    "rifle": dict(curls=TUCKED, touch=LOOSE, lean=18, web=(-0.018, 0.042), trigger=(0.056, 0.048), frame=(0.082, 0.088, 0.026), thumb=(0.046, 0.056, -0.027), turn=16, up=24, firm=0.03, side=0.0, round={"Middle": (-0.008, -0.004, -0.018), "Ring": (-0.010, -0.026, -0.018)}),
+    "carbine": dict(lean=30, web=(-0.002, 0.040), trigger=(0.067, 0.030), frame=(0.090, 0.068, 0.022), thumb=(0.052, 0.050, -0.026), turn=14, up=40, firm=0.05, side=0.0),
+    "smg": dict(curls=TUCKED, touch=LOOSE, lean=10, web=(-0.030, 0.028), trigger=(0.058, 0.026), frame=(0.082, 0.068, 0.026), thumb=(0.040, 0.048, -0.027), turn=16, up=24, firm=0.03, side=0.0),
+    "machineGun": dict(lean=10, web=(-0.033, 0.020), trigger=(0.058, 0.018), frame=(0.080, 0.036, 0.028), thumb=(0.036, 0.040, -0.027), turn=2, up=26, firm=0.07, side=0.0),
+    "fal": dict(curls=TUCKED, touch=LOOSE, lean=22, web=(-0.020, 0.032), trigger=(0.080, 0.032), frame=(0.092, 0.072, 0.028), thumb=(0.044, 0.050, -0.029), turn=16, up=24, firm=0.03, side=0.0),
     # (No pistol grip: the narrow wrist of the stock, thumb over the top.)
     "marksman": dict(lean=55, web=(-0.142, 0.036), trigger=(-0.086, 0.003), frame=(-0.060, 0.016, 0.018), thumb=(-0.105, 0.028, -0.029), turn=14, up=30, firm=0.05, side=-0.004, at=-0.11),
-    "fifty": dict(lean=18, web=(-0.018, 0.036), trigger=(0.079, 0.038), frame=(0.088, 0.054, 0.032), thumb=(0.046, 0.044, -0.031), turn=18, up=40, firm=0.03, side=0.0),
-    "pumpShotgun": dict(lean=18, web=(-0.015, 0.036), trigger=(0.066, 0.032), frame=(0.088, 0.048, 0.026), thumb=(0.046, 0.042, -0.027), turn=18, up=40, firm=0.03, side=0.0),
-    "autoShotgun": dict(lean=20, web=(-0.015, 0.036), trigger=(0.069, 0.033), frame=(0.088, 0.050, 0.028), thumb=(0.046, 0.042, -0.027), turn=22, up=40, firm=0.03, side=0.0),
+    "fifty": dict(curls=TUCKED, touch=LOOSE, lean=18, web=(-0.018, 0.036), trigger=(0.079, 0.038), frame=(0.088, 0.076, 0.032), thumb=(0.046, 0.054, -0.031), turn=16, up=24, firm=0.03, side=0.0),
+    "pumpShotgun": dict(curls=TUCKED, touch=LOOSE, lean=18, web=(-0.015, 0.036), trigger=(0.066, 0.032), frame=(0.088, 0.070, 0.026), thumb=(0.046, 0.052, -0.027), turn=16, up=24, firm=0.03, side=0.0),
+    "autoShotgun": dict(curls=TUCKED, touch=LOOSE, lean=20, web=(-0.015, 0.036), trigger=(0.069, 0.033), frame=(0.088, 0.072, 0.028), thumb=(0.046, 0.052, -0.027), turn=16, up=24, firm=0.03, side=0.0),
     "rocketLauncher": dict(lean=14, web=(-0.022, 0.032), trigger=(0.045, 0.030), frame=(0.078, 0.048, 0.034), thumb=(0.036, 0.034, -0.026), turn=20, up=40, firm=0.03, side=0.0),
 }
 # A pistol's support hand: the way its fingers and knuckles run, where the middle of its palm goes, and its thumb's end.
@@ -482,6 +504,7 @@ SUPPORT = {
 # the fingers up its right side and the thumb forward along its left.
 SUPPORT |= {n: dict(x=x, across=z) for n, x, z in (("rifle", 0.295, 0), ("carbine", 0.28, 0), ("smg", 0.27, 0), ("marksman", 0.28, -0.005), ("machineGun", 0.37, -0.024),
                                                    ("fal", 0.36, 0), ("fifty", 0.35, 0), ("pumpShotgun", 0.3786, 0), ("autoShotgun", 0.37, 0))}
+SUPPORT["rifle"]["firm"] = SUPPORT["carbine"]["firm"] = 0.07
 SUPPORT["machineGun"]["far"] = SUPPORT["pumpShotgun"]["far"] = 0      # (the bipod's leg; the short pump)
 # (Closed round the launcher's upright foregrip.)
 SUPPORT["rocketLauncher"] = dict(fingers=(0.72, 0.16, 0.67), thumb=(-0.12, 1, -0.10), palm=(0.200, 0.004, -0.018), tip=(0.232, 0.040, 0.004), x=0.207,
@@ -510,7 +533,8 @@ def cradle(g, tris):
     # (Further out the arm is straighter, and the hand turns with it.)
     far = g.get("far", min(max((g["x"] - 0.28) / 0.08, 0), 1))
     return dict(fingers=(0.42 + 0.22 * far, 0.16, 0.89 - 0.15 * far), thumb=(0.85 - 0.12 * far, 0.25, -0.42 - 0.2 * far), palm=(g["x"], low, g["across"] - 0.006),
-                tip=(g["x"] + 0.045, low + 0.024, left - 0.009), curls={"Index": (50, 55, 30), "Middle": (56, 60, 32), "Ring": (58, 62, 34), "Pinky": (56, 60, 34)}, firm=0.16) | g
+                tip=(g["x"] + 0.074, low + 0.024, left - 0.008), curls={"Index": (56, 62, 34), "Middle": (64, 68, 38), "Ring": (66, 72, 40), "Pinky": (66, 72, 40)},
+                touch={"palm": 1.6, "Middle1": 1.0, "Middle3": 1.6, "Ring1": 1.0, "Ring3": 1.6, "Pinky3": 1.4, "Thumb2": 0.8, "Thumb3": 1.6}, firm=0.16) | g
 
 
 def right_dirs(g):
@@ -530,7 +554,7 @@ def fit_right(hand, solid, g):
     best = None
     for bend in (0.0, 0.35, -0.35):
         fit = Fit(hand, solid, base, at, web=web, webfirm=(0.6, 1.4, 0.35), curls={"Index": (15, 42, 22), **g.get("curls", {})},
-                  tip=[("Index", trig, 130), ("Thumb", np.array(g["thumb"]), 45)], touch={"Index1": 0.2, "Index2": 0, "Index3": 0.3, "web": 2.5, "heel": 2.0, **g.get("touch", {})}, turnfirm=g.get("firm", 0.12))
+                  tip=[("Index", trig, 130), ("Thumb", np.array(g["thumb"]), 28)] + [(k, np.array(v), 45) for k, v in g.get("round", {}).items()], touch={"Index1": 0.2, "Index2": 0, "Index3": 0.3, "web": 2.5, "heel": 2.0, **g.get("touch", {})}, turnfirm=g.get("firm", 0.12))
         x = fit.mean.copy()
         x[22:25] += bend * hand.curl
         x = fit.clear(x)
@@ -557,7 +581,7 @@ def fit_support(hand, solid, g):
     out = base @ hand.palm
     middle = 0.055 * hand.along + 0.018 * hand.palm
     at = np.array(g["palm"]) - base @ middle
-    tips = [("Thumb", np.array(g["tip"]), 60)]
+    tips = [("Thumb", np.array(g["tip"]), 36)]
     if "index" in g:
         tips.append(("Index", np.array(g["index"]), 40))
     best = None
@@ -595,12 +619,26 @@ def report(name, hand, x, base, solid):
         worst = min(deep, key=deep.get)
         out.append(f"   {SKINS[s]:10} palm {r['palm']:.1f} heel {r['heel']:.1f} " + " ".join(f"{f[:2]} " + "/".join(f"{r[f + str(k)]:.0f}" for k in (1, 2, 3)) for f in FINGERS) + f" thumb {r['Thumb3']:.0f}  deepest {worst} {deep[worst]:.1f}")
     a = np.degrees(x[6:22]).round().astype(int).reshape(4, 4)
-    print(f"{name}: turned {np.degrees(x[3:6]).round(1)}, fingers {a.tolist()}, thumb {x[22:25].round(2)} {np.degrees(x[25:]).round()}")
+    print(f"{name}: turned {np.degrees(x[3:6]).round(1)}, fingers {a.tolist()}, thumb {x[22:25].round(2)} {np.degrees(x[25:]).round()}, its joints {hand.thumb(x)[0].round().astype(int).tolist()}")
     print("\n".join(out))
 
 
-def hold(hand, x, base, off=None):
+def swap(G, hand, other):
+    """A hand's joints as the other hand has them, mirrored across the gun."""
+    M = np.diag([1.0, 1, -1])
+    out = G.copy()
+    for i in range(len(G)):
+        out[i][:3, :3] = M @ G[i][:3, :3] @ np.linalg.inv(hand.B[i][:3, :3]) @ M @ other.B[i][:3, :3]
+        out[i][:3, 3] = M @ G[i][:3, 3]
+    return out
+
+
+def hold(hand, x, base, off=None, swapped=None):
+    """What the game reads. `swapped`: for that hand instead, the same hold mirrored."""
     G = hand.pose(x, base)[0]
+    if swapped:
+        G = swap(G, hand, swapped)
+        hand = swapped
     def turns(G):
         return {hand.names[i]: quat(G[0 if (i - 1) % 3 == 0 else i - 1][:3, :3].T @ G[i][:3, :3]) for i in range(1, 16)}
     out = {"wrist": [round(float(v), 5) for v in G[0][:3, 3]], "turn": quat(G[0][:3, :3]), "fingers": turns(G)}
@@ -638,7 +676,8 @@ def main():
     info = json.load(open(os.path.join(a.dump, "info.json")))
     right, left = Hand(info, a.dump, False, SKINS), Hand(info, a.dump, True, SKINS)
     made = json.load(open(a.out)) if os.path.exists(a.out) else {"guns": {}}
-    for name in (a.guns.split(",") if a.guns else GUNS):
+    names = a.guns.split(",") if a.guns else list(GUNS)
+    for name in names:
         g = GUNS[name]
         tris = np.fromfile(os.path.join(a.dump, f"gun_{name}.f32"), np.float32).reshape(-1, 3)
         solid = Solid(tris, *box({k: v for k, v in g.items() if k == "at"}), cache=os.path.join(a.dump, f"gun_{name}.npy"), hollow=True)
@@ -655,6 +694,9 @@ def main():
         print(f"{name} support hand, cost {cost:.2f}")
         report(name, left, y, lbase, both)
         made["guns"][name] = {"right": hold(right, x, base, off), "left": hold(left, y, lbase)}
+        if "x" not in sup:
+            # (A sidearm on its own in the left hand, as the anti-mech suit has it.)
+            made["guns"][name]["other"] = hold(right, x, base, swapped=left)
         if a.look:
             os.makedirs(a.look, exist_ok=True)
             aside = dict(centre=(0.02 + sup.get("x", 0) * 0.55, 0.03 if "x" in sup else 0, 0), scale=1700 if "x" in sup else 3000)
@@ -664,7 +706,7 @@ def main():
             look(os.path.join(a.look, f"{name}_r.png"), [(tris, (120, 125, 130)), (world(right, off, base, 1)[0], (235, 170, 120))], centre=(0.02 + g.get("at", 0), 0, 0))
             if "x" in sup:
                 look(os.path.join(a.look, f"{name}_l.png"), [(tris, (120, 125, 130)), (world(left, y, lbase, 1)[0], (120, 170, 235))], centre=(sup["x"], 0.05, 0))
-    done = {n: made["guns"][n] for n in (a.guns.split(",") if a.guns else GUNS)}
+    done = {n: made["guns"][n] for n in names}
     made = json.load(open(a.out)) if os.path.exists(a.out) else made
     made["guns"].update(done)
     with open(a.out, "w") as f:

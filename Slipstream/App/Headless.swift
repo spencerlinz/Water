@@ -761,6 +761,31 @@ enum Headless {
         shot("free_start")
         presenter.flyFreeCamera(look: float2(0, -0.5), move: float3(0, 1, -1), fast: true, dt: 0.6)
         shot("free_flown")
+        // Watching a teammate with each gun: in the warehouse's shade, or on Foundry by site A's furnace, beside its glow.
+        presenter.spectateMode = .firstPerson
+        let furnace = mapArgument == .foundry
+        if furnace, let bare = game.soldiers.first(where: { $0.team == game.player.team && !$0.isPlayer }) {
+            // (Someone with bare arms, whose skin the light falls on.)
+            for s in game.soldiers where s.team == game.player.team && s !== bare && !s.isPlayer { s.alive = false }
+            bare.alive = true
+            bare.health = 100
+            game.characterIDs[bare.id] = "sable"
+        }
+        for (name, kind) in HandCheck.guns where kind != .frag {
+            presenter.buildFrame(frame, dt: 1 / 60)
+            guard let s = presenter.spectated, s.alive else { break }
+            s.give(kind)
+            s.slot = Soldier.slot(for: kind)
+            s.pos = furnace ? float3(-20.3, 0, 28.7) : float3(-35.5, 0, -9.5)
+            s.pos.y = game.world.groundHeight(at: s.pos + float3(0, 2, 0))
+            if furnace { s.yaw = 1.866 }
+            s.vel = .zero
+            s.pitch = 0
+            s.drawT = 0
+            s.reloadT = 0
+            for _ in 0..<90 { presenter.buildFrame(frame, dt: 1 / 60) }
+            shot((furnace ? "furnace_" : "shade_") + name)
+        }
     }
 
     /// A real round fought through to its end, then the cards at each stage of coming in, overlay and all. Also what

@@ -305,7 +305,7 @@ final class Presenter {
         didSet { if spectateMode != oldValue { freeCameraPlaced = false } }
     }
     private(set) var spectateStatus = SpectateStatus()
-    private var spectated: Soldier?
+    private(set) var spectated: Soldier?
     /// How long the dead look out of their own eyes as they fall, before anything else can be watched.
     static let deathOrbitTime: Float = Game.deathWatch
     /// Watching a pilot over the shoulder: how much further back than their own view of their mech.

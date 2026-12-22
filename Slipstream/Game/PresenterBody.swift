@@ -1161,8 +1161,8 @@ extension Presenter {
                     toward(shoulders + chest.act(float3(0.19, -0.27, 0.13)), q, e)
                 case 2:
                     // (The elbow bent and the muzzle no steeper than the wrist can hold it.)
-                    let q = chest * about(0.08, 0.42, 0.15)
-                    toward(shoulders + chest.act(float3(0.245, -0.11, 0.19)), q, e * (1 - 0.8 * b.move))
+                    let q = chest * about(-0.25, 0.35, 0.1)
+                    toward(shoulders + chest.act(float3(0.22, -0.12, 0.24)), q, e * (1 - 0.8 * b.move))
                     leftFree = e * (1 - b.move)
                 default:
                     let q = chest * about(0.72, -0.72, 0.1)

@@ -186,7 +186,7 @@ enum HandCheck {
 
     static let guns: [(String, WeaponKind)] = [("pistol", .pistol), ("deagle", .heavyPistol), ("howdah", .pistolShotgun), ("ak", .rifle), ("m4", .carbine), ("mp5", .smg),
                                                ("m249", .machineGun), ("fal", .fal), ("marksman", .marksman), ("fifty", .fifty), ("pump", .pumpShotgun),
-                                               ("auto12", .autoShotgun), ("rocket", .rocketLauncher)]
+                                               ("auto12", .autoShotgun), ("rocket", .rocketLauncher), ("frag", .frag)]
 
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -225,8 +225,14 @@ enum HandCheck {
                     } else {
                         s = Soldier(id: 900, name: "", team: .attackers, isPlayer: false)
                     }
-                    s.give(kind)
-                    s.slot = Soldier.slot(for: kind)
+                    if kind == .frag {
+                        s.give(.pistol)
+                        s.grenades = 1
+                        s.grenadeInHand = 1
+                    } else {
+                        s.give(kind)
+                        s.slot = Soldier.slot(for: kind)
+                    }
                     s.drawT = 0
                     s.pos = spot
                     s.yaw = .pi

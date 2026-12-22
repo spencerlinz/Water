@@ -139,7 +139,7 @@ static float3 towerSeen(float3 p, float3 n, float px, constant float4 *row, floa
 
 // What is in a pane that gives back direction `R` at `P`: on the best steps the towers round it, each where it stands
 // (`seen`: `TowerLook.reflected`), the street and the low roofs under them; on the lower ones a skyline made up as it goes,
-// at two distances, so that it still slides across a face as one walks by. The rest is sky.
+// a street away, so that it still slides across a face as one walks by. The rest is sky.
 static float3 towerEnv(float3 P, float3 R, float lod, float px, float ground, thread const TowerLight &l, constant float4 *seen,
                        constant FrameUniforms &frame, texture2d<float> sky) {
     float flat = max(length(R.xz), 1e-3);
@@ -197,22 +197,20 @@ static float3 towerEnv(float3 P, float3 R, float lod, float px, float ground, th
     }
     float2 d = R.xz / flat;
     float3 c = towerSky(R, lod, frame, sky);
-    for (int k = 1; k >= 0; --k) {
-        float dist = k == 0 ? 70.0 : 190.0, size = k == 0 ? 34.0 : 41.0;
-        float2 q = P.xz + d * dist;
-        float2 cell = floor(q / size);
-        float h = towerHash(cell.x, cell.y, float(k));
-        float y = P.y + R.y / flat * dist - ground;
-        float top = h < 0.4 ? 8.0 + 20.0 * h : 30.0 + 105.0 * (h - 0.4) * h * 1.6;
-        if (y > top) continue;
-        float2 at = fract(q / size);
-        float tone = 0.55 + 0.7 * fract(h * 17.0) + (at.x > at.y ? 0.25 : 0.0);
-        float rows = towerPulse(y, 0.0, 1.3, 3.7, dist * 0.004);
-        float3 b = float3(0.30, 0.31, 0.33) * tone * mix(0.6, 1.2, rows) * (l.front + l.open * 0.08);
-        if (l.cl > 0.0) b += float3(1.0, 0.8, 0.55) * (l.cl * 0.2 * (1.0 - rows) * step(towerHash(floor(y / 3.7), cell.x, cell.y + floor(at.x * 6.0) * 7.0), 0.25));
-        if (y < 0.0) b = street * (l.open * 0.1 + l.over * 0.7);
-        c = mix(b, frame.fogColor, 1.0 - exp(-dist * max(frame.fogDensity, frame.heightFog.x)));
-    }
+    float dist = 70.0, size = 34.0;
+    float2 q = P.xz + d * dist;
+    float2 cell = floor(q / size);
+    float h = towerHash(cell.x, cell.y, 0.0);
+    float y = P.y + R.y / flat * dist - ground;
+    float top = h < 0.4 ? 8.0 + 20.0 * h : 30.0 + 105.0 * (h - 0.4) * h * 1.6;
+    if (y > top) return c;
+    float2 at = fract(q / size);
+    float tone = 0.55 + 0.7 * fract(h * 17.0) + (at.x > at.y ? 0.25 : 0.0);
+    float rows = towerPulse(y, 0.0, 1.3, 3.7, dist * 0.004);
+    float3 b = float3(0.30, 0.31, 0.33) * tone * mix(0.6, 1.2, rows) * (l.front + l.open * 0.08);
+    if (l.cl > 0.0) b += float3(1.0, 0.8, 0.55) * (l.cl * 0.2 * (1.0 - rows) * step(towerHash(floor(y / 3.7), cell.x, cell.y + floor(at.x * 6.0) * 7.0), 0.25));
+    if (y < 0.0) b = street * (l.open * 0.1 + l.over * 0.7);
+    c = mix(b, frame.fogColor, 1.0 - exp(-dist * max(frame.fogDensity, frame.heightFog.x)));
     return c;
 }
 
@@ -362,6 +360,8 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
         D.grid = float4(2.2, H, 0.0, 0.0);
     }
     float3 right = normalize(float3(Ng.z, 0.0, -Ng.x)), up = cross(Ng, right);
+    // The best two steps: rooms with things in them, the towers round about in the glass, dirt, what throws shade on what.
+    bool fine = frame.gfx.x > 2.5;
     float3 toCam = frame.cameraPos - in.world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
@@ -376,7 +376,7 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
     l.open = frame.sunColor;
     l.sun = l.L.z > 0.0 ? frame.sunColor * shadowAt(in.world, Ng, frame.sunDir, camDist, frame, shadowMap) : float3(0.0);
     l.front = skyAmbient(Ng, sky) * frame.ambient * in.ao;
-    l.under = skyAmbient(float3(0.0, -1.0, 0.0), sky) * frame.ambient * in.ao;
+    l.under = fine ? skyAmbient(float3(0.0, -1.0, 0.0), sky) * frame.ambient * in.ao : l.front * 0.6;
     l.over = l.front * 1.35;
     l.cl = frame.weather.z;
     float wet = 1.0 - 0.38 * frame.weather.x;
@@ -385,7 +385,7 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
     uint mat = in.info & 0xFFu, tint = (in.info >> 8) & 0xFFu;
     float2 tuv = float2(uv.x, -uv.y) * city.mat[mat].x;
     float3 panel = towerPanel(tuv, mat, tint, albedoArr) * wet;
-    float3 Np = camDist < 160.0 ? perturb(Ng, in.world, tuv, normalArr.sample(linearRepeat, tuv, mat).xyz * 2.0 - 1.0, 0.9) : Ng;
+    float3 Np = fine && camDist < 160.0 ? perturb(Ng, in.world, tuv, normalArr.sample(linearRepeat, tuv, mat).xyz * 2.0 - 1.0, 0.9) : Ng;
     float3 metal = D.metal.rgb * wet;
     bool stoneTop = D.metal.w > 0.5;
 
@@ -419,8 +419,6 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
 
     float3 col = 0.0;
     float left = 1.0, stone = 0.0;
-    // The best two steps: rooms with things in them, the towers round about in the glass, dirt.
-    bool fine = frame.gfx.x > 2.5;
     float depth = max(D.line.y, max(D.line.w, D.band.y));
     // How far the sun's light goes across and down for each metre in: what stands out throws its shadow that far.
     float2 slant = l.L.z > 0.03 ? clamp(l.L.xy / l.L.z, -7.0, 7.0) : float2(0.0);
@@ -475,7 +473,8 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
             float g = min(1.0 - f, slope.y > 0.0 ? towerPulse(yc, -lip, 0.0, fl, wv) : towerPulse(yc, b, b + lip, fl, wv));
             // In the shadow of the piers and the fins that stand out past it.
             float dark = 0.0;
-            if (D.line.z > 0.0 && D.line.w > d) {
+            if (!fine) {
+            } else if (D.line.z > 0.0 && D.line.w > d) {
                 float r = (D.line.w - d) * slant.x, xb = x + (depth - d) * slope.x;
                 dark = towerPulse(xb, -D.line.z * 0.5 - max(r, 0.0), D.line.z * 0.5 + max(-r, 0.0), s * per, wu);
             } else if (D.line.y > d) {
@@ -508,8 +507,8 @@ static float4 towerShade(CityOut in, constant FrameUniforms &frame, constant Cit
         // How much of a pane, a room and a floor can still be told apart.
         float paneK = saturate(1.5 - 1.9 * max(wu / s, wv / fl)), floorK = saturate(1.5 - 1.6 * wv / fl);
         // What stands out in front of it shades it.
-        float dark = towerPulse(xg, -D.line.x * 0.5 - max(D.line.y * slant.x, 0.0), D.line.x * 0.5 + max(-D.line.y * slant.x, 0.0), s, wu);
-        if (D.line.z > 0.0) dark = max(dark, towerPulse(xg, -D.line.z * 0.5 - max(D.line.w * slant.x, 0.0), D.line.z * 0.5 + max(-D.line.w * slant.x, 0.0), s * per, wu));
+        float dark = fine ? towerPulse(xg, -D.line.x * 0.5 - max(D.line.y * slant.x, 0.0), D.line.x * 0.5 + max(-D.line.y * slant.x, 0.0), s, wu) : 0.0;
+        if (fine && D.line.z > 0.0) dark = max(dark, towerPulse(xg, -D.line.z * 0.5 - max(D.line.w * slant.x, 0.0), D.line.z * 0.5 + max(-D.line.w * slant.x, 0.0), s * per, wu));
         dark = max(dark, towerPulse(yg, -min(D.band.y * max(slant.y, 0.0), fl), D.band.x, fl, wv));
         float3 sun = l.sun * (1.0 - dark);
         float ph = towerHash(i, j, seed), ph2 = towerHash(i + 31.0, j, seed + 3.0);
@@ -684,7 +683,7 @@ static float4 towerWindows(CityOut in, float3 Ng, uint fac, uint mat, constant F
     float u = in.uv.x, v = in.uv.y, hw = in.facade.x, H = in.facade.y;
     float wu = clamp(fwidth(u), 1e-3, 40.0), wv = clamp(fwidth(v), 1e-3, 40.0);
     // Dirt splashed up from the ground, and run down from the parapet and the sills.
-    float grime = (1.0 - smoothstep(0.0, 1.6, v)) * 0.2 + 0.14 * (1.0 - smoothstep(0.1, 1.8, H - v)) * smoothstep(0.3, 0.8, holeNoise(float2(u * 2.0, 1.0)));
+    float grime = (1.0 - smoothstep(0.0, 1.6, v)) * 0.2 + 0.14 * (1.0 - smoothstep(0.1, 1.8, H - v)) * (frame.gfx.x > 2.5 ? smoothstep(0.3, 0.8, holeNoise(float2(u * 2.0, 1.0))) : 0.5);
     float k = round(u / sp), f = floor(v / fh);
     bool there = ww > 0.0 && abs(k * sp) + ww * 0.5 <= hw - fb.z && f >= 0.0 && f * fh + head <= H - fb.w;
     if (!there) {
@@ -711,10 +710,11 @@ static float4 towerWindows(CityOut in, float3 Ng, uint fac, uint mat, constant F
     albedo = mix(albedo * (1.0 - grime), float3(0.52, 0.50, 0.46), ledge * 0.8);
     albedo *= 1.0 - 0.4 * shed;
     if (opening < 0.003) return 0.0;
+    bool fine = frame.gfx.x > 2.5;
 
     float3 front = skyAmbient(Ng, sky) * frame.ambient * in.ao;
     float facingSun = dot(Ng, frame.sunDir);
-    float3 sun = facingSun > 0.0 ? frame.sunColor * (facingSun / M_PI_F * (frame.gfx.x > 2.5 ? shadowAt(in.world, Ng, frame.sunDir, camDist, frame, shadowMap) : 0.6)) : float3(0.0);
+    float3 sun = facingSun > 0.0 ? frame.sunColor * (facingSun / M_PI_F * (fine ? shadowAt(in.world, Ng, frame.sunDir, camDist, frame, shadowMap) : 0.6)) : float3(0.0);
     float building = floor(hw * 7.0) + float(mat) * 17.0 + float(fac >> 4) * 5.0;
     bool homes = (fac & 15u) == 4u || (fac & 15u) == 7u;
     float row = f;
@@ -722,7 +722,7 @@ static float4 towerWindows(CityOut in, float3 Ng, uint fac, uint mat, constant F
     float K = saturate(1.6 - 1.9 * max(wu / sp, wv / fh));
 
     // What shows in the panes: the sky and the roofs across the way, over a dim room, a blind part way down in some.
-    float3 N = normalize(Ng + (right * (h - 0.5) + float3(0.0, h2 - 0.5, 0.0)) * (0.02 * K));
+    float3 N = fine ? normalize(Ng + (right * (h - 0.5) + float3(0.0, h2 - 0.5, 0.0)) * (0.02 * K)) : Ng;
     float3 R = reflect(-V, N);
     float F = 0.055 + 0.945 * pow(1.0 - saturate(dot(N, V)), 5.0);
     float3 env = towerSky(R, 1.0 + 2.0 * (1.0 - K), frame, sky);

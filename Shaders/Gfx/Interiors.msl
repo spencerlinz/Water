@@ -893,6 +893,12 @@ static bool roomThing(float3 world, float3 Ng, float2 uv, float2 dux, float2 duy
         slope *= 1.0 - far;
         metal = 0.0;
         specular = books ? 0.5 : 0.9;
+    } else if (known && what == 1u && r.h > r.H - 0.3 && (side ? size.y < 0.15 : Ng.y < 0.0)) {
+        // Panels up on the ceiling: white, as it is.
+        albedo = float3(0.76, 0.75, 0.72);
+        rough = 0.85;
+        metal = 0.0;
+        specular = 0.5;
     } else if (as < 0) {
         return false;
     } else if (as < 2) {
@@ -916,8 +922,6 @@ static bool roomThing(float3 world, float3 Ng, float2 uv, float2 dux, float2 duy
     } else {
         float3 tone = mat == 11u ? float3(0.60, 0.555, 0.46) : (mat == 23u ? float3(0.52, 0.515, 0.48) : (mat == 19u ? float3(0.24, 0.062, 0.03) : float3(0.40, 0.33, 0.22)));
         albedo = tone * dye * (0.97 + 0.06 * weatherNoise(uv * 2.3));
-        // (Panels up on the ceiling: white, as it is.)
-        if (r.h > r.H - 0.3) albedo = mix(float3(0.78, 0.77, 0.74), albedo, 0.12);
         rough = 0.48;
         metal = 0.0;
         specular = 0.9;

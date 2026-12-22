@@ -134,6 +134,7 @@ fragment float4 light_blur_fs(SkyOut in [[stage_in]], texture2d<float> src [[tex
 fragment float4 light_apply_fs(SkyOut in [[stage_in]],
                                float4 dst [[color(0)]],
                                constant LightPassUniforms &lp [[buffer(1)]],
+                               constant FrameUniforms &frame [[buffer(2)]],
                                texture2d<float> light [[texture(0)]],
                                texture2d<float> depth [[texture(1)]],
                                texture2d<float> smoke [[texture(2)]]) {
@@ -171,6 +172,15 @@ fragment float4 light_apply_fs(SkyOut in [[stage_in]],
     float ao = mix(1.0, l.x, lp.look.w * clear);
     float contact = mix(1.0, l.y, clear);
     float share = saturate(dst.a);
+    if (contact < 0.999 && d <= 0.55) {
+        // What isn't ambient is the sun's and the haze's in front of it, and the haze has no shadow on it here.
+        const float3 l3 = float3(0.3, 0.6, 0.1);
+        float4 at = frame.invViewProj * float4(in.ndc.xy, d, 1.0);
+        float3 world = at.xyz / at.w;
+        float haze = dot(frame.fogColor, l3) * fogAmount(world, distance(world, frame.cameraPos), frame);
+        float rest = dot(dst.rgb, l3) * (1.0 - share);
+        contact = mix(1.0, contact, saturate((rest - haze) / max(rest, 1e-5)));
+    }
     // Light off pale and coloured things finds its way back into a corner, tinted by them.
     float top = max(max(dst.r, dst.g), max(dst.b, 1e-4));
     float3 a = dst.rgb / top * 0.5;

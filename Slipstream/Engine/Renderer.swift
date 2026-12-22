@@ -1624,7 +1624,7 @@ final class Renderer {
         // Without ambient occlusion its strength is 0: the composite leaves it out, whatever `aoBlur` holds.
         // (`LightField` lays its own over the scene here, on the light it belongs to; then the composite has none to add.)
         if quality.ambientOcclusion, light?.encodeOcclusion(cb, scene: hdr, depth: depth, smoke: smokeDrawn ? smokeCover : noSmoke, post: post, view: view, near: near,
-                                                             sunDir: sunDirection, sunColor: uniforms.sunColor, strength: Swift.min(f.aoStrength * 1.25, 1), step: quality.step) == true {
+                                                             sunDir: sunDirection, sunColor: uniforms.sunColor, strength: Swift.min(f.aoStrength * 1.25, 1), step: quality.step, frame: uniforms) == true {
             post.aoStrength = 0
         } else if quality.ambientOcclusion {
             fullscreen(aoRaw, pSSAO, texel: float2(1 / Float(depth.width), 1 / Float(depth.height))) { $0.setFragmentTexture(depth, index: 0) }

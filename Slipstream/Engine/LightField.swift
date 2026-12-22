@@ -136,7 +136,7 @@ final class LightField {
         // What a whole sky gives is less than these pictures' brightest part makes it look, and a camera out in it is set
         // for it: any day's sky is raised, most under a bright sun (see `sun`), so shade keeps its colours. Night's isn't.
         let day = simd_clamp((dot(u.sunColor, float3(0.3, 0.6, 0.1)) - 0.3) / 1.5, 0, 1)
-        let gain = 1.1 + 0.75 * simd_clamp((skyUp - 0.02) / 0.08, 0, 1) + 0.25 * day
+        let gain = 1.25 + 0.6 * simd_clamp((skyUp - 0.02) / 0.08, 0, 1) + 0.25 * day
         withUnsafeMutableBytes(of: &u.skySH) { $0.copyBytes(from: skyPacked.map { $0 * gain }.withUnsafeBytes { Array($0) }) }
         let up = Swift.max(u.sunDir.y, 0)
         u.groundSun = float4(LightField.groundAlbedo * u.sunColor * (up / .pi), sunlitGround)
@@ -303,7 +303,7 @@ final class LightField {
 
     /// Occlusion and contact shadows from the scene's depth, laid over the scene. False if it could not (the old way then).
     func encodeOcclusion(_ cb: MTLCommandBuffer, scene: MTLTexture, depth: MTLTexture, smoke: MTLTexture, post: PostUniforms,
-                         view: float4x4, near: Float, sunDir: float3, sunColor: float3, strength: Float, step: Int) -> Bool {
+                         view: float4x4, near: Float, sunDir: float3, sunColor: float3, strength: Float, step: Int, frame: FrameUniforms) -> Bool {
         guard let pAO, let pBlur, let pApply, strength > 0 else { return false }
         let w = Swift.max(scene.width / 2, 1), h = Swift.max(scene.height / 2, 1)
         if raw?.width != w || raw?.height != h {
@@ -316,7 +316,7 @@ final class LightField {
         guard let raw, let smooth else { return false }
         var post = post
         post.texel = float2(1 / Float(depth.width), 1 / Float(depth.height))
-        var u = LightPassUniforms()
+        var u = LightPassUniforms(), frame = frame
         u.lens = float4(near, post.proj.columns.0.x, post.proj.columns.1.y, 0)
         u.size = float4(Float(depth.width), Float(depth.height), 1 / Float(depth.width), 1 / Float(depth.height))
         let s = view * float4(sunDir, 0)
@@ -334,6 +334,7 @@ final class LightField {
             e.setRenderPipelineState(p)
             e.setFragmentBytes(&post, length: MemoryLayout<PostUniforms>.stride, index: 0)
             e.setFragmentBytes(&u, length: MemoryLayout<LightPassUniforms>.stride, index: 1)
+            if p === pApply { e.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 2) }
             for (i, t) in textures.enumerated() { e.setFragmentTexture(t, index: i) }
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             e.endEncoding()

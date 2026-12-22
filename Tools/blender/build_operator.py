@@ -856,6 +856,7 @@ SLEEVE_END = -0.048       # where the sleeve stops, past the wrist along the for
 ROLLED_END = -0.150       # and where a rolled one does
 TROUSER_END = 0.205       # and the trouser leg, above the floor: inside the top of the boot
 ARMHOLE = -0.028          # where the sleeve is set in, along the upper arm from the shoulder joint
+SHOULDER_IN = 0.013        # how far the cap of the shoulder is taken in
 SIDE_SEAM = -0.004        # the plane the front and back of the shirt are joined in
 
 
@@ -941,11 +942,73 @@ class Sewing:
         self.seam(d, along, fold=0.0, rows=(0.003,), on=smooth(0.006, 0.004, np.abs(d)))
 
 
+def set_shoulders(shirt, arms):
+    """Weights the shirt round each shoulder so that the arm turns inside it. As fitted, half of the arm's turn reached
+    in along the collarbone to the neck: with the arms hung the yoke rose into a hump, and with them raised it sank."""
+    me = shirt.data
+    co = coords(me)
+    groups = {g.name: g for g in shirt.vertex_groups}
+    for side, limb in arms.items():
+        arm = groups[f"{PREFIX}{side}Arm"]
+        shoulder, chest = groups[f"{PREFIX}{side}Shoulder"], groups[PREFIX + "Spine2"]
+        near = np.flatnonzero(((co[:, 0] > 0) == (side == "Left")) & (np.abs(co[:, 0]) > 0.03))
+        s, _, _ = limb.coords(co[near])
+        joint = limb.joints[0]
+        axis = (limb.joints[1] - joint) / np.linalg.norm(limb.joints[1] - joint)
+        off = co[near] - joint - np.outer(s, axis)
+        up = np.array([0.0, 0.0, 1.0]) - axis[2] * axis
+        top = np.clip(off @ (up / np.linalg.norm(up)) / np.maximum(np.linalg.norm(off, axis=1), 1e-6), 0, 1)
+        most = smooth(-0.095 + 0.04 * top, 0.048, s)
+        for i, cap in zip(near, most):
+            if cap >= 1:
+                continue
+            mix = {g.group: g.weight for g in me.vertices[int(i)].groups}
+            a, total = mix.get(arm.index, 0.0), sum(mix.values())
+            if total <= 0 or a <= cap * total:
+                continue
+            spare = a - cap * total
+            i = [int(i)]
+            arm.add(i, cap * total, "REPLACE")
+            shoulder.add(i, mix.get(shoulder.index, 0.0) + 0.65 * spare, "REPLACE")
+            chest.add(i, mix.get(chest.index, 0.0) + 0.35 * spare, "REPLACE")
+
+
+def over_boots(trousers, boot_top):
+    """Stands the end of each trouser leg off the boot under it all round, so that no boot top comes through the cloth.
+    (The boots are still to be thickened, by up to 11 mm: `boots`.)"""
+    boot = next(o for o in C.rig.children if "shoes" in o.name)
+    verts = coords(boot.data)
+    tree = BVHTree.FromPolygons([tuple(v) for v in verts.tolist()], [tuple(q.vertices) for q in boot.data.polygons])
+    me = trousers.data
+    co = coords(me).astype(np.float64)
+    for left in (True, False):
+        shaft = verts[((verts[:, 0] > 0) == left) & (verts[:, 2] > boot_top - 0.012)].mean(axis=0)
+        for i in np.flatnonzero(((co[:, 0] > 0) == left) & (co[:, 2] < boot_top + 0.03)):
+            p = co[i]
+            away = np.array([p[0] - shaft[0], p[1] - shaft[1], 0.0])
+            r = np.linalg.norm(away)
+            away /= max(r, 1e-6)
+            centre = np.array([shaft[0], shaft[1], min(p[2], boot_top - 0.002)])
+            hit = tree.ray_cast(Vector((centre + away * 0.2).tolist()), Vector((-away).tolist()), 0.2)
+            if hit[0] is None:
+                continue
+            boot_r = np.linalg.norm(np.array(hit[0])[:2] - shaft[:2])
+            short = boot_r + 0.0155 - r
+            if short > 0:
+                co[i] += away * short * float(smooth(boot_top + 0.03, boot_top + 0.004, p[2]))
+    me.vertices.foreach_set("co", co.astype(np.float32).ravel())
+    me.update()
+
+
 def uniform(atlas):
     """The combat shirt and trousers: the body's fitted surface, smoothed twice, hung loose with folds, cut into the
     panels a real one is sewn from, each laid out flat on its own, with seams painted where they join."""
+    global TROUSER_END
     arms, legs = limbs()
     spine, neck, hips = bone("Spine"), bone("Neck"), bone("Hips")
+    # The boots are as tall as the feet they were fitted to: the trouser leg always comes down over their tops.
+    boot_top = float(coords(next(o for o in C.rig.children if "shoes" in o.name).data)[:, 2].max())
+    TROUSER_END = min(0.205, boot_top - 0.026)
     waist = spine.z - 0.02
     crotch = min(bone("LeftUpLeg").z, bone("RightUpLeg").z) - 0.105
     X0 = lambda p: p[:, 0] > 0
@@ -999,6 +1062,7 @@ def uniform(atlas):
     bs.push_out(trousers, 0.006)
     for ob in (shirt, trousers):
         fp.subdivide(ob, 2)
+    set_shoulders(shirt, arms)
 
     # Cloth hangs: loose on the limbs, folds where they bend, gathered where it is fastened.
     def shirt_hang(p, n):
@@ -1008,14 +1072,21 @@ def uniform(atlas):
             mine = (X0(p) == (side == "Left")) & (np.abs(p[:, 0]) > 0.16)
             if not mine.any():
                 continue
-            s, theta, _ = limb.coords(p[mine])
-            on = smooth(-0.03, 0.06, s)
-            loose = 0.011 * smooth(0.0, 0.12, s) * (1 - (0.35 if rolled else 0.7) * smooth(sleeve_stop - 0.085, sleeve_stop - 0.012, s))
+            s, theta, radius = limb.coords(p[mine])
+            # Only the sleeve: the side of the chest under the arm is as near the arm as this, and is not loose.
+            edge = smooth(0.16, 0.2, np.abs(p[mine][:, 0]))
+            on = smooth(-0.03, 0.06, s) * smooth(0.112, 0.09, radius) * edge
+            # Close on the upper arm, fuller toward the elbow, where a sleeve has to give.
+            loose = (0.006 + 0.005 * smooth(limb.upper - 0.09, limb.upper + 0.02, s)) * smooth(0.0, 0.12, s) * (1 - (0.35 if rolled else 0.7) * smooth(sleeve_stop - 0.085, sleeve_stop - 0.012, s))
+            # The body is built broad for a man who stands with his arms out: with them hung, the cap of the shoulder
+            # stood proud of the arm like a pad. It is taken in over the top and the outside.
+            outside = smooth(-0.35, 0.55, n[mine][:, 2] * 0.75 + np.abs(n[mine][:, 0]) * 0.65)
+            loose = loose - SHOULDER_IN * outside * edge * smooth(-0.075, 0.015, s) * smooth(0.19, 0.07, s)
             crook = np.exp(-((s - limb.upper) / 0.055) ** 2)
             gather = np.exp(-((s - (sleeve_stop - 0.05)) / 0.05) ** 2)
             big = limb.folds(s, theta, 0.052, 1.3 * k)
             small = limb.folds(s, theta * 2, 0.021, 2.1 + k)
-            out[mine] = on * (loose + (0.0018 + 0.0055 * crook + 0.0038 * gather) * big + 0.0011 * small * (0.35 + crook + gather))
+            out[mine] = on * (np.where(loose < 0, 0, loose) + (0.0018 + 0.0055 * crook + 0.0038 * gather) * big + 0.0011 * small * (0.35 + crook + gather)) + np.minimum(loose, 0)
         trunk = np.abs(p[:, 0]) < 0.2
         ang = np.arctan2(p[trunk, 1], p[trunk, 0])
         bunch = np.maximum(0, np.sin(2 * np.pi * p[trunk, 2] / 0.024 + 2.2 * np.sin(3 * ang))) ** 1.5
@@ -1047,6 +1118,7 @@ def uniform(atlas):
         return out.astype(np.float32)
     fp.displace(shirt, shirt_hang)
     fp.displace(trousers, trouser_hang)
+    over_boots(trousers, boot_top)
 
     # Panels, each laid flat. The shirt: two sleeves, set in at the shoulder, and a front and a back joined down the
     # sides and over the shoulders. The trousers: a left and a right half, each one piece from waist to hem, joined

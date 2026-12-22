@@ -225,10 +225,7 @@ typedef struct {
     matrix_float4x4 vmProj;      // the first-person gun's projection, to find its pixels' positions for AO
     matrix_float4x4 vmInvProj;
     vector_float2 texel;
-    float exposure;
-    float vignette;
     vector_float4 flash; // rgb colour, a amount (full-screen tint)
-    float bloomStrength;
     float aoStrength;
     float damage;  // red edge amount
     float voidLook; // seen from a RAIJIN's void (Game/MechRaijin.swift): 0 not, 1 wholly
@@ -237,4 +234,11 @@ typedef struct {
     vector_float4 sightA;
     vector_float4 sightB;
     vector_float4 sight;
+    // The picture's own chain (`PostChain`, Shaders/Gfx/Post.msl). `reproject`: from a point on the picture and its depth
+    // to where it was in the last frame. `jitter`: xy how far this frame is shifted, pixels right and down; z the least
+    // share of it in the gathered picture; w 1 if there is a last frame. `lens`: x which of `pictureLooks` it is taken
+    // with, y the seed of this frame's dither, z, w unused.
+    matrix_float4x4 reproject;
+    vector_float4 jitter;
+    vector_float4 lens;
 } PostUniforms;

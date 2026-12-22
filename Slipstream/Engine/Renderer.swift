@@ -203,7 +203,7 @@ final class Renderer {
     /// PHASM's cloak (`cloak_fs`), and the lit body faded over it as it goes or comes back (blended by the encoder's
     /// blend colour's alpha).
     private var pCloak, pSceneFade: MTLRenderPipelineState?
-    private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage, pUIIcon: MTLRenderPipelineState!
+    private var pSSAO, pSSAOBlur, pUI, pUIImage, pUIIcon: MTLRenderPipelineState!
     /// The people a digital sight picks out, drawn again into `sightMask` (`drawSightMarks`).
     private var pSightMark, pSightMarkDQ: MTLRenderPipelineState!
     /// Smoke grenades' clouds, ray-marched over the scene (`Shaders/Smoke.msl`), and the cube of noise they billow by,
@@ -218,7 +218,8 @@ final class Renderer {
     /// Copies of the scene under the water, made before the water is drawn, for it to see through and reflect.
     private var hdrCopy: MTLTexture!
     private var depthCopy: MTLTexture!
-    private var ldr: MTLTexture!
+    /// The way from the scene's light to `final`: exposure, bloom, the film curve, anti-aliasing (`PostChain`).
+    private var postChain: PostChain!
     private(set) var final: MTLTexture!
     private var aoRaw: MTLTexture!
     private var aoBlur: MTLTexture!
@@ -230,7 +231,6 @@ final class Renderer {
     private var smokeCover: MTLTexture!
     private var noSmoke: MTLTexture!
     private var pSmokeApply: MTLRenderPipelineState?
-    private var bloom: [MTLTexture] = []
     private var targetSize = (w: 0, h: 0)
     private var waterSpray: [ParticleVertex] = []
     private static let portraitSize = 1200
@@ -408,20 +408,7 @@ final class Renderer {
         pShadowSkinDQ = make("shadow_skin_dq_vs", nil, color: nil, depth: true)
         pSSAO = make("fullscreen_vs", "ssao_fs", color: .r8Unorm, depth: false)
         pSSAOBlur = make("fullscreen_vs", "ssao_blur_fs", color: .r8Unorm, depth: false)
-        pBloomDown = make("fullscreen_vs", "bloom_down_fs", color: .rg11b10Float, depth: false)
-        // Upsampling accumulates additively into the next larger mip.
-        do {
-            let d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = fn("fullscreen_vs")
-            d.fragmentFunction = fn("bloom_up_fs")
-            d.colorAttachments[0].pixelFormat = .rg11b10Float
-            d.colorAttachments[0].isBlendingEnabled = true
-            d.colorAttachments[0].sourceRGBBlendFactor = .one
-            d.colorAttachments[0].destinationRGBBlendFactor = .one
-            pBloomUp = try? device.makeRenderPipelineState(descriptor: d)
-        }
-        pComposite = make("fullscreen_vs", "composite_fs", color: .rgba8Unorm, depth: false)
-        pFXAA = make("fullscreen_vs", "fxaa_fs", color: .bgra8Unorm, depth: false)
+        postChain = PostChain(device: device, library: lib)
         pUI = make("ui_vs", "ui_fs", color: .bgra8Unorm, depth: false, blend: true)
         pUIImage = make("ui_vs", "ui_image_fs", color: .bgra8Unorm, depth: false, blend: true)
         pUIIcon = make("ui_vs", "ui_icon_fs", color: .bgra8Unorm, depth: false, blend: true)
@@ -450,12 +437,13 @@ final class Renderer {
             if pSmoke == nil || pSmokeNoise == nil || pSmokeApply == nil { print("Smoke pipelines failed: smoke is not drawn") }
         }
         return pUIImage != nil && pUIIcon != nil && pSightMark != nil && pSightMarkDQ != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
-            && pSSAO != nil && pSSAOBlur != nil && pBloomDown != nil && pBloomUp != nil && pComposite != nil && pFXAA != nil && pUI != nil
+            && pSSAO != nil && pSSAOBlur != nil && postChain != nil && pUI != nil
     }
 
     /// Lighting for the current map, and how much of the world the wide shadow cascade must cover.
     func apply(environment e: MapEnvironment, area: AABB) {
         environment = e
+        postChain.cut()
         sunDirection = normalize(e.sunDirection)
         skyTexture = textures.load(AssetPath.root.appendingPathComponent("textures/\(e.skyFile)"), srgb: true)
         mapCenter = float3((area.min.x + area.max.x) * 0.5, 0, (area.min.z + area.max.z) * 0.5)
@@ -501,7 +489,6 @@ final class Renderer {
         depth = tex(.depth32Float, w, h)
         hdrCopy = tex(.rgba16Float, w, h)
         depthCopy = tex(.depth32Float, w, h)
-        ldr = tex(.rgba8Unorm, w, h)
         final = tex(.bgra8Unorm, width, height, shared: true)
         sightMask = tex(.rg8Unorm, w, h)
         smokeHalf = tex(.rgba16Float, Swift.max(w / 2, 1), Swift.max(h / 2, 1))
@@ -514,13 +501,6 @@ final class Renderer {
         }
         aoRaw = tex(.r8Unorm, w / 2, h / 2)
         aoBlur = tex(.r8Unorm, w / 2, h / 2)
-        bloom.removeAll()
-        var bw = w / 2, bh = h / 2
-        for _ in 0..<5 {
-            bloom.append(tex(.rg11b10Float, Swift.max(bw, 2), Swift.max(bh, 2)))
-            bw /= 2
-            bh /= 2
-        }
     }
 
     // MARK: portraits
@@ -955,6 +935,12 @@ final class Renderer {
         let near: Float = 0.05
         let proj = float4x4.perspective(fovY: f.fovY, aspect: aspect, near: near)
         let viewProj = proj * view
+        let vmProj = float4x4.perspective(fovY: f.vmFovY, aspect: aspect, near: 0.02)
+        // z' = 0.45 z + 0.55 w, so everything lands in the depth range [0.55, 1].
+        let squeeze = float4x4(columns: (float4(1, 0, 0, 0), float4(0, 1, 0, 0), float4(0, 0, 0.45, 0), float4(0, 0, 0.55, 1)))
+        // This frame drawn a fraction of a pixel to one side, to gather its edges from many (`PostChain`).
+        let shifted = postChain.begin(f, width: hdr.width, height: hdr.height, view: view, proj: proj, gunProj: squeeze * vmProj, forward: forward, step: quality.step)
+        var glints: [(buffer: MTLBuffer, offset: Int, count: Int, gun: Bool)] = []
 
         var c0 = cascadeMatrix(center: f.eye + float3(forward.x, 0, forward.z) * 12, radius: 30)
         var c1 = cascadeMatrix(center: mapCenter, radius: mapRadius)
@@ -984,9 +970,9 @@ final class Renderer {
         let vmShadow = viewModelShadowMatrix(f, forward: forward)
 
         var uniforms = FrameUniforms()
-        uniforms.viewProj = viewProj
+        uniforms.viewProj = shifted * viewProj
         uniforms.view = view
-        uniforms.invViewProj = viewProj.inverse
+        uniforms.invViewProj = (shifted * viewProj).inverse
         uniforms.shadow = (c0, c1)
         uniforms.vmShadow = vmShadow
         uniforms.cameraPos = f.eye
@@ -1410,12 +1396,14 @@ final class Renderer {
             enc.setVertexBuffer(b, offset: o, index: 0)
             enc.setFragmentTexture(textures.white, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: f.particles.count)
+            glints.append((b, o, f.particles.count, false))
         }
         if worldStream != nil && !waterSpray.isEmpty {
             let (b, o) = upload(waterSpray)
             enc.setVertexBuffer(b, offset: o, index: 0)
             enc.setFragmentTexture(textures.white, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: waterSpray.count)
+            glints.append((b, o, waterSpray.count, false))
         }
 
         // Smoke grenades' clouds (`Shaders/Smoke.msl`), over all of that and under the gun in hand: a pass of their own
@@ -1477,10 +1465,7 @@ final class Renderer {
 
         // First-person weapon: its own FOV, with depth squeezed in front of the world.
         var vmUniforms = uniforms
-        let vmProj = float4x4.perspective(fovY: f.vmFovY, aspect: aspect, near: 0.02)
-        // z' = 0.45 z + 0.55 w, so everything lands in the depth range [0.55, 1].
-        let squeeze = float4x4(columns: (float4(1, 0, 0, 0), float4(0, 1, 0, 0), float4(0, 0, 0.45, 0), float4(0, 0, 0.55, 1)))
-        vmUniforms.viewProj = squeeze * vmProj * view
+        vmUniforms.viewProj = shifted * squeeze * vmProj * view
         enc.setVertexBytes(&vmUniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         enc.setFragmentBytes(&vmUniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         enc.setDepthStencilState(dsWrite)
@@ -1496,8 +1481,13 @@ final class Renderer {
             enc.setVertexBuffer(b, offset: o, index: 0)
             enc.setFragmentTexture(textures.white, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: f.vmParticles.count)
+            glints.append((b, o, f.vmParticles.count, true))
         }
         enc.endEncoding()
+
+        postChain.encodeVelocity(cb, depth: depth, scene: uniforms.viewProj, gun: vmUniforms.viewProj, palettes: skinBuffers, gunPalettes: vmSkinBuffers,
+                                 upload: { $0.dualQuaternion ? self.upload(Renderer.dualQuaternions($0.palette)) : self.upload($0.palette) },
+                                 glints: glints, seen: { self.sphereVisible($0, radius: $1, view: view, cosCone: cosCone) })
 
         // A digital sight's screen: who is in it ---------------------------------------
         let sightQuad = drawSightMarks(f, cb, uniforms: &uniforms, viewProj: viewProj, vmViewProj: vmProj * view, proj: proj, buffers: skinBuffers)
@@ -1508,10 +1498,7 @@ final class Renderer {
         post.invProj = proj.inverse
         post.vmProj = vmProj
         post.vmInvProj = vmProj.inverse
-        post.exposure = f.exposure
-        post.vignette = 0.45
         post.flash = f.flash
-        post.bloomStrength = 0.32
         post.aoStrength = quality.ambientOcclusion ? f.aoStrength : 0
         post.damage = f.damage
         post.voidLook = f.voidLook
@@ -1542,33 +1529,8 @@ final class Renderer {
             fullscreen(aoBlur, pSSAOBlur, texel: float2(1 / Float(aoRaw.width), 1 / Float(aoRaw.height))) { $0.setFragmentTexture(aoRaw, index: 0) }
         }
 
-        var source: MTLTexture = hdr
-        for (i, level) in bloom.enumerated() {
-            var threshold: Float = i == 0 ? 1.2 : 0
-            let src = source
-            fullscreen(level, pBloomDown, texel: float2(1 / Float(src.width), 1 / Float(src.height))) {
-                $0.setFragmentBytes(&threshold, length: 4, index: 1)
-                $0.setFragmentTexture(src, index: 0)
-            }
-            source = level
-        }
-        for i in stride(from: bloom.count - 1, to: 0, by: -1) {
-            let src = bloom[i]
-            fullscreen(bloom[i - 1], pBloomUp, load: .load, texel: float2(1 / Float(src.width), 1 / Float(src.height))) {
-                $0.setFragmentTexture(src, index: 0)
-            }
-        }
-        fullscreen(ldr, pComposite, texel: float2(1 / Float(hdr.width), 1 / Float(hdr.height))) {
-            $0.setFragmentTexture(hdr, index: 0)
-            $0.setFragmentTexture(aoBlur, index: 1)
-            $0.setFragmentTexture(bloom[0], index: 2)
-            $0.setFragmentTexture(sightMask, index: 3)
-            $0.setFragmentTexture(depth, index: 4)
-            $0.setFragmentTexture(smokeDrawn ? smokeCover : noSmoke, index: 5)
-        }
-        fullscreen(final, pFXAA, texel: float2(1 / Float(ldr.width), 1 / Float(ldr.height))) {
-            $0.setFragmentTexture(ldr, index: 0)
-        }
+        postChain.encode(cb, f, environment: environment, post: post, scene: hdr, depth: depth, ao: aoBlur, smokeCover: smokeDrawn ? smokeCover : noSmoke,
+                         sightMask: sightMask, out: final)
 
         renderPortraits(f.portraits, into: cb)
         renderShowcases(f.showcases, into: cb)
@@ -1693,6 +1655,7 @@ final class Renderer {
 
     /// Copies the finished frame into a drawable.
     func present(_ cb: MTLCommandBuffer, to drawable: CAMetalDrawable) {
+        postChain.live = true
         if let blit = cb.makeBlitCommandEncoder() {
             if drawable.texture.width == final.width && drawable.texture.height == final.height {
                 blit.copy(from: final, to: drawable.texture)

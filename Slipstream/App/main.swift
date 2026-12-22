@@ -630,6 +630,10 @@ if let i = arguments.firstIndex(of: "--facade-shots"), i + 1 < arguments.count {
     FacadeShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--motion-shots"), i + 1 < arguments.count {
+    MotionShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--weather-shots"), i + 1 < arguments.count {
     WeatherShots.run(directory: arguments[i + 1])
     exit(0)

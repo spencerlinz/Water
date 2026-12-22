@@ -259,7 +259,7 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
     n.xyz += (near.gbr - 0.5) * 0.18 + (tiny - 0.5) * 0.16;
 
     float w[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-    bool outside = false;
+    bool outside = false, mown = false;
     float brake = 0.0;
     if (fixed != 255u) {
         groundPalette(fixed, 1.0, n, Ng.y, w);
@@ -313,6 +313,7 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
                 // Nothing but paving round here: a strip of it run up a rock face, or a verge narrower than a square.
                 groundPalette(3u, 1.0, n, Ng.y, w);
             } else {
+                mown = share[12] > share[0];
                 for (; seen != 0u; seen &= seen - 1u) {
                     uint t = ctz(seen);
                     groundPalette(t, share[t] / total, n, Ng.y, w);
@@ -422,8 +423,13 @@ static GroundSurface naturalGround(float3 world, float3 dpx, float3 dpy, float3 
                           : groundTap(l, p.xz * s, dpx.xz * s, dpy.xz * s, pick, float2(1.0), fine, ga, gb);
             grads[k] = groundGrad(taps[k].n, float3(1, 0, 0), float3(0, 0, 1));
         }
+        // Blades scatter light every way: dry, no grass shines like a floor under a low sun. (Rain gives it a shine of its own.)
+        if (l == GL_TURF || l == GL_DRY) taps[k].rough = 1.0;
         if (l == GL_TURF) {
             taps[k].c *= city.turf;
+            if (fixed == 255u) taps[k].c = grassFloor(mown ? 12u : 0u, p.xz, taps[k].c, !low && camDist < 150.0);    // the blades' own colour
+        } else if (l == GL_DRY && fixed == 255u) {
+            taps[k].c = grassFloor(1u, p.xz, taps[k].c * city.dry, !low && camDist < 150.0);
         } else if (l == GL_DRY) {
             // Straw, and green still at the root in the hollows.
             taps[k].c *= city.dry * mix(float3(0.88, 0.90, 0.84), float3(0.71, 0.76, 0.60), smoothstep(0.42, 0.70, mid.b * 0.6 + near.g * 0.4));

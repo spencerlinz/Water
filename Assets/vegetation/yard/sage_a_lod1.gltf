@@ -1,0 +1,169 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream vegetation tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "sage_a_lod1"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "_AO": 3,
+      "_WIND": 4
+     },
+     "indices": 5,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "yard",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.6,
+    "baseColorTexture": {
+     "index": 0
+    }
+   },
+   "extras": {
+    "kind": "leaf",
+    "roughness": 0.6,
+    "translucency": 0.45,
+    "alphaCutoff": 0.42
+   },
+   "normalTexture": {
+    "index": 1
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.42
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  }
+ ],
+ "images": [
+  {
+   "uri": "../textures/leaf_yard_diff.png"
+  },
+  {
+   "uri": "../textures/leaf_yard_nor.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 119136,
+   "uri": "sage_a_lod1.bin"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 25344,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25344,
+   "byteLength": 25344,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 50688,
+   "byteLength": 16896,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 67584,
+   "byteLength": 8448,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 76032,
+   "byteLength": 25344,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 101376,
+   "byteLength": 17760,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2112,
+   "type": "VEC3",
+   "min": [
+    -1.9407553672790527,
+    0.05532185733318329,
+    -1.753556251525879
+   ],
+   "max": [
+    1.8056648969650269,
+    2.5583558082580566,
+    1.749900460243225
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2112,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2112,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2112,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2112,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5125,
+   "count": 4440,
+   "type": "SCALAR"
+  }
+ ]
+}

@@ -1504,6 +1504,7 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
 // Gfx/Towers.msl: the windows of the buildings seen from afar.
 static float4 towerWindows(CityOut in, float3 Ng, uint fac, uint mat, constant FrameUniforms &frame, constant CityUniforms &city,
                            texture2d<float> sky, depth2d_array<float> shadowMap, thread float3 &albedo);
+#include "Gfx/GrassGround.msl"
 #include "Gfx/Ground.msl"
 #include "Gfx/Walls.msl"
 
@@ -1553,6 +1554,7 @@ fragment float4 city_holes_fs(CityOut in [[stage_in]],
     return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, wallTex, soot);
 }
 
+#include "Gfx/LeafSkin.msl"
 static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
@@ -1619,6 +1621,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
     } else if (style != 0u && side) {
         windows = towerWindows(in, Ng, fac, mat, frame, city, sky, shadowMap, albedo) * (1.0 - soot);
     }
+    if (style == 0u && mat == 2u) leafSkin(albedo, N, rough, occl, specular, in.world, Ng, tint, frame);   // hedges, bushes
     if (style == 0u) wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     if (soot > 0.0) {
         scorch(albedo, rough, specular, soot);
@@ -1771,6 +1774,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            depth2d_array<float> shadowMap [[texture(4)]],
                            texture2d<float> cover [[texture(6)]],
                            texture2d<float> waterLevels [[texture(8)]],
+                           texture2d<float> grassField [[texture(14)]],
                            texture2d_array<float> groundA [[texture(20)]],
                            texture2d_array<float> groundB [[texture(21)]],
                            texture2d<float> groundNoise [[texture(22)]]) {
@@ -1838,6 +1842,7 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
         s.arm.r = mix(s.arm.r, g.occl, wild);
         rough = mix(rough, g.rough, wild);
         N = normalize(mix(N, g.N, wild));
+        if (!beyond) grassUnder(s.albedo, s.arm, wild, in.world, frame, city, grassField);
     }
     if (beyond) {
         // Gfx/FarGround.msl: over the ground's own grain, fields, woods and suburbs to the horizon.

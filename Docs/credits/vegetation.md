@@ -49,3 +49,10 @@ fan palm is now our own model, but what is bumped into and shot of it is still t
 
 The species mix in the city (live oak 11,800, cedar elm 8,800, pecan 4,250, crepe myrtle 3,800, Ashe juniper 1,760)
 follows the City of Austin's public tree inventory as given in the brief for this work.
+
+## Made here
+
+The grass, wildflowers, reeds, weeds, fallen leaves and the leaves on hedges are drawn by `Slipstream/Engine/Grass.swift`,
+`Slipstream/Engine/Plants.swift` and `Shaders/Gfx/` with no scans; the yard shrubs in `Assets/vegetation/yard/`, with
+`leaf_yard_diff.png`, `leaf_yard_nor.jpg` and `leaf_agave_diff.jpg`, are made by `Tools/build_yard_shrubs.py`. Original
+work, CC0.

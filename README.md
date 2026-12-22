@@ -1120,10 +1120,18 @@ sequence, so the rest of the city is built exactly as before.
   trunks as they were before the trees were made anew (`Tools/freeze_trunks.py`), and the team maps' simple models are
   still in `Assets/models/` for theirs. New trunks are wrapped round the same lines.
 - **Shrubs, weeds and flowers**: Poly Haven's shrubs, weeds and dandelions (`Tools/build_veg_scans.py`, decimated
-  by Blender, two levels each) and a generated yard shrub, scattered from the cover map: along house foundations, at
-  park edges and roadsides, under trees and on the forest floor (about 120,000, visual only).
-- **Grass**: cards round the camera, on grass, dry grass and turf only and never where anything is built (a mask made
-  from the city's boxes at launch), thinning and shrinking into the ground by 46 m.
+  by Blender, two levels each) and the yards' own yaupon, Texas sage, rosemary, lantana, century plants and sotol
+  (`Tools/build_yard_shrubs.py`), scattered from the cover map: along house foundations, at park edges and roadsides,
+  under trees and on the forest floor (about 140,000, visual only).
+- **Grass**: drawn blade by blade round the camera (`Engine/Grass.swift`, `Shaders/Gfx/Grass.msl`), each blade placed
+  by the GPU from its 4 m tile and its number: lawns, mown fields, meadows gone to seed and dry bunch grass, on grass
+  only and never where anything is built (a mask made from the city's boxes at launch). Fewer and wider blades are
+  drawn further off and on the slider's lower steps, so it hides as much on every step; it sinks into the ground by
+  50 m, and the ground is painted from the same colour (`Shaders/Gfx/GrassGround.msl`), so there is no edge. Clipped
+  hedges and round bushes built of boxes and domes grow leaves the same way (`Leaves.msl`, `LeafSkin.msl`).
+- **Small things** (`Engine/Plants.swift`): bluebonnets, paintbrush, Indian blanket and daisies in drifts, reeds and
+  sedge on the banks, weeds at the foot of walls and in the paving, fallen leaves, acorns, twigs and pebbles, worked out
+  a tile at a time as the camera comes near.
 - **Limestone**: Poly Haven's layered rock face, made pale, closed into whole rocks (no cut face or open back) laid on
   their flattest side, and textured by position with a tiling limestone, as ledges down Mount Bonnell's flanks, the
   greenbelt's and Hill Country's slopes, and as the boulders, drawn out to 1 km.

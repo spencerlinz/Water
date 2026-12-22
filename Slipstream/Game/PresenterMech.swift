@@ -31,6 +31,8 @@ struct MechLook {
     /// What its upgrades' marks put on it, by the part they hang on, and what hangs on none (`MechMarkLooks.swift`).
     var hung: [String: [Fitting]] = [:]
     var loose: [String: Fitting] = [:]
+    /// Rails, rungs, cable and stowage on its own parts, by part (`Tools/gfx/make_mech_kits.py`): only to be seen.
+    var kits: [String: Part] = [:]
 
     /// The parts each kind can't be drawn without.
     static func needed(_ kind: Mech.Kind) -> [String] {
@@ -96,6 +98,13 @@ struct MechLook {
         }
         var look = MechLook(parts: parts)
         (look.hung, look.loose) = fittings(models, kind)
+        if let data = try? Data(contentsOf: AssetPath.root.appendingPathComponent("models/mech_kits.json")),
+           let kits = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] {
+            for (name, p) in list {
+                guard let base = parts[name], let kit = kits[p.model], let model = kit["model"] as? String, let at = vec(kit["at"]) else { continue }
+                look.kits[name] = Part(model: models.model(model), pivot: base.pivot - at, points: [:])
+            }
+        }
         // The sword is the first mech's alone.
         guard kind == .standard else { return look }
         let swordFile = AssetPath.root.appendingPathComponent("models/mech_sword.json")
@@ -181,6 +190,11 @@ extension Presenter {
     /// one (`mechShowcaseItems`).
     func addMech(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, baked: float4, right: float3, up: float3) {
         if skipMech == m.id { return }
+        let first = f.items.count
+        defer {
+            dressMech(f, m, from: first)
+            addMechHurt(f, m, p, right: right, up: up)
+        }
         // Bought and coming down out of the sky: its hidden bubble where struck, its rockets (`PresenterSkyDrop.swift`).
         if m.skyH > 0 && !m.landed { addSkyDrop(f, m, right: right, up: up) }
         // Hit: a moment's glint of hot metal.

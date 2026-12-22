@@ -25,7 +25,7 @@ import simd
 // enemies come in or squadmates near it are hurt.
 //
 // Bots also buy squadmates back: the richest of a squad goes to a station once one is out. With enemy mechs about and
-// $15,000, a bot buys the anti-mech suit instead of a mech, and fights in it (`Bot.swift`): the uzi at people, the
+// $15,000, a bot buys the anti-mech suit instead of a mech, and fights in it (`Bot.swift`): its own gun at people, the
 // rocket pistol and the grapple at mechs.
 
 /// What a bot piloting a mech is up to.

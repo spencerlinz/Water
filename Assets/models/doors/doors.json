@@ -1,0 +1,746 @@
+{
+ "styles": [
+  {
+   "name": "shop_timber",
+   "near": {
+    "solid": [
+     0,
+     19326
+    ],
+    "glass": [
+     19326,
+     66
+    ],
+    "baseVertex": 0,
+    "vertices": 7968
+   },
+   "far": {
+    "solid": [
+     19392,
+     2382
+    ],
+    "glass": [
+     21774,
+     66
+    ],
+    "baseVertex": 7968,
+    "vertices": 1356
+   },
+   "block": {
+    "solid": [
+     21840,
+     456
+    ],
+    "glass": [
+     22296,
+     18
+    ],
+    "baseVertex": 9324,
+    "vertices": 316
+   },
+   "lamps": [
+    [
+     -1.14,
+     1.98,
+     0.15,
+     1.0
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.705,
+   "hz": -0.205,
+   "y0": 0.07,
+   "y1": 2.08,
+   "thick": 0.046,
+   "widthA": 0.703,
+   "widthB": 0.703,
+   "timber": true,
+   "glazedA": [
+    [
+     0.105,
+     0.598,
+     0.9,
+     1.965
+    ]
+   ],
+   "glazedB": [
+    [
+     0.105,
+     0.598,
+     0.9,
+     1.965
+    ]
+   ]
+  },
+  {
+   "name": "bar_timber",
+   "near": {
+    "solid": [
+     22314,
+     27930
+    ],
+    "glass": [
+     50244,
+     270
+    ],
+    "baseVertex": 9640,
+    "vertices": 10500
+   },
+   "far": {
+    "solid": [
+     50514,
+     4206
+    ],
+    "glass": [
+     54720,
+     102
+    ],
+    "baseVertex": 20140,
+    "vertices": 1744
+   },
+   "block": {
+    "solid": [
+     54822,
+     456
+    ],
+    "glass": [
+     55278,
+     18
+    ],
+    "baseVertex": 21884,
+    "vertices": 316
+   },
+   "lamps": [
+    [
+     -1.12,
+     1.98,
+     0.16,
+     1.1
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.705,
+   "hz": -0.205,
+   "y0": 0.07,
+   "y1": 2.08,
+   "thick": 0.05,
+   "widthA": 0.703,
+   "widthB": 0.703,
+   "timber": true,
+   "glazedA": [
+    [
+     0.2096,
+     0.4934,
+     1.3781,
+     1.6619
+    ]
+   ],
+   "glazedB": [
+    [
+     0.2096,
+     0.4934,
+     1.3781,
+     1.6619
+    ]
+   ]
+  },
+  {
+   "name": "lobby_glass",
+   "near": {
+    "solid": [
+     55296,
+     6540
+    ],
+    "glass": [
+     61836,
+     210
+    ],
+    "baseVertex": 22200,
+    "vertices": 2590
+   },
+   "far": {
+    "solid": [
+     62046,
+     1272
+    ],
+    "glass": [
+     63318,
+     66
+    ],
+    "baseVertex": 24790,
+    "vertices": 766
+   },
+   "block": {
+    "solid": [
+     63384,
+     456
+    ],
+    "glass": [
+     63840,
+     18
+    ],
+    "baseVertex": 25556,
+    "vertices": 316
+   },
+   "lamps": [
+    [
+     -1.0,
+     1.85,
+     0.152,
+     0.7
+    ],
+    [
+     1.0,
+     1.85,
+     0.152,
+     0.7
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.735,
+   "hz": -0.15,
+   "y0": 0.02,
+   "y1": 2.09,
+   "thick": 0.044,
+   "widthA": 0.733,
+   "widthB": 0.733,
+   "timber": false,
+   "glazedA": [
+    [
+     0.058,
+     0.675,
+     0.27,
+     2.01
+    ]
+   ],
+   "glazedB": [
+    [
+     0.058,
+     0.675,
+     0.27,
+     2.01
+    ]
+   ]
+  },
+  {
+   "name": "house_front",
+   "near": {
+    "solid": [
+     63858,
+     24324
+    ],
+    "glass": [
+     88182,
+     54
+    ],
+    "baseVertex": 25872,
+    "vertices": 9690
+   },
+   "far": {
+    "solid": [
+     88236,
+     3228
+    ],
+    "glass": [
+     91464,
+     54
+    ],
+    "baseVertex": 35562,
+    "vertices": 1756
+   },
+   "block": {
+    "solid": [
+     91518,
+     396
+    ],
+    "glass": [
+     91914,
+     12
+    ],
+    "baseVertex": 37318,
+    "vertices": 272
+   },
+   "lamps": [
+    [
+     1.17,
+     1.94,
+     0.15,
+     1.0
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.735,
+   "hz": -0.15,
+   "y0": 0.03,
+   "y1": 2.09,
+   "thick": 0.046,
+   "widthA": 0.9021,
+   "widthB": 0.5639,
+   "timber": true,
+   "glazedA": [
+    [
+     0.115,
+     0.4035,
+     1.69,
+     1.965
+    ],
+    [
+     0.4985,
+     0.7871,
+     1.69,
+     1.965
+    ]
+   ],
+   "glazedB": []
+  },
+  {
+   "name": "house_craftsman",
+   "near": {
+    "solid": [
+     91926,
+     19974
+    ],
+    "glass": [
+     111900,
+     66
+    ],
+    "baseVertex": 37590,
+    "vertices": 8132
+   },
+   "far": {
+    "solid": [
+     111966,
+     2442
+    ],
+    "glass": [
+     114408,
+     66
+    ],
+    "baseVertex": 45722,
+    "vertices": 1370
+   },
+   "block": {
+    "solid": [
+     114474,
+     456
+    ],
+    "glass": [
+     114930,
+     18
+    ],
+    "baseVertex": 47092,
+    "vertices": 316
+   },
+   "lamps": [
+    [
+     -1.19,
+     1.94,
+     0.15,
+     1.05
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.735,
+   "hz": -0.15,
+   "y0": 0.03,
+   "y1": 2.09,
+   "thick": 0.046,
+   "widthA": 0.9021,
+   "widthB": 0.5639,
+   "timber": true,
+   "glazedA": [
+    [
+     0.115,
+     0.7871,
+     1.56,
+     1.96
+    ]
+   ],
+   "glazedB": [
+    [
+     0.115,
+     0.4489,
+     1.56,
+     1.96
+    ]
+   ]
+  },
+  {
+   "name": "apartment",
+   "near": {
+    "solid": [
+     114948,
+     26964
+    ],
+    "glass": [
+     141912,
+     60
+    ],
+    "baseVertex": 47408,
+    "vertices": 9222
+   },
+   "far": {
+    "solid": [
+     141972,
+     2808
+    ],
+    "glass": [
+     144780,
+     60
+    ],
+    "baseVertex": 56630,
+    "vertices": 1362
+   },
+   "block": {
+    "solid": [
+     144840,
+     456
+    ],
+    "glass": [
+     145296,
+     18
+    ],
+    "baseVertex": 57992,
+    "vertices": 316
+   },
+   "lamps": [
+    [
+     -1.3,
+     1.98,
+     0.16,
+     1.15
+    ],
+    [
+     1.3,
+     1.98,
+     0.16,
+     1.15
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.735,
+   "hz": -0.15,
+   "y0": 0.02,
+   "y1": 2.085,
+   "thick": 0.05,
+   "widthA": 0.733,
+   "widthB": 0.733,
+   "timber": true,
+   "glazedA": [
+    [
+     0.1,
+     0.633,
+     0.92,
+     1.965
+    ]
+   ],
+   "glazedB": [
+    [
+     0.1,
+     0.633,
+     0.92,
+     1.965
+    ]
+   ]
+  },
+  {
+   "name": "steel_service",
+   "near": {
+    "solid": [
+     145314,
+     17130
+    ],
+    "glass": [
+     162444,
+     36
+    ],
+    "baseVertex": 58308,
+    "vertices": 6690
+   },
+   "far": {
+    "solid": [
+     162480,
+     1662
+    ],
+    "glass": [
+     164142,
+     36
+    ],
+    "baseVertex": 64998,
+    "vertices": 980
+   },
+   "block": {
+    "solid": [
+     164178,
+     372
+    ],
+    "glass": [
+     164550,
+     12
+    ],
+    "baseVertex": 65978,
+    "vertices": 256
+   },
+   "lamps": [
+    [
+     0.0,
+     2.8,
+     0.15,
+     1.2
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.735,
+   "hz": -0.15,
+   "y0": 0.02,
+   "y1": 2.09,
+   "thick": 0.046,
+   "widthA": 0.733,
+   "widthB": 0.733,
+   "timber": false,
+   "glazedA": [
+    [
+     0.433,
+     0.583,
+     1.28,
+     1.88
+    ]
+   ],
+   "glazedB": []
+  },
+  {
+   "name": "yard",
+   "near": {
+    "solid": [
+     164562,
+     22452
+    ],
+    "glass": [
+     187014,
+     24
+    ],
+    "baseVertex": 66234,
+    "vertices": 8957
+   },
+   "far": {
+    "solid": [
+     187038,
+     1572
+    ],
+    "glass": [
+     188610,
+     24
+    ],
+    "baseVertex": 75191,
+    "vertices": 849
+   },
+   "block": {
+    "solid": [
+     188634,
+     252
+    ],
+    "glass": [
+     188886,
+     0
+    ],
+    "baseVertex": 76040,
+    "vertices": 168
+   },
+   "lamps": [
+    [
+     1.22,
+     2.18,
+     0.12,
+     1.2
+    ]
+   ],
+   "inner": 0,
+   "hx": 0.7,
+   "hz": -0.275,
+   "y0": 0.08,
+   "y1": 2.4,
+   "thick": 0.05,
+   "widthA": 0.698,
+   "widthB": 0.698,
+   "timber": false,
+   "glazedA": [],
+   "glazedB": []
+  },
+  {
+   "name": "inner_panel",
+   "near": {
+    "solid": [
+     188886,
+     15108
+    ],
+    "glass": [
+     203994,
+     0
+    ],
+    "baseVertex": 76208,
+    "vertices": 6292
+   },
+   "far": {
+    "solid": [
+     203994,
+     1584
+    ],
+    "glass": [
+     205578,
+     0
+    ],
+    "baseVertex": 82500,
+    "vertices": 840
+   },
+   "block": {
+    "solid": [
+     205578,
+     180
+    ],
+    "glass": [
+     205758,
+     0
+    ],
+    "baseVertex": 83340,
+    "vertices": 120
+   },
+   "lamps": [],
+   "inner": 1,
+   "hx": 0.7,
+   "hz": 0.0,
+   "y0": 0.012,
+   "y1": 2.135,
+   "thick": 0.04,
+   "widthA": 0.81,
+   "widthB": 0.586,
+   "timber": true,
+   "glazedA": [],
+   "glazedB": []
+  },
+  {
+   "name": "inner_veneer",
+   "near": {
+    "solid": [
+     205758,
+     13464
+    ],
+    "glass": [
+     219222,
+     12
+    ],
+    "baseVertex": 83460,
+    "vertices": 5438
+   },
+   "far": {
+    "solid": [
+     219234,
+     960
+    ],
+    "glass": [
+     220194,
+     12
+    ],
+    "baseVertex": 88898,
+    "vertices": 476
+   },
+   "block": {
+    "solid": [
+     220206,
+     264
+    ],
+    "glass": [
+     220470,
+     6
+    ],
+    "baseVertex": 89374,
+    "vertices": 180
+   },
+   "lamps": [],
+   "inner": 1,
+   "hx": 0.7,
+   "hz": 0.0,
+   "y0": 0.012,
+   "y1": 2.135,
+   "thick": 0.044,
+   "widthA": 0.81,
+   "widthB": 0.586,
+   "timber": true,
+   "glazedA": [
+    [
+     0.54,
+     0.67,
+     1.06,
+     1.95
+    ]
+   ],
+   "glazedB": []
+  },
+  {
+   "name": "inner_swing",
+   "near": {
+    "solid": [
+     220476,
+     14484
+    ],
+    "glass": [
+     234960,
+     228
+    ],
+    "baseVertex": 89554,
+    "vertices": 5298
+   },
+   "far": {
+    "solid": [
+     235188,
+     2136
+    ],
+    "glass": [
+     237324,
+     84
+    ],
+    "baseVertex": 94852,
+    "vertices": 818
+   },
+   "block": {
+    "solid": [
+     237408,
+     348
+    ],
+    "glass": [
+     237756,
+     12
+    ],
+    "baseVertex": 95670,
+    "vertices": 240
+   },
+   "lamps": [],
+   "inner": 1,
+   "hx": 0.7,
+   "hz": 0.0,
+   "y0": 0.03,
+   "y1": 2.1,
+   "thick": 0.04,
+   "widthA": 0.698,
+   "widthB": 0.698,
+   "timber": true,
+   "glazedA": [
+    [
+     0.2286,
+     0.4694,
+     1.4296,
+     1.6704
+    ]
+   ],
+   "glazedB": [
+    [
+     0.2286,
+     0.4694,
+     1.4296,
+     1.6704
+    ]
+   ]
+  }
+ ],
+ "vertices": 95910,
+ "indices": 237768
+}

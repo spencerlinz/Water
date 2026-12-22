@@ -693,7 +693,7 @@ final class Soldier {
     /// Royale, a rocket launcher up to the eye: the mech it is locking onto, and for how long (`Launchers.swift`).
     var lockMech: Int?
     var lockT: Float = 0
-    /// Royale, in the anti-mech suit (`kit.suit`): its two guns, the uzi in the left hand and the rocket pistol in the
+    /// Royale, in the anti-mech suit (`kit.suit`): its rocket pistol, shield and battery, the pistol in the
     /// right (`Suit.swift`).
     var suitGuns = SuitGuns()
 

@@ -207,8 +207,8 @@ extension BotBrain {
 
     /// How far off this bot takes on someone with the gun it has out (or would switch to).
     func royaleFightRange() -> Float {
-        // The suit: the uzi up close, the rocket pistol at a mech from far off.
-        if me.kit.suit { return target?.mechID != nil ? 200 : 35 }
+        // The suit's rocket pistol, at a mech, from far off.
+        if me.kit.suit && target?.mechID != nil { return 200 }
         if me.knifeInHand { return Knife.botRushRange }
         // Someone in a mech, and a launcher with something to fire: as far as that reaches (`BotLaunchers.swift`).
         if target?.mechID != nil, let reach = launcherReach { return reach }
@@ -598,8 +598,6 @@ extension BotBrain {
     }
 
     private func plainLootValue(_ item: LootItem, _ g: Game) -> Float {
-        // In the suit, its own guns are all it has: no guns or rounds to pick up.
-        if me.kit.suit && [LootType.gun, .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .shells].contains(item.type) { return 0 }
         switch item.type {
         case .gun:
             // A launcher, on a map with mechs, once it has a long gun: a short way round, after plates and a first gun.
@@ -700,7 +698,7 @@ extension BotBrain {
     /// A trip to a station for its FAL's scope: when it carries one without a scope (the sniper or the digital), has the
     /// money and some to spare, and a station is not far off. `keep` is what it must keep for buying back a squadmate.
     func scopeTrip(_ g: Game, keep: Int) -> (station: BuyStation, code: Int)? {
-        guard me.primary == .fal, !me.kit.suit, !me.mods[0].sight.isScope,
+        guard me.primary == .fal, !me.mods[0].sight.isScope,
               me.money >= Sight.sniper.price(on: WeaponDef.fal) + keep + 300, let r = g.royale else { return nil }
         let st = r.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 320 && (!g.downpourMode || g.stationSide($0) == me.squad) }
             .min { length($0.pos - me.pos) < length($1.pos - me.pos) }

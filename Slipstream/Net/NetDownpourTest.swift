@@ -4,10 +4,11 @@ import simd
 
 /// `Slipstream --net-downpour`: Downpour (`Downpour.swift`) between two copies of the game in one process, over real UDP
 /// on loopback (port 0, so never the game's own) through a simulated bad link. Checks that the client builds the same
-/// match, hired guns and all (waiting off the map), with the same sides; that it is on foot at its own end with a sidearm; that the lives
+/// match, hired guns and all (waiting off the map), with the same sides; that it waits at the start to pick a station
+/// and comes in there on foot with a sidearm, its pick on both; that the lives
 /// reach it; that it buys a gun at its own side's station; that its garage pick and an upgrade for it reach the host,
 /// and its call brings that mech down out of the sky on both, held in its bubble till it is broken, and it climbs in;
-/// that it comes back in with the gun it bought; that the river reaches it, its making the lake counts, and it hears how
+/// that it comes back in with the gun it bought, at the station it picked; that the river reaches it, its making the lake counts, and it hears how
 /// it ended.
 enum NetDownpourTest {
     static func run() -> Bool {
@@ -63,7 +64,7 @@ enum NetDownpourTest {
         print(String(format: "the host's match set up in %.1f s", CACurrentMediaTime() - t1))
         check("client enters the match", wait(20) {
             step()
-            return client.state == .playing && clientGame.royale?.downpour != nil && clientGame.player?.alive == true
+            return client.state == .playing && clientGame.royale?.downpour != nil && clientGame.player != nil
         })
         guard let hr = hostGame.royale, let hd = hr.downpour, let cr = clientGame.royale, let cd = cr.downpour, let you = clientGame.player else {
             check("both sides have Downpour", false)
@@ -80,6 +81,21 @@ enum NetDownpourTest {
             step()
             return zip(hostGrunts, clientGrunts).filter { $0.alive && $1.alive }.allSatisfy { length($0.pos - $1.pos) < 4 }
         })
+        // Held out at the start till it picks: its own end's station.
+        check("the client waits at the start to pick where it comes in, on both", wait(3) {
+            step()
+            return hd.starting.contains(remote.id) && cd.starting.contains(you.id) && !you.alive && clientGame.downpourWaiting(you) && hd.back[remote.id] != nil
+        }, "host \(hd.starting), client \(cd.starting), alive \(you.alive)")
+        let mine = clientGame.downpourPickable(side: you.squad)
+        let endPick = mine.max { abs(cr.stations[$0].pos.x) < abs(cr.stations[$1].pos.x) }!
+        check("the client's stations to pick from are its side's three", mine.count == 3 && mine == hostGame.downpourPickable(side: remote.squad))
+        check("its pick shows at once on its own screen", clientGame.buy(Game.downpourPickCode(endPick)) && clientGame.downpourPicked(you) == endPick)
+        check("and reaches the host, which brings it in there", wait(4) {
+            step()
+            return hd.spawnAt[remote.id] == endPick && remote.alive && you.alive && cd.spawnAt[you.id] == endPick && cd.pendingSpawn == nil && cd.starting.isEmpty
+        } && length(float2(remote.pos.x - hr.stations[endPick].pos.x, remote.pos.z - hr.stations[endPick].pos.z)) < 14,
+              String(format: "host picked %d, alive %d; client alive %d", hd.spawnAt[remote.id] ?? -1, remote.alive ? 1 : 0, you.alive ? 1 : 0))
+        run(0.3)
         check("the client is on foot at its own end, with a sidearm and no more", you.alive && you.mechID == nil && (you.squad == 0 ? you.pos.x < -150 : you.pos.x > 150)
               && you.primary == nil && you.hasSidearm && Downpour.sidearms.contains(you.sidearm),
               String(format: "side %d at x %.0f, alive %d, in a mech %d, primary %@, sidearm %@", you.squad, you.pos.x, you.alive ? 1 : 0, you.mechID != nil ? 1 : 0,
@@ -164,8 +180,8 @@ enum NetDownpourTest {
             hostGame.kill(remote, by: them, weapon: "Rifle", headshot: false)
             check("shot: down on the client, with the wait to come back", wait(3) { step(); return !you.alive && (cd.back[you.id] ?? 0) > 0 }
                   && hd.lives[remote.squad] == lives - 1, String(format: "%.1f s", cd.back[you.id] ?? -1))
-            check("back in, at one of its side's stations, with the carbine it bought", wait(Double(Downpour.respawnTime) + 3) { step(); return you.alive && remote.alive }
-                  && hostGame.sideStations(remote.squad).contains { length($0.pos - remote.pos) < 14 } && remote.primary == .carbine
+            check("back in, at the station it picked, with the carbine it bought", wait(Double(Downpour.respawnTime) + 3) { step(); return you.alive && remote.alive }
+                  && length(float2(remote.pos.x - hr.stations[endPick].pos.x, remote.pos.z - hr.stations[endPick].pos.z)) < 14 && remote.primary == .carbine
                   && wait(2) { step(); return you.primary == .carbine })
         }
 

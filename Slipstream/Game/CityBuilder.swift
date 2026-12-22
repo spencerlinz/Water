@@ -44,6 +44,8 @@ final class CityBuilder {
     var buildingCount: Int32 = 0
     /// Every building with insides, as built: what the decorating pass (`Decor/`) furnishes.
     var records: [BuildingRecord] = []
+    /// Boxes that stand for a row of things on a shelf (`Interiors.goods`), by index: 1 for goods, 2 for books.
+    var goods: [Int: UInt8] = [:]
     /// What each building is made of, part by part (`Structure.swift`): every box it puts up carries its part.
     var structure = StructureRecorder()
     /// What each square metre of the city is taken by: 0 free, 1 road, 2 building, 3 kept open (park, water, plaza).

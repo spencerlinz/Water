@@ -173,10 +173,12 @@ enum KitIndustrial: DecorKit {
     /// A pallet 1.2 (u) x 1.0 (v), top at `y + 0.14`, centred on (cu, cv).
     fileprivate static func pallet(_ p: Placer, _ cu: Float, _ cv: Float, y: Float = 0) {
         let u0 = cu - 0.6, u1 = cu + 0.6, v0 = cv - 0.5
-        p.k(u0, u1, v0, v0 + 1.0, y + 0.1, y + 0.14, wood)
-        p.k(u0, u1, v0, v0 + 0.09, y, y + 0.1, darkWood)
-        p.k(u0, u1, v0 + 0.455, v0 + 0.545, y, y + 0.1, darkWood)
-        p.k(u0, u1, v0 + 0.91, v0 + 1.0, y, y + 0.1, darkWood)
+        p.dressed(Dressing("dr_pallet", cu, cv, y: y)) {
+            p.k(u0, u1, v0, v0 + 1.0, y + 0.1, y + 0.14, wood)
+            p.k(u0, u1, v0, v0 + 0.09, y, y + 0.1, darkWood)
+            p.k(u0, u1, v0 + 0.455, v0 + 0.545, y, y + 0.1, darkWood)
+            p.k(u0, u1, v0 + 0.91, v0 + 1.0, y, y + 0.1, darkWood)
+        }
     }
 
     /// A load of `kind` on a pallet whose top is at `y`, centred on (cu, cv), `h` high. Footprint 1.1 x 0.9.
@@ -186,10 +188,15 @@ enum KitIndustrial: DecorKit {
         case .cartons:
             let t1 = cardboardTints[rng.int(4)], t2 = cardboardTints[rng.int(4)]
             let h1 = h * 0.62
-            p.k(u0, u1, v0, v1, y, y + h1, Surf(.linen, t1))
+            p.dressed(Dressing("dr_cartons", cu, cv, y: y, turn: p.moved(cu, cv, y: y).look() < 0.5 ? 2 : 0, scale: float3(1, h1, 1))) {
+                p.k(u0, u1, v0, v1, y, y + h1, Surf(.linen, t1))
+            }
             if h - h1 > 0.15 && rng.chance(0.6) {
                 let ins = rng.range(0.0, 0.12)
-                p.k(u0 + ins, u1 - ins * 0.5, v0 + 0.03, v1 - 0.05, y + h1, y + h, Surf(.linen, t2))
+                let w = (u1 - u0 - ins * 1.5) / 1.1
+                p.dressed(Dressing("dr_cartons", cu + ins * 0.25, cv - 0.01, y: y + h1, scale: float3(w, h - h1, 0.91))) {
+                    p.k(u0 + ins, u1 - ins * 0.5, v0 + 0.03, v1 - 0.05, y + h1, y + h, Surf(.linen, t2))
+                }
             }
         case .wrapped:
             p.k(u0, u1, v0, v1, y, y + h, Surf(.linen, CityTint.lightConcrete))
@@ -201,28 +208,39 @@ enum KitIndustrial: DecorKit {
             let layers = max(2, min(7, Int(h / 0.17)))
             for i in 0..<layers {
                 let sh: Float = i % 2 == 0 ? 0 : 0.05
-                p.k(u0 + sh, u1 - sh, v0 + sh, v1 - sh, y + Float(i) * 0.17, y + Float(i + 1) * 0.17 - 0.01, Surf(.linen, i % 3 == 0 ? CityTint.sand : CityTint.lightConcrete))
+                p.dressed(Dressing("dr_bags", cu, cv, y: y + Float(i) * 0.17, turn: i % 2 * 2, scale: float3(0.97 - sh, 0.94, 1.38 - sh * 2))) {
+                    p.k(u0 + sh, u1 - sh, v0 + sh, v1 - sh, y + Float(i) * 0.17, y + Float(i + 1) * 0.17 - 0.01, Surf(.linen, i % 3 == 0 ? CityTint.sand : CityTint.lightConcrete))
+                }
             }
         case .bricks:
             p.k(u0 + 0.05, u1 - 0.05, v0 + 0.05, v1 - 0.05, y, y + min(h, 1.0), Surf(.brick, 0))
             p.k(u0 + 0.04, u1 - 0.04, v0 + 0.04, v1 - 0.04, y + 0.25, y + 0.27, Surf(.linen, CityTint.tar))
         case .crates:
             let hh = min(h, 1.0)
-            p.k(u0, cu - 0.02, v0, v1, y, y + hh * 0.9, wood)
-            p.k(cu + 0.02, u1, v0, v1, y, y + hh, Surf(.wood, CityTint.lightConcrete))
-            p.k(u0 + 0.03, cu - 0.05, v0 + 0.03, v1 - 0.03, y + hh * 0.9, y + hh * 0.9 + 0.04, darkWood)
+            p.dressed([Dressing("dr_crate_c", (u0 + cu - 0.02) * 0.5, cv, y: y, turn: 2, scale: float3(0.53, hh * 0.9, 0.9)),
+                       Dressing("dr_crate_a", (cu + 0.02 + u1) * 0.5, cv, y: y, scale: float3(0.53, hh, 0.9))]) {
+                p.k(u0, cu - 0.02, v0, v1, y, y + hh * 0.9, wood)
+                p.k(cu + 0.02, u1, v0, v1, y, y + hh, Surf(.wood, CityTint.lightConcrete))
+                p.k(u0 + 0.03, cu - 0.05, v0 + 0.03, v1 - 0.03, y + hh * 0.9, y + hh * 0.9 + 0.04, darkWood)
+            }
         case .drums:
             for (i, off) in [(-0.29, -0.23), (0.29, -0.23), (-0.29, 0.23), (0.29, 0.23)].enumerated() {
                 let paint = drumPaints[(i + rng.int(7)) % 7].surf
-                p.k(cu + Float(off.0) - 0.285, cu + Float(off.0) + 0.285, cv + Float(off.1) - 0.285, cv + Float(off.1) + 0.285, y, y + 0.88, paint, shape: .cylinder)
-                p.k(cu + Float(off.0) - 0.295, cu + Float(off.0) + 0.295, cv + Float(off.1) - 0.295, cv + Float(off.1) + 0.295, y + 0.83, y + 0.88, steel, shape: .cylinder)
+                p.dressed(Dressing(i % 3 == 0 ? "Barrel_01" : "barrel_03", cu + Float(off.0), cv + Float(off.1), y: y,
+                                   scale: i % 3 == 0 ? float3(1, 1, 1) : float3(0.89, 0.95, 0.89), yaw: Float(i) * 1.9)) {
+                    p.k(cu + Float(off.0) - 0.285, cu + Float(off.0) + 0.285, cv + Float(off.1) - 0.285, cv + Float(off.1) + 0.285, y, y + 0.88, paint, shape: .cylinder)
+                    p.k(cu + Float(off.0) - 0.295, cu + Float(off.0) + 0.295, cv + Float(off.1) - 0.295, cv + Float(off.1) + 0.295, y + 0.83, y + 0.88, steel, shape: .cylinder)
+                }
             }
         case .steel:
             p.k(u0, u1, v0 + 0.1, v1 - 0.1, y, y + min(h, 0.8), Surf(.iron, 0))
             p.k(u0 - 0.01, u0 + 0.03, v0 + 0.09, v1 - 0.09, y + 0.2, y + min(h, 0.8) - 0.1, Paint.yellow.surf)
         case .lumber:
-            p.k(u0 - 0.05, u1 + 0.05, v0, v1, y, y + min(h, 0.9), Surf(.wood, CityTint.lightConcrete))
-            p.k(u0 - 0.06, u1 + 0.06, v0 + 0.2, v0 + 0.25, y, y + min(h, 0.9), Surf(.linen, CityTint.tar))
+            let tall = min(h, 0.9) / 0.98
+            p.dressed(Dressing("dr_lumber", cu, cv, y: y - 0.16 * tall, scale: float3(0.52, tall, 0.97))) {
+                p.k(u0 - 0.05, u1 + 0.05, v0, v1, y, y + min(h, 0.9), Surf(.wood, CityTint.lightConcrete))
+                p.k(u0 - 0.06, u1 + 0.06, v0 + 0.2, v0 + 0.25, y, y + min(h, 0.9), Surf(.linen, CityTint.tar))
+            }
         }
     }
 
@@ -1244,6 +1262,7 @@ extension KitIndustrial {
     /// A storeroom or supply closet for rooms from 3 x 3 m: boltless shelving along the walls, a pallet of stock, drums, a stack of
     /// pallets, a hopper. Keeps the middle open.
     static func furnishStockroom(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S
         let start = ctx.boxesAdded
         let wall: [Item] = [item(1.8) { binShelf($0, width: 1.8) }, item(1.2) { binShelf($0, width: 1.2) }, item(1.8) { binShelf($0, width: 1.8) },
@@ -1266,6 +1285,7 @@ extension KitIndustrial {
     /// aisle, loose pallet loads staged in the open lanes, and in big rooms (22 m and longer) a floor-marked staging yard at one
     /// end with a grid of loads and a second forklift. Hanging lamps along the aisles. Narrower rooms get a stockroom.
     static func furnishWarehouse(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         if S < 5 { furnishStockroom(room, ctx); return }
@@ -1349,6 +1369,7 @@ extension KitIndustrial {
     /// presses, a press, a CNC centre, a welding bay) along the other, an island of benches in the middle of wide shops, a parts
     /// cage at one end, gas bottles and a compressor at the other, drums and cabinets in between. Ducts and lamps overhead.
     static func furnishWorkshop(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         let bench: [Item] = [item(2.0) { workbench($0, width: 2.0) }, item(2.0) { workbench($0, width: 2.0) }, item(1.6) { workbench($0, width: 1.6) },
@@ -1386,6 +1407,7 @@ extension KitIndustrial {
     /// wall, rows of staged pallet loads (with lanes kept open in front of every door), conveyors, a parts cage, hoppers and shelves
     /// along the far wall, forklifts and pallet jacks working the floor, a safety station. Ducts and lamps overhead.
     static func furnishLoadingBay(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         if S < 6 { furnishStockroom(room, ctx); return }
@@ -1431,6 +1453,7 @@ extension KitIndustrial {
     /// and a clear apron either side; engine stands, ground power units, scissor lifts, access stands, tool chests, benches and gas
     /// bottles along the walls and scattered in the open; shelving and racks on the end walls. Lamps and ducts overhead.
     static func furnishHangar(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         var plane = false
@@ -1465,6 +1488,7 @@ extension KitIndustrial {
     /// along the walls and, in garages 8 m across and wider, two-post car lifts in clear 4.8 m bays down the middle (park cars from
     /// the vehicles kit in them). Engine stands and hoppers fill the gaps.
     static func furnishGarage(_ room: DecorRoom, _ ctx: DecorContext) {
+        room.record.use(room, .warehouse)
         let f = IFrame(room, ctx), L = f.L, S = f.S, h = room.height
         let start = ctx.boxesAdded
         let wall: [Item] = [item(2.0) { workbench($0, width: 2.0) }, item(0.8) { toolChest($0) }, item(0.8) { toolChest($0, paint: .blue) },

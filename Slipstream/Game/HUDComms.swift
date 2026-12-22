@@ -107,6 +107,8 @@ extension HUD {
     /// The top of the strip: under the ring box in a royale, under the score in the team modes.
     static let compassTopRoyale: Float = 80
     static let compassTopTeams: Float = 76
+    /// Downpour: under its taller box of lives (`drawDownpourLives`).
+    static let compassTopDownpour: Float = 114
     /// How far the team modes' messages under the score move down to make room for it.
     static let compassBand: Float = 52
 
@@ -138,7 +140,7 @@ extension HUD {
     func drawCommsOver(_ ui: UIBatch, dt: Float, cameraYaw: Float, hijacked: Bool = false) {
         guard let p = game.player else { return }
         let v = commsView(ui) ?? CommsView(eye: p.viewEye, yaw: cameraYaw, pitch: 0, roll: 0, fovY: 74 * .pi / 180, size: ui.size)
-        drawCompass(ui, v, viewer: p, top: game.isRoyale ? HUD.compassTopRoyale : HUD.compassTopTeams)
+        drawCompass(ui, v, viewer: p, top: game.royale?.downpour != nil ? HUD.compassTopDownpour : game.isRoyale ? HUD.compassTopRoyale : HUD.compassTopTeams)
         guard !hijacked else { return }
         drawCallouts(ui)
         if let input = comms.pingInput, input.wheelOpen, p.alive { drawPingWheel(ui, input, owner: p) }

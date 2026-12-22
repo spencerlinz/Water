@@ -204,6 +204,7 @@ final class AustinGenerator {
         city.structure = CityStructure(city: city, recorder: b.structure)
         FacadePlanner.plan(b)
         city.structure?.assignFacades(city)
+        DoorField.plan(b)
         finishMap()
         print(String(format: "\(plan.name): heights %.2fs, cover %.2fs, roads %.2fs, buildings %.2fs, trees+layout %.2fs, finish %.2fs",
                      t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), t3.timeIntervalSince(t2), t4.timeIntervalSince(t3),

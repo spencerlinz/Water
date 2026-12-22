@@ -362,7 +362,7 @@ extension Presenter {
         addPiece(look, m, "visor", visor, put)
         // The saddle, the grips and the instruments (`Tools/build_mech_cleric.py`, `cockpit`), fixed in the helm.
         addPiece(look, m, "cockpit", helm.torso, put)
-        if glassHidden != m.id { addPiece(look, m, "visor_glass", visor, put) }
+        addPiece(look, m, "visor_glass", visor, put)   // (looked out through: `dressMech` takes it out again)
         if let base = look.parts["torso"]?.points, let body = look.parts["ram_body"], let rod = look.parts["ram_rod"] {
             let lugs = visorPart.points
             let up = helm.torso.transformDir(float3(0, 1, 0))

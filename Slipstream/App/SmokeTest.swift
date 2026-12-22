@@ -226,15 +226,37 @@ enum SmokeTest {
                 enemy.pos = at
                 return px
             }
-            let openSeen = differ(look(.holo, gun: false), lookWithout(.holo, gun: false))
+            // Each picture by itself: gathered into the frames before it, every edge differs a little from one to the next.
+            let gathers = renderer.gathersFrames
+            renderer.gathersFrames = false
+            let openWith = look(.holo, gun: false), openWithout = lookWithout(.holo, gun: false)
+            let openSeen = differ(openWith, openWithout)
             game.presentSmoke(id: 45, owner: p.id, at: float3(0, Game.grenadeRadius, 18.5), spin: 1.1)
             for _ in 0..<150 { game.updateSmokes(dt: dt) }
             let smokeSeen = differ(look(.holo, gun: false), lookWithout(.holo, gun: false))
+            // And as it is played, frames gathered: where they stand, nothing more changes for their being there than does
+            // without them.
+            renderer.gathersFrames = gathers
+            func gatheredLook(_ there: Bool) -> [UInt8] {
+                var px: [UInt8] = []
+                for _ in 0..<12 { px = there ? look(.holo, gun: false) : lookWithout(.holo, gun: false) }
+                return px
+            }
+            func differThere(_ a: [UInt8], _ b: [UInt8]) -> Int {
+                var n = 0
+                func off(_ p: [UInt8], _ q: [UInt8], _ i: Int) -> Int { (0..<3).reduce(0) { $0 + abs(Int(p[i + $1]) - Int(q[i + $1])) } }
+                for i in stride(from: 0, to: Swift.min(a.count, b.count), by: 4) where off(openWith, openWithout, i) > 30 && off(a, b, i) > 30 { n += 1 }
+                return n
+            }
+            let gatheredWith = gatheredLook(true), gatheredWithout = gatheredLook(false), gatheredAgain = gatheredLook(false)
+            let gatheredSeen = differThere(gatheredWith, gatheredWithout), gatheredNoise = differThere(gatheredAgain, gatheredWithout)
             let smokeHolo = look(.holo)
             let smokeDigital = look(.digital)
             let emptyDigital = lookWithout(.digital)
             check("without smoke, they are seen", openSeen > 300, "\(openSeen) px change with them there")
-            check("through smoke, nothing of them is seen", smokeSeen < openSeen / 10, "\(smokeSeen) px change, against \(openSeen) in the open")
+            check("through smoke, nothing of them is seen", smokeSeen < openSeen / 50, "\(smokeSeen) px change, against \(openSeen) in the open")
+            check("nor with frames gathered into one another", gatheredSeen <= gatheredNoise + openSeen / 50,
+                  "\(gatheredSeen) px where they stand, \(gatheredNoise) with nobody there either time")
             check("and nothing is lit in the holographic", orange(smokeHolo) < 20, "\(orange(smokeHolo)) px orange")
             check("the digital sight lights them up through the smoke", orange(smokeDigital) > 150 && orange(emptyDigital) < 20,
                   "\(orange(smokeDigital)) px orange with them there, \(orange(emptyDigital)) without")

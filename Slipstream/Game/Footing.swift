@@ -64,6 +64,7 @@ extension Game {
         guard !replayingPrediction, s.zombie == nil, s.sinceFoot > Move.footGap else { return }
         s.sinceFoot = 0
         onSound?(.step(s.pos, on: footing(at: s.pos), own: s === player))
+        effects.addStep(at: s.pos, size: 0.07, strength: saturate(length(float2(s.vel.x, s.vel.z)) / 6))
         onNetEvent?(.step(soldier: UInt8(clamping: s.id)))
     }
 }

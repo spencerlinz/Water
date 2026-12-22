@@ -78,7 +78,7 @@ enum SoldierClass: Int, CaseIterable {
             return "M249, light to start: a \(WeaponDef.machineGun.magazine)-round belt. Upgrades bring it to the full \(Game.fullBelt), and \(Int(Game.fullMachineGunDamage)) a hit."
         case .fal: return "FN FAL: semi-automatic 7.62, two body shots. Takes the 6x scope at the gunsmith."
         case .marksman: return "M62 bolt-action, scoped: one body shot kills."
-        case .fifty: return "AM-50 .50 cal: one hit kills, anywhere. Twelve rounds a life, loaded one at a time."
+        case .fifty: return "AM-50 .50 cal: one hit kills, anywhere. Twelve rounds, two back a kill, loaded one at a time."
         default: return WeaponDef.def(gun).name
         }
     }
@@ -195,9 +195,14 @@ extension Game {
         s.bigMagazine = size == WeaponDef.def(gun).magazine ? 0 : size
     }
 
-    /// A kill hands the killer another magazine for their main gun, up to twice what they set out with.
+    /// A kill hands the killer another magazine for their main gun, up to twice what they set out with; the .50, whose
+    /// every hit is a kill, two rounds, up to the seven it comes with to load.
     func resupply(_ s: Soldier) {
-        guard s.alive, let gun = s.primary, !gun.ownRounds, let c = classOfPrimary(s) else { return }
+        guard s.alive, let gun = s.primary, let c = classOfPrimary(s) else { return }
+        if gun.ownRounds {
+            s.refillFifty(slot: 0)
+            return
+        }
         let most = 2 * Game.reserve(of: gun, level: s.classLevel[c.rawValue])
         s.reserve[0] = Swift.min(s.reserve[0] + s.magazineSize(of: 0), Swift.max(most, s.reserve[0]))
     }

@@ -33,8 +33,10 @@ targets:
         buildPhase: resources
       - path: Shaders/Smoke.msl
         buildPhase: resources
+      # (Without this the project looks for it at the top: `Gfx`, not `Shaders/Gfx`.)
       - path: Shaders/Gfx
         type: folder
+        createIntermediateGroups: false
         buildPhase: resources
       - path: Assets
         type: folder

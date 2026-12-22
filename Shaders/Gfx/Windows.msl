@@ -539,7 +539,8 @@ static float4 windowGlass(FacadeOut in, constant FrameUniforms &frame, constant 
                 float3 to = frame.lampPos[i].xyz - in.world;
                 float d2 = dot(to, to);
                 float k = max(dot(R, to / sqrt(d2)), 0.0);
-                color += frame.lampColor[i].rgb * F * (pow(k, 9000.0) * 5.0 + pow(k, 900.0) * 0.12) / (1.0 + d2 * 0.004);
+                // (Held well under what glares: the lower steps go without, and nobody is to be hidden by it on this one.)
+                color += min(frame.lampColor[i].rgb * F * (pow(k, 9000.0) * 5.0 + pow(k, 900.0) * 0.12) / (1.0 + d2 * 0.004), float3(0.25));
             }
         }
     } else {

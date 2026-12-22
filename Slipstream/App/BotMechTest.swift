@@ -383,7 +383,20 @@ enum BotMechTest {
             buyer.money = 2500
             let boughtBefore = r.statsBought[.buyBack] ?? 0
             game.kill(me, by: nil, weapon: "test", headshot: false)
-            let tBack = step(90) { me.alive }
+            var said: [String] = [], nextSay: Float = 0, clock: Float = 0
+            let tBack = step(90) {
+                clock += 1 / 60
+                if clock >= nextSay {
+                    nextSay += 10
+                    said.append(String(format: "     %.0f s: soldier %d %@ at (%.0f %.0f %.0f), %.0f m from the station, tags %d, %@", clock, buyer.id, buyer.alive ? "alive" : "dead",
+                                       buyer.pos.x, buyer.pos.y, buyer.pos.z, length(buyer.pos - station.pos), buyer.kit.tags.count, buyer.brain?.royaleMind.mode ?? "no mind"))
+                }
+                return me.alive
+            }
+            if !me.alive {
+                said.forEach { print($0) }
+                for i in r.tagLoot where r.loot[i].count == me.id && !r.loot[i].taken { print("     the tag lies at \(r.loot[i].pos), they fell at \(me.pos)") }
+            }
             check("a bot squadmate fetches the player's tag, goes to a station and buys them back", me.alive && me.moveState == .skydive && r.statsBought[.buyBack] == boughtBefore + 1,
                   String(format: "%.0f s, notice %@, alive %d, state %@, buyer $%d", tBack, game.royaleNotice?.title ?? "-", me.alive ? 1 : 0, "\(me.moveState)", buyer.money))
             buyer.brain = nil

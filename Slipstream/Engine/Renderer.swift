@@ -143,6 +143,8 @@ final class RenderFrame {
     var fxHand: [EffectSprite] = []
     /// Pieces of buildings falling (`Game.collapseDebrisVertices`), drawn as the city is.
     var debris: [CityVertex] = []
+    /// And the pieces of props broken (`Game.looseProps`), drawn as the props are (`PropField.loose`).
+    var looseProps: [LooseProp] = []
     /// Looking through a digital scope (`Sight.digitalScope`): the whole view is its screen (the HUD masks it to the
     /// eyepiece's round field), in place of `sightScreen`.
     var sightFullView = false
@@ -175,6 +177,7 @@ final class RenderFrame {
         fxLive.removeAll()
         fxHand.removeAll(keepingCapacity: true)
         debris.removeAll(keepingCapacity: true)
+        looseProps.removeAll(keepingCapacity: true)
         sightFullView = false
         lightning = .zero
         cityLamps.removeAll(keepingCapacity: true)
@@ -1045,6 +1048,7 @@ final class Renderer {
             shadowDepthBias = float2(0.06 / (back0 * 2), (0.25 + texel1) / (back1 * 2))
             cascadeReach = [r0 + 40, r1 + 200]
             ws.debris = f.debris
+            ws.props?.loose = f.looseProps
             ws.vegetation?.treeDetail = quality.treeDetail
             ws.vegetation?.setGrass(step: quality.step, sky: skyTexture, shadowMap: shadowTexture, pictureHeight: Float(height) * quality.renderScale)
             ws.props?.step = quality.step

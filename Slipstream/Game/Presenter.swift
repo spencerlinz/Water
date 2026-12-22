@@ -2733,7 +2733,8 @@ final class Presenter {
         addThrowPath(f)
         addSmokes(f)
         // Buildings coming down: the pieces in the air (`GameCollapse.swift`).
-        f.debris = game.collapseDebrisVertices()
+        f.debris = game.collapseDebrisVertices(rich: renderer.quality.step >= 3)
+        f.looseProps = game.looseProps()
 
         // Charge ---------------------------------------------------------------------------
         if !staged && (game.bombPlanted || game.bombDropped) {

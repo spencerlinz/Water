@@ -451,6 +451,7 @@ final class PropField {
                 if let (b, o) = upload(wide[k][l]) { wideBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: wide[k][l].count, fade: false)) }
             }
         }
+        prepareLoose(eye: eye)
         stats.instances = count
         stats.shadowInstances = shadows
         stats.ms = (CACurrentMediaTime() - t0) * 1000
@@ -496,6 +497,100 @@ final class PropField {
         return [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r3 - r2].map { p in p / Swift.max(length(float3(p.x, p.y, p.z)), 1e-6) }
     }
 
+    // MARK: pieces of props, broken (`PropFracture`)
+
+    /// The pieces of props lying loose this frame (`Game.looseProps`): drawn as the props they are of, cut the same way.
+    var loose: [LooseProp] = []
+    /// A model's triangles sorted by the piece they go with: each piece's run of each submesh in `indices`.
+    private struct Cut {
+        let model: Model
+        let lod: Int
+        let indices: MTLBuffer
+        let runs: [[(start: Int, count: Int)]]
+    }
+    private var cuts: [Int: Cut] = [:]
+    private var looseBatch: (buffer: MTLBuffer, offset: Int, list: [(kind: Int, part: Int, cut: Cut, near: Bool)])?
+
+    private func cut(_ kind: Int, _ parts: Int) -> Cut? {
+        let key = kind << 8 | parts
+        if let c = cuts[key] { return c }
+        let k = kinds[kind]
+        let lod = k.lods.firstIndex { $0.submeshes.reduce(0) { $0 + $1.indexCount } < 45_000 } ?? k.lods.count - 1
+        let m = k.lods[lod]
+        let v = m.vertexBuffer.contents().bindMemory(to: Vertex.self, capacity: m.vertexBuffer.length / MemoryLayout<Vertex>.stride)
+        let idx = m.indexBuffer.contents().bindMemory(to: UInt32.self, capacity: m.indexBuffer.length / 4)
+        let seeds = PropFracture.seeds(k.name, k.lods[0].bounds, parts)
+        var out: [UInt32] = []
+        var runs = [[(start: Int, count: Int)]](repeating: [], count: seeds.count)
+        for s in m.submeshes {
+            var by = [[UInt32]](repeating: [], count: seeds.count)
+            for i in stride(from: s.indexStart, to: s.indexStart + s.indexCount - 2, by: 3) {
+                let a = v[Int(idx[i])], b = v[Int(idx[i + 1])], c = v[Int(idx[i + 2])]
+                let mid = float3(a.px + b.px + c.px, a.py + b.py + c.py, a.pz + b.pz + c.pz) / 3
+                by[PropFracture.nearest(mid, seeds)] += [idx[i], idx[i + 1], idx[i + 2]]
+            }
+            for p in by.indices {
+                runs[p].append((out.count, by[p].count))
+                out += by[p]
+            }
+        }
+        guard !out.isEmpty, let buffer = device.makeBuffer(bytes: out, length: out.count * 4, options: .storageModeShared) else { return nil }
+        let c = Cut(model: m, lod: lod, indices: buffer, runs: runs)
+        cuts[key] = c
+        return c
+    }
+
+    private func prepareLoose(eye: float3) {
+        looseBatch = nil
+        guard !loose.isEmpty else { return }
+        var inst: [Instance] = []
+        var list: [(kind: Int, part: Int, cut: Cut, near: Bool)] = []
+        for l in loose where Int(l.prop) < city.props.count {
+            let p = placed[Int(l.prop)]
+            let m = l.matrix
+            let at = float3(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            let d = length(at - eye)
+            guard d < p.reach, let c = cut(Int(p.kind), Int(l.parts)), Int(l.part) < c.runs.count else { continue }
+            inst.append(Instance(r0: float4(m.columns.0.x, m.columns.1.x, m.columns.2.x, m.columns.3.x),
+                                 r1: float4(m.columns.0.y, m.columns.1.y, m.columns.2.y, m.columns.3.y),
+                                 r2: float4(m.columns.0.z, m.columns.1.z, m.columns.2.z, m.columns.3.z),
+                                 extra: float4(1, p.skyVis, p.paintBits, kinds[Int(p.kind)].packed ? 4 : 0)))
+            list.append((Int(p.kind), Int(l.part), c, d < PropField.shadowReach))
+        }
+        if let (b, o) = upload(inst) { looseBatch = (b, o, list) }
+    }
+
+    private func encodeLoose(_ enc: MTLRenderCommandEncoder, shadow: Bool) {
+        guard let batch = looseBatch else { return }
+        var bound: MTLBuffer?
+        for (i, l) in batch.list.enumerated() where !shadow || l.near {
+            let kind = kinds[l.kind]
+            if bound !== l.cut.model.vertexBuffer {
+                bound = l.cut.model.vertexBuffer
+                enc.setVertexBuffer(bound, offset: 0, index: 0)
+            }
+            enc.setVertexBuffer(batch.buffer, offset: batch.offset + i * MemoryLayout<Instance>.stride, index: 4)
+            for (si, sub) in l.cut.model.submeshes.enumerated() {
+                let run = l.cut.runs[l.part][si]
+                guard run.count > 0 else { continue }
+                let clip = kind.alphaCut[l.cut.lod][si]
+                enc.setRenderPipelineState(shadow ? (clip > 0 ? pShadowCut : pShadow) : (clip > 0 ? pFade : pScene))
+                if !shadow || clip > 0 {
+                    var u = draw(for: sub, paint: !shadow && kind.paint[l.cut.lod][si], cut: clip, kind: shadow ? nil : kind, surface: shadow ? .plain : kind.surfaces[l.cut.lod][si])
+                    enc.setFragmentBytes(&u, length: MemoryLayout<Draw>.stride, index: 2)
+                    enc.setFragmentTexture(sub.material.albedo, index: 0)
+                }
+                if !shadow {
+                    enc.setFragmentTexture(sub.material.normal, index: 1)
+                    enc.setFragmentTexture(sub.material.arm, index: 2)
+                }
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: run.count, indexType: .uint32, indexBuffer: l.cut.indices, indexBufferOffset: run.start * 4)
+                stats.drawCalls += 1
+                stats.triangles += run.count / 3
+            }
+        }
+    }
+
     // MARK: encoding
 
     private func draw(for sub: Submesh, paint: Bool, cut: Float, kind: Kind? = nil, surface: Surface = .plain) -> Draw {
@@ -511,6 +606,7 @@ final class PropField {
             stats.drawCalls = 0
             stats.triangles = 0
         }
+        if !wide { encodeLoose(enc, shadow: true) }
         for batch in wide ? wideBatches : shadowBatches {
             let kind = kinds[batch.kind]
             let model = kind.lods[batch.lod]
@@ -561,6 +657,7 @@ final class PropField {
                 stats.triangles += sub.indexCount / 3 * batch.count
             }
         }
+        encodeLoose(enc, shadow: false)
         enc.setCullMode(.back)
     }
 }

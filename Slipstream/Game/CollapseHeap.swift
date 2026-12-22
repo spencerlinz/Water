@@ -433,9 +433,15 @@ struct CollapseHeap {
         let b = s.buildings[Int(bi)]
         let cell = HeapField.cell
         // Broken walls (`Game.rubbleCore`), broken floors, and the grey grit between.
-        let wallCore = Game.rubbleCore(b.wallMat)
+        // (Of the colour its walls were.)
+        var tint: UInt8 = 0
+        find: for id in down where s.info(id).kind.isWall {
+            for i in boxesOf[id] ?? [] where city.boxes[Int(i)].mat == b.wallMat { tint = city.boxes[Int(i)].tint; break find }
+        }
+        let wallCore = Game.brokenInside(b.wallMat, tint), wallFace = UInt32(b.wallMat.rawValue) | UInt32(tint) << 8
         let slabCore = UInt32(CityMat.concrete.rawValue)
-        let dust = UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.darkConcrete) << 8
+        let timber = UInt32(CityMat.wood.rawValue), board = UInt32(CityMat.plaster.rawValue) | UInt32(CityTint.lightConcrete) << 8
+        let framed = b.wallMat == .wood, brick = Game.isBrick(b.wallMat)
         // A tower's heap, tens of thousands of cells: fewer lumps and bigger, so it isn't millions of triangles.
         var cells = 0
         for l in f.layers { for c in 0..<(f.nx * f.nz) where !l.floor[c].isNaN && l.top[c] - l.floor[c] > 0.02 { cells += 1 } }
@@ -471,26 +477,48 @@ struct CollapseHeap {
                     }
                     var h = UInt32(truncatingIfNeeded: i &* 73_856_093 ^ k &* 19_349_663 ^ li &* 83_492_791 ^ Int(bi) &* 2_654_435_761)
                     h = (h ^ (h >> 13)) &* 1_274_126_177
-                    let info = h % 7 == 0 ? slabCore : h % 5 == 0 ? dust : wallCore
                     let depthHere = l.top[c] - l.floor[c]
                     let ao = 0.5 + 0.35 * Swift.min(1, depthHere / 1.2)
                     func v(_ p: float3, _ n: float3) -> CityVertex {
-                        CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: p.x * 0.7, v: p.z * 0.7, ao: ao, info: info, fw: WallMarks.building(info) ? WallMarks.loose : 0, fh: 0)
+                        CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: p.x * 0.7, v: p.z * 0.7, ao: ao, info: wallCore, fw: WallMarks.bed, fh: 0)
                     }
                     let n00 = nrm(i, k), n10 = nrm(i + 1, k), n01 = nrm(i, k + 1), n11 = nrm(i + 1, k + 1)
                     mesh.add(v(p00, n00), v(p01, n01), v(p11, n11))
                     mesh.add(v(p00, n00), v(p11, n11), v(p10, n10))
                     // Lumps, more where it is deep.
                     var rng = SplitMix(UInt64(h) &* 0x9E37_79B9 &+ UInt64(li))
-                    var lumps = depthHere > 0.25 ? (rng.chance(Swift.min(0.85, depthHere * 0.6)) ? 1 + rng.int(depthHere > 0.8 ? 3 : 2) : 0) : (rng.chance(0.25) ? 1 : 0)
+                    var lumps = depthHere > 0.25 ? (rng.chance(Swift.min(0.92, depthHere * 0.9)) ? 1 + rng.int(depthHere > 0.8 ? 4 : 3) : 0) : (rng.chance(0.4) ? 1 : 0)
                     if thin < 1 && !rng.chance(thin) { lumps = 0 }
                     for _ in 0..<lumps {
                         let at = float2(xa + rng.range(0.05, 0.45), za + rng.range(0.05, 0.45))
                         guard let y = f.height(l, at.x, at.y) else { continue }
-                        let size = float3(rng.range(0.1, 0.42), rng.range(0.07, 0.3), rng.range(0.1, 0.38)) * (rng.chance(0.15) ? 1.6 : 1) * grow
-                        let m = float4x4(translation: float3(at.x, y + size.y * 0.2, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
-                            * float4x4(rotationX: rng.range(-0.5, 0.5)) * float4x4(rotationZ: rng.range(-0.4, 0.4))
-                        lump(&mesh, m, size, info: rng.chance(0.3) ? slabCore : wallCore, rng: &rng)
+                        // A few big, most small; and what it is by what the building was: lumps of its walls, bricks,
+                        // timbers and wallboard, the concrete of its floors.
+                        let u = rng.float(), kind = rng.float()
+                        let most = 0.07 + (rng.chance(0.12) ? 0.65 : 0.42) * u * u.squareRoot()
+                        var size = float3(most, most * rng.range(0.45, 0.85), most * rng.range(0.55, 1)) * grow
+                        var shape = BrokenShape.Kind.lump, face = wallFace, core = wallCore
+                        if framed ? kind < 0.5 : kind < 0.10 {
+                            shape = .board
+                            (face, core) = (timber, timber)
+                            size = float3(rng.range(0.25, framed ? 1.1 : 0.8), rng.range(0.018, 0.04), rng.range(0.035, 0.09)) * grow
+                        } else if framed ? kind < 0.75 : kind < 0.17 {
+                            shape = .plate
+                            (face, core) = (board, board)
+                            size = float3(most * 1.1, 0.012, most * 0.8) * grow
+                        } else if brick && kind < 0.42 {
+                            // A brick, or most of one.
+                            size = float3(rng.range(0.05, 0.105), 0.032, 0.049) * Swift.max(1, grow * 0.8)
+                        } else if kind > 0.8 {
+                            (face, core) = (slabCore, slabCore)
+                        } else if most > 0.2 {
+                            shape = .plate
+                            size.y = Swift.min(size.y, 0.13)
+                        }
+                        let tip: Float = shape == .lump ? 1.2 : 0.4
+                        let m = float4x4(translation: float3(at.x, y + size.y * 0.3, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
+                            * float4x4(rotationX: rng.range(-tip, tip)) * float4x4(rotationZ: rng.range(-0.35, 0.35))
+                        BrokenShape.add(shape, rng.int(BrokenShape.variants), to: &mesh, m, size, face: face, core: core, ao: 0.7, rich: false)
                     }
                 }
             }
@@ -502,7 +530,8 @@ struct CollapseHeap {
             let r = s.bounds(id)
             var rng = SplitMix(UInt64(id) &* 0xA24B_AED4_963E_E407 &+ 0x5851_F42D)
             let mat = s.material[Int(id) - 1]
-            let face = UInt32(mat.rawValue) | UInt32(pi.kind.isWall ? CityTint.lightConcrete : 0) << 8
+            let own = (boxesOf[id] ?? []).lazy.map { city.boxes[Int($0)] }.first { $0.mat == mat }?.tint ?? 0
+            let face = UInt32(mat.rawValue) | UInt32(own) << 8, inside = Game.brokenInside(mat, own)
             let boxes = ownBoxes(id)
             switch pi.kind {
             case .roof:
@@ -537,7 +566,15 @@ struct CollapseHeap {
                     let m = float4x4(translation: float3(at.x, y + 0.05, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
                         * float4x4(rotationX: rng.range(-0.45, 0.45)) * float4x4(rotationZ: rng.range(-0.35, 0.35))
                     let top = pi.kind == .roof ? UInt32(CityMat.roof.rawValue) : UInt32(CityMat.floor.rawValue)
-                    plate(&mesh, m, size, top: top, core: slabCore)
+                    let v = rng.int(BrokenShape.variants)
+                    BrokenShape.add(.plate, v, to: &mesh, m, size, face: top, core: slabCore, rich: false)
+                    // Its bars, torn out of the broken edge.
+                    let edge = rng.chance(0.5) ? Float(1) : -1
+                    for k in 0..<(1 + rng.int(3)) {
+                        let from = m.transformPoint(float3(edge * size.x * 0.72, 0, size.z * (Float(k) * 0.36 - 0.36 + rng.range(-0.08, 0.08))))
+                        BrokenShape.bar(to: &mesh, from: from, along: normalize(m.transformDir(float3(edge, 0, rng.range(-0.2, 0.2)))), length: size.x * 0.3 + rng.range(0.12, 0.55),
+                                        bend: float3(rng.range(-0.8, 0.8), rng.range(-0.5, 0.9), rng.range(-0.8, 0.8)))
+                    }
                 }
             case .pier, .spandrel, .divider:
                 guard let box = boxes.first else { continue }
@@ -546,10 +583,11 @@ struct CollapseHeap {
                 for _ in 0..<count {
                     let at = float2(rng.range(out.min.x, out.max.x), rng.range(out.min.z, out.max.z))
                     guard let y = surface(f, at) else { continue }
-                    let size = float3(rng.range(0.35, 0.8), rng.range(0.25, 0.55), (pi.kind == .divider ? 0.08 : CityBuilder.wall * 0.5))
-                    let m = float4x4(translation: float3(at.x, y + size.y * 0.3, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
-                        * float4x4(rotationX: rng.range(-1.2, 1.2)) * float4x4(rotationZ: rng.range(-0.5, 0.5))
-                    plate(&mesh, m, size, top: face, core: wallCore)
+                    // Lying over on its face, or nearly, on the heap.
+                    let size = float3(rng.range(0.3, 0.95), (pi.kind == .divider ? 0.05 : CityBuilder.wall * 0.5), rng.range(0.25, 0.6))
+                    let m = float4x4(translation: float3(at.x, y + size.y * 0.5, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
+                        * float4x4(rotationX: rng.range(-0.55, 0.55)) * float4x4(rotationZ: rng.range(-0.4, 0.4))
+                    BrokenShape.add(.plate, rng.int(BrokenShape.variants), to: &mesh, m, size, face: face, core: inside, rich: false)
                 }
             case .deck:
                 // Slabs of the deck, the road still on some, broken across and lying tilted on the heap.
@@ -562,7 +600,7 @@ struct CollapseHeap {
                     let size = float3(rng.range(1.6, 3.2), rng.range(0.3, 0.45), rng.range(1.2, 2.6))
                     let m = float4x4(translation: float3(at.x, y + 0.1, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
                         * float4x4(rotationX: rng.range(-0.4, 0.4)) * float4x4(rotationZ: rng.range(-0.3, 0.3))
-                    plate(&mesh, m, size, top: rng.chance(0.7) ? road : under, core: slabCore)
+                    BrokenShape.add(.plate, rng.int(BrokenShape.variants), to: &mesh, m, size, face: rng.chance(0.7) ? road : under, core: slabCore, rich: false)
                 }
             case .column:
                 // Lengths of the column lying where it fell.
@@ -574,7 +612,7 @@ struct CollapseHeap {
                     let size = float3(rng.range(0.7, 0.95), rng.range(0.7, 0.95), rng.range(1.2, 2.4))
                     let m = float4x4(translation: float3(at.x, y + 0.2, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
                         * float4x4(rotationX: rng.range(-0.3, 0.3)) * float4x4(rotationZ: rng.range(-0.25, 0.25))
-                    plate(&mesh, m, size, top: concrete, core: wallCore)
+                    BrokenShape.add(.lump, rng.int(BrokenShape.variants), to: &mesh, m, size, face: concrete, core: slabCore)
                 }
             default:
                 break
@@ -588,16 +626,6 @@ struct CollapseHeap {
         var best: Float?
         for l in f.layers { if let h = f.height(l, p.x, p.y) { best = Swift.max(best ?? -.greatestFiniteMagnitude, h) } }
         return best
-    }
-
-    /// A rough lump: a box with its corners pulled about.
-    static func lump(_ mesh: inout HoleMesh, _ m: float4x4, _ half: float3, info: UInt32, rng: inout SplitMix) {
-        var corner: [float3] = []
-        for c in 0..<8 {
-            let sgn = float3(c & 1 == 0 ? -1 : 1, c & 2 == 0 ? -1 : 1, c & 4 == 0 ? -1 : 1)
-            corner.append(m.transformPoint(sgn * half * float3(rng.range(0.7, 1.15), rng.range(0.7, 1.15), rng.range(0.7, 1.15))))
-        }
-        box(&mesh, corner, faces: [info, info, info, info, info, info], ao: 0.7)
     }
 
     /// A flat piece (a slab, a bit of wall): its two big faces `top`, its broken edges `core`.

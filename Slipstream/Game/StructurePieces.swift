@@ -421,6 +421,9 @@ extension StructureRecorder {
                      tEnd.timeIntervalSince(t0), tFound.timeIntervalSince(t0), tGrouped.timeIntervalSince(tFound), tProps.timeIntervalSince(tGrouped),
                      tChain.timeIntervalSince(tProps), tEnd.timeIntervalSince(tChain)))
         if StructureRecorder.keepPieceStats { StructureRecorder.pieceStats = stats }
+        // How each kind of prop on them breaks, worked out ahead so the first to break doesn't wait on it.
+        let breaking = Set((riders.values.joined() + alone.map(\.prop)).map { city.propModels[Int(city.props[Int($0)].model)] })
+        DispatchQueue.global(qos: .utility).async { breaking.sorted().forEach(PropFracture.warm) }
     }
 
     /// The loose things (boxes and beams of no part) that rest on a piece only through other loose things, or hang only

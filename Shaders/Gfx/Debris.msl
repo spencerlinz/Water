@@ -1,0 +1,106 @@
+// What things are inside, where they broke (`BrokenShapes.swift`), and the fines a heap of rubble lies in. In a vertex's
+// `facade.x`: 0.7 a broken face, 0.8 the bed of a heap (`WallMarks.broken`, `.bed`); 0.6, a loose piece's own face, is the
+// wall's (Gfx/Walls.msl), dusted here.
+
+static bool debrisBroken(float2 facade) { return facade.x > 0.65 && facade.x < 0.95; }
+
+// Pale dust lying on whatever faces up.
+static void debrisDust(thread float3 &albedo, thread float &rough, float3 Ng, float cover, float3 dust) {
+    float lie = saturate(Ng.y * 1.3 - 0.15) * cover;
+    albedo = mix(albedo, dust, lie);
+    rough = mix(rough, 0.95, lie);
+}
+
+static void debrisSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint mat, uint tint, constant FrameUniforms &frame, constant CityUniforms &city,
+                          texture2d_array<float> tex, thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal,
+                          thread float &specular, thread float &occl) {
+    bool rich = frame.gfx.x > 2.5;
+    bool bed = facade.x > 0.75;
+    float3 tintC = city.tint[tint].rgb;
+    uint i12 = tint >= 16u && tint < 28u ? tint - 16u : tint % 12u;
+    metal = 0.0;
+    specular = 0.6;
+    rough = 0.93;
+    float3 dust = float3(0.36, 0.335, 0.295);
+    float3 brick = wallHex(mat == 14u ? wallSoot[i12] : wallBrick[i12]);
+    bool isBrick = mat == 13u || mat == 14u;
+    bool isWood = mat == 12u, isMetal = mat >= 17u && mat <= 20u;
+    if (bed) {
+        // Grit and crumbs, with lumps the size of a fist standing out of it: two sizes of the same gravel, one over the other.
+        float2 q = world.xz;
+        float2 q2 = float2(q.x * 0.83 - q.y * 0.56, q.x * 0.56 + q.y * 0.83) * 0.21;
+        float4 fine = tex.sample(linearRepeat, q * 0.72, uint(WL_GRAVEL));
+        float4 coarse = tex.sample(linearRepeat, q2, uint(WL_GRAVEL));
+        float4 n = tex.sample(linearRepeat, q * 0.19, uint(WL_NOISE));
+        // (In drifts, not all over: a floor of them reads as paving.)
+        float4 m = tex.sample(linearRepeat, q * 0.53 + n.rg * 0.2, uint(WL_NOISE));
+        float up = smoothstep(0.60, 0.72, coarse.z * 0.55 + m.g * 0.35 + n.r * 0.25);
+        float3 own = isBrick ? mix(brick, float3(0.36, 0.30, 0.26), 0.35) * 0.9 : isWood ? float3(0.30, 0.235, 0.165) : mat == 0u && tint == 6u ? float3(0.27) : float3(0.40, 0.38, 0.34);
+        float3 grit = mix(dust * 0.80, own * 0.75, (isBrick ? 0.40 : 0.3) * (0.5 + m.r)) * (0.68 + 0.5 * fine.w) * (0.72 + 0.5 * m.a);
+        // (Each lump its own: some of the wall, some of the grey block behind it.)
+        float pick = tex.sample(linearRepeat, q2 * 1.9, uint(WL_NOISE)).a;
+        float3 lumps = mix(own, float3(0.37, 0.355, 0.325), step(isBrick ? 0.62 : 0.45, pick)) * (0.55 + 0.95 * coarse.w);
+        albedo = mix(grit, lumps, up) * (0.84 + 0.32 * n.g);
+        float2 slope = mix(fine.xy, coarse.xy, up) * 2.0 - 1.0 + (m.rg - 0.5) * 1.2;
+        N = perturb(Ng, world, q, float3(slope * float2(1.2, -1.2), 1.0), 1.0);
+        occl = mix(0.70 + 0.3 * m.a, 1.0, up * saturate(coarse.z * 1.4));
+        return;
+    }
+    float4 n = tex.sample(linearRepeat, uv * 0.62 + 0.13, uint(WL_NOISE));
+    if (isWood) {
+        // Torn along the grain: pale inside, in long fibres.
+        float4 g = tex.sample(linearRepeat, float2(uv.x * 0.35, uv.y * 7.0), uint(WL_NOISE));
+        float fibre = g.g * 0.6 + g.r * 0.4;
+        albedo = mix(float3(0.30, 0.19, 0.105), float3(0.56, 0.41, 0.25), fibre) * (0.86 + 0.28 * n.r);
+        N = perturb(Ng, world, uv, float3((g.r - 0.5) * 0.3, (g.g - 0.5) * 1.6, 1.0), 1.0);
+        occl = 0.75 + 0.25 * fibre;
+        rough = 0.85;
+        debrisDust(albedo, rough, Ng, 0.25 * n.g, dust);
+        return;
+    }
+    if (isMetal) {
+        // Torn edges and bar: dull steel going to rust. (20: reinforcing bar, rust all over.)
+        float r = saturate(n.g * 1.5 - (mat == 20u ? -0.25 : 0.55));
+        albedo = mix(float3(0.33, 0.33, 0.33) * (0.8 + 0.4 * n.r), mix(float3(0.17, 0.068, 0.030), float3(0.30, 0.125, 0.05), n.r), r);
+        metal = 0.6 * (1.0 - r);
+        rough = mix(0.45, 0.9, r);
+        N = Ng;
+        occl = 1.0;
+        return;
+    }
+    // Brick, stone, block, concrete and plaster: rough where it cracked through.
+    float4 g = tex.sample(linearRepeat, uv * (isBrick ? 1.6 : 1.05), uint(WL_GRAVEL));
+    float3 body;
+    float stones = 0.0, bump = 1.0;
+    if (isBrick) {
+        // The fired body, duller than its face, with mortar still on it here and there.
+        body = mix(brick, float3(dot(brick, float3(0.3, 0.6, 0.1))) * float3(1.25, 1.0, 0.85), 0.42);
+        float mortar = smoothstep(0.60, 0.68, n.g * 0.7 + n.a * 0.3);
+        body = mix(body, float3(0.42, 0.37, 0.32), mortar * 0.5);
+        bump = 0.7;
+    } else if (mat == 10u || mat == 11u || mat == 22u || mat == 23u) {
+        body = float3(0.60, 0.585, 0.55);          // plaster and board: chalk
+        bump = 0.35;
+    } else if (mat == 15u) {
+        body = float3(0.46, 0.21, 0.125);          // clay
+        bump = 0.4;
+    } else if ((mat >= 5u && mat <= 9u) || mat == 21u) {
+        body = mat == 9u && tint == 5u ? float3(0.42, 0.25, 0.2) : float3(0.60, 0.53, 0.415);   // limestone, granite
+        bump = 0.8;
+    } else {
+        body = mat == 1u ? float3(0.085) : tint == 6u ? float3(0.27, 0.265, 0.25) : float3(0.385, 0.36, 0.315);
+        stones = 1.0;                              // concrete: the stones in it, cracked across
+    }
+    albedo = body * (0.72 + 0.56 * g.w) * (0.82 + 0.36 * n.r);
+    if (stones > 0.0) {
+        float s = smoothstep(0.50, 0.62, g.z);
+        float4 which = rich ? tex.sample(linearRepeat, uv * 2.3, uint(WL_NOISE)) : n.barg;
+        float3 pebble = mix(float3(0.22, 0.205, 0.19), float3(0.52, 0.45, 0.36), which.g);
+        albedo = mix(albedo, pebble * (0.7 + 0.6 * g.w), s * 0.55);
+    }
+    float2 slope = (g.xy * 2.0 - 1.0) * bump;
+    if (rich) slope += (tex.sample(linearRepeat, uv * 0.33, uint(WL_NOISE)).rg - 0.5) * 1.1;   // (the crack's own waves)
+    N = perturb(Ng, world, uv, float3(slope * float2(1.4, -1.4), 1.0), 1.0);
+    occl = 0.7 + 0.3 * smoothstep(0.2, 0.6, g.z);
+    debrisDust(albedo, rough, Ng, 0.30 + 0.35 * n.g, dust);
+}

@@ -160,10 +160,15 @@ static float4 shadeFoliageLit(float3 albedo, float3 N, float3 world, float ao, f
     color += albedo * albedo * 2.2 * frame.sunColor * back * translucency * shadow * mix(0.4, 1.0, ao) / M_PI_F;
     // The sky, and sunlight off the ground: into the crown from every side, so also a little of what falls on its far side.
     Bounce b = bounceAt(world, N, frame);
-    float3 indirect = albedo * ((skyLight(N, frame) * 0.75 + skyLight(-N, frame) * 0.25) * frame.ambient * mix(1.0, skyReaches(b, float3(0.0, 1.0, 0.0), 1.0), 0.6) * ao + bounceLight(b, N, ao, frame) * mix(0.5, 1.0, ao));
+    // Leaves let light through and hand it on to each other, greener each time: the inside of a crown is dim, not black.
+    float inside = mix(0.45, 1.0, ao);
+    float3 indirect = albedo * ((skyLight(N, frame) * 0.7 + skyLight(-N, frame) * 0.3) * frame.ambient * mix(1.0, skyReaches(b, float3(0.0, 1.0, 0.0), 1.0), 0.5) + bounceLight(b, N, 1.0, frame)) * inside;
+    float leaf = max(max(albedo.r, albedo.g), max(albedo.b, 1e-3));
+    indirect *= mix(float3(1.0), 0.75 + 0.75 * albedo / leaf, translucency);
     color += indirect;
     float share = indirectShare(indirect, color, 1.0 - fogAmount(world, camDist, frame), frame);
-    return float4(applyFog(color, world, camDist, frame), share);
+    // (Its own shade is in `ao` already: the occlusion laid over the picture counts for less on it.)
+    return float4(applyFog(color, world, camDist, frame), share * 0.7);
 }
 
 static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, float translucency, float rough,

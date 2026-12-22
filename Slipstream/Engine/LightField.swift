@@ -14,6 +14,8 @@ final class LightField {
     private weak var skySeen: MTLTexture?
     private var harmonics = [float4](repeating: .zero, count: 9)
     private var skyPacked = [float4](repeating: .zero, count: 7)
+    /// How bright the sky's light is on flat ground.
+    private var skyUp: Float = 0
 
     // The volume.
     private static let cells = SIMD3<Int32>(80, 32, 80)
@@ -66,9 +68,8 @@ final class LightField {
     /// The day's light against its sky: the pictures of the sky are finished photographs, and a sunlit street under one
     /// is brighter than the maps' own numbers make it.
     static func sun(_ color: float3) -> float3 {
-        color * (1 + 0.22 * simd_clamp(dot(color, float3(0.3, 0.6, 0.1)) - 0.5, 0, 1))
+        color * (1 + 0.35 * simd_clamp(dot(color, float3(0.3, 0.6, 0.1)) - 0.5, 0, 1))
     }
-    private static let skyGain: Float = 1.3
 
     // MARK: the sky
 
@@ -93,7 +94,7 @@ final class LightField {
         // A camera set for daylight still sees shade a little blue, but these pictures' blue is far stronger than that.
         for k in 0..<9 {
             let l = dot(float3(harmonics[k].x, harmonics[k].y, harmonics[k].z), float3(0.3, 0.6, 0.1))
-            harmonics[k] = (harmonics[k] * 0.5 + float4(l, l, l, 0) * 0.5) * LightField.skyGain
+            harmonics[k] = harmonics[k] * 0.55 + float4(l, l, l, 0) * 0.45
         }
         // What the ground gives back of it, from below.
         let up = LightField.pack(harmonics)
@@ -109,6 +110,7 @@ final class LightField {
         all[0] += float4(g, 0) * (2 * .pi * 0.282095)
         all[1] -= float4(g, 0) * (.pi * 0.488603)
         skyPacked = LightField.pack(all)
+        skyUp = dot(eval(up, float3(0, 1, 0)), float3(0.3, 0.6, 0.1))
         if CommandLine.arguments.contains("--light-report") {
             print("sky light: up \(eval(skyPacked, float3(0, 1, 0))), side \(eval(skyPacked, float3(1, 0, 0))) \(eval(skyPacked, float3(-1, 0, 0))) \(eval(skyPacked, float3(0, 0, 1))) \(eval(skyPacked, float3(0, 0, -1))), down \(eval(skyPacked, float3(0, -1, 0)))")
         }
@@ -130,7 +132,11 @@ final class LightField {
     /// round about is taken to be in the sun where it isn't known (0 for something shown on nothing).
     func fill(_ u: inout FrameUniforms, sky: MTLTexture, size: float2, sunlitGround: Float = 0.45) {
         look(at: sky)
-        withUnsafeMutableBytes(of: &u.skySH) { $0.copyBytes(from: skyPacked.withUnsafeBytes { Array($0) }) }
+        // What a whole sky gives is less than these pictures' brightest part makes it look, and a camera out in it is set
+        // for it: any day's sky is raised, most under a bright sun (see `sun`), so shade keeps its colours. Night's isn't.
+        let day = simd_clamp((dot(u.sunColor, float3(0.3, 0.6, 0.1)) - 0.3) / 1.5, 0, 1)
+        let gain = 1.1 + 0.75 * simd_clamp((skyUp - 0.02) / 0.08, 0, 1) + 0.25 * day
+        withUnsafeMutableBytes(of: &u.skySH) { $0.copyBytes(from: skyPacked.map { $0 * gain }.withUnsafeBytes { Array($0) }) }
         let up = Swift.max(u.sunDir.y, 0)
         u.groundSun = float4(LightField.groundAlbedo * u.sunColor * (up / .pi), sunlitGround)
         u.lightInfo = float4(size.x, size.y, LightField.debug, 0)

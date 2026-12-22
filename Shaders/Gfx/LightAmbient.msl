@@ -47,7 +47,8 @@ static float3 bounceLight(thread const Bounce &b, float3 n, float vis, constant 
     float3 guess = frame.groundSun.rgb * ((0.5 - 0.5 * n.y) * frame.groundSun.w * vis);
     if (b.known <= 0.0) return guess;
     float e = max(b.way.w * 0.25 + dot(b.way.xyz, n) * 0.5, 0.0);
-    return mix(guess, frame.sunColor * b.tint * e, b.known);
+    // (Half as much again for what is thrown on from there a second and third time.)
+    return mix(guess, frame.sunColor * b.tint * (e * 1.5), b.known);
 }
 
 // How much of the sky's light reaches a surface facing `n`: what stands round about (the volume) or what was worked out
@@ -74,9 +75,9 @@ static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float ro
     Bounce b = bounceAt(world, geomN, frame);
     float reaches = skyReaches(b, N, skyVis);
     float3 light = skyLight(N, frame) * (frame.ambient * reaches) + bounceLight(b, N, skyVis, frame);
-    // Indoors, what has been round the room and lost its direction and its blue.
+    // Where the sky is shut out, walls and ground hand on what they have of it: no direction left, and little of the blue.
     float3 all = float3(frame.skySH[0].w, frame.skySH[1].w, frame.skySH[2].w);
-    light += mix(all, float3(dot(all, float3(0.3, 0.6, 0.1))), 0.6) * float3(1.04, 1.0, 0.94) * (frame.ambient * 0.13 * saturate(1.0 - reaches));
+    light += mix(all, float3(dot(all, float3(0.3, 0.6, 0.1))), 0.6) * float3(1.04, 1.0, 0.94) * (frame.ambient * (0.42 + 0.25 * saturate(-N.y)) * saturate(1.0 - reaches));
     light = mix(light, dot(light, float3(0.3, 0.6, 0.1)) * warm.rgb, warm.a);
     if (frame.lightInfo.z > 0.5) {
         if (frame.lightInfo.z < 1.5) return float3(reaches * 0.5);
@@ -86,7 +87,7 @@ static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float ro
     float3 color = diffuseColor * light * occl;
     // The reflection: the sky above the horizon, below it the ground, as the sky and the sun light it.
     float3 R = reflect(-V, N);
-    float3 up = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.12 * rough + 0.08, R.z))), level(rough * 8.0)).rgb * frame.ambient;
+    float3 up = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb * frame.ambient;
     up = mix(up, float3(dot(up, float3(0.3, 0.6, 0.1))), grey);
     float3 down = skyLight(float3(0.0, -1.0, 0.0), frame) * (frame.ambient * max(skyVis, 0.3)) + bounceLight(b, R, skyVis, frame);
     float below = smoothstep(0.04 + rough * 0.25, -0.12 - rough * 0.4, R.y);

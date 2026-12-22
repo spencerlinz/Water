@@ -154,8 +154,8 @@ kernel void bounce_gather_kernel(uint3 id [[thread_position_in_grid]],
     // Round the point as the sun sees it.
     float3 q = P - u.centre.xyz;
     float2 mid = float2(dot(q, u.side.xyz), dot(q, u.up.xyz)) / u.side.w + float2(place.get_width(), place.get_height()) * 0.5;
-    const int looks = 48;
-    const float r0 = 0.8, r1 = 30.0;
+    const int looks = 56;
+    const float r0 = 0.8, r1 = 80.0;
     float stretch = log(r1 / r0);
     float a = (bounceHash(c) + u.sunDir.w) * 6.2831853;
     float shift = fract(bounceHash(c.zxy) + u.sunDir.w * 1.618);

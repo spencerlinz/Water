@@ -20,7 +20,8 @@ final class PostChain {
     /// frame is taken as bright as an eye used to it would, so the same view always comes out the same.
     var live = false
     /// Whether the picture is gathered over time at all (`--no-taa` turns it off, to compare).
-    private let allowed = !CommandLine.arguments.contains("--no-taa")
+    /// Whether frames are gathered into the ones before (a test that compares two pictures may turn it off).
+    var allowed = !CommandLine.arguments.contains("--no-taa")
 
     // How bright it is: what the meter counted, and the exposure (`adapt_kernel`).
     private let bins, eye: MTLBuffer

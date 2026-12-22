@@ -244,6 +244,11 @@ final class Renderer {
     private var depthCopy: MTLTexture!
     /// The way from the scene's light to `final`: exposure, bloom, the film curve, anti-aliasing (`PostChain`).
     private var postChain: PostChain!
+    /// Off, each picture stands by itself, so two can be compared (`SmokeTest`).
+    var gathersFrames: Bool {
+        get { postChain.allowed }
+        set { postChain.allowed = newValue }
+    }
     private(set) var final: MTLTexture!
     private var aoRaw: MTLTexture!
     private var aoBlur: MTLTexture!

@@ -1233,11 +1233,21 @@ final class Presenter {
         // In first person the wrist bends no more than the gun allows off the hand's own line: the elbow goes where that
         // puts it, and the shoulder, out of sight behind the eye, moves to wherever the upper arm then reaches from. (Seen
         // from outside, a shoulder can't move, so other soldiers keep the plain solve.)
-        func straighten(_ upper: Int, _ lower: Int, _ end: Int, _ wrist: float3, _ straight: float3, most: Float) {
+        func straighten(_ upper: Int, _ lower: Int, _ end: Int, _ wrist: float3, _ straight: float3, most: Float, below: Float? = nil) {
             let natural = normalize(g[end].translation - g[lower].translation)
             guard firstPerson, acos(simd_clamp(dot(straight, natural), -1, 1)) > most + 0.01 else { return }
             let axis = cross(straight, natural)
-            let forearm = length_squared(axis) > 1e-10 ? simd_quatf(angle: most, axis: normalize(axis)).act(straight) : straight
+            func bent(_ angle: Float) -> float3 { length_squared(axis) > 1e-10 ? simd_quatf(angle: angle, axis: normalize(axis)).act(straight) : straight }
+            var forearm = bent(most)
+            if let below, forearm.y < below {
+                // The elbow stays down below the hand, out of the player's sight: the wrist gives just enough for that.
+                var low = most, high = Swift.min(acos(simd_clamp(dot(straight, natural), -1, 1)), 1.2)
+                for _ in 0..<8 {
+                    let mid = (low + high) / 2
+                    if bent(mid).y < below { low = mid } else { high = mid }
+                }
+                forearm = bent(high)
+            }
             let upperLength = length(g[lower].translation - g[upper].translation)
             let elbow = wrist - forearm * length(g[end].translation - g[lower].translation)
             let shoulder = elbow + normalize(g[upper].translation - elbow) * upperLength
@@ -1256,7 +1266,7 @@ final class Presenter {
                 // The support wrist the same, as much as a support wrist bends; less strictly while the hand is off somewhere.
                 straighten(a.lArm, a.lFore, a.lHand, leftWrist,
                            a.straightForearm(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(leftFingers),
-                                             thumbSide: gun.transformDir(leftThumb)), most: 0.5 + 0.3 * away)
+                                             thumbSide: gun.transformDir(leftThumb)), most: 0.5 + 0.3 * away, below: 0.42)
             }
             a.orientHand(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(leftFingers),
                          thumbSide: gun.transformDir(leftThumb), pose: &pose, globals: &g)

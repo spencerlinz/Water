@@ -230,20 +230,20 @@ def pinnate(s, cuts, base, twig):
         s.leaf(pp, dd, unit((rng.normal(0, 0.4), 0.1, 1)), 0.12, 0.036, leaf_colour(rng, base), cuts[rng.integers(len(cuts))], 0.3)
 
 
-def flowers(s, tips, base, count=170):
+def flowers(s, tips, base, count=300):
     """Crepe myrtle's summer panicles: a cone of crinkled little flowers at the end of a shoot."""
     rng = s.rng
     base = lin(base)
     for p, d in tips:
         for _ in range(count):
             h = rng.random() ** 0.8
-            r = 0.055 * (1 - h * 0.75) * math.sqrt(rng.random())
+            r = 0.092 * (1 - h * 0.7) * math.sqrt(rng.random())
             g = rng.uniform(0, 6.283)
-            c = p + d * (h * 0.19 - 0.03) + np.array([math.cos(g) * r, math.sin(g) * r * 0.35, math.sin(g) * r])
+            c = p + d * (h * 0.27 - 0.05) + np.array([math.cos(g) * r, math.sin(g) * r * 0.35, math.sin(g) * r])
             col = base * rng.uniform(0.75, 1.25) * np.array([1, rng.uniform(0.8, 1.3), rng.uniform(0.9, 1.1)])
             for _ in range(3):
                 q = rng.normal(size=3)
-                s.needle(c, q, 0.014, 0.013, np.clip(col, 0, 1))
+                s.needle(c, q, 0.017, 0.016, np.clip(col, 0, 1))
 
 
 def spruce(s, base, tip, twig):
@@ -410,14 +410,14 @@ def build(name, k, rng):
         pinnate(s, L9, (0.41, 0.48, 0.19), (0.45, 0.46, 0.24))
     elif name == "crepemyrtle":
         broad(s, L9, (0.33, 0.42, 0.16), 0.058, 0.55, 0.028, [(9, 0.42, 0.45), (3, 0.45, 0.3)], (45, 70), opposite=True, twig=(0.52, 0.40, 0.31))
-        if k < 3:
+        if k < 4:
             main = [np.asarray(p) for p in s.P]
             top = max(main, key=lambda p: p[1])
             tips = [(np.array([top[0], min(top[1], 0.86), 0.05]), unit((0.05, 1, 0)))]
             for sx in (-1, 1):
                 far = max((p for p in main if p[1] > 0.45), key=lambda p: sx * p[0])
                 tips.append((np.array([far[0] * 0.92, min(far[1], 0.84), 0.05]), unit((sx * 0.45, 1, 0))))
-            flowers(s, tips, [(0.88, 0.30, 0.50), (0.86, 0.34, 0.56), (0.90, 0.42, 0.60)][k])
+            flowers(s, tips, [(0.88, 0.30, 0.50), (0.86, 0.34, 0.56), (0.90, 0.42, 0.60), (0.87, 0.32, 0.53)][k])
     elif name == "juniper":
         scales(s, (0.30, 0.37, 0.23), (0.40, 0.47, 0.27), (0.42, 0.31, 0.24), 0.1, 0.10 if k % 2 == 0 else 0)
     elif name == "columnar":

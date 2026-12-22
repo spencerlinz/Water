@@ -1071,10 +1071,10 @@ def build_palm(name, H, seed, leaf_mat, bark_mat, collision):
         f = (i + 0.5) / n
         el = math.radians(84 - 118 * f ** 0.9)
         a = i * 2.39996 + rng.normal(0, 0.12)
-        live.append((a, el, rng.uniform(2.75, 3.25) * (0.86 + 0.14 * math.sin(math.pi * min(1, f * 1.4))), f))
+        live.append((a, el, rng.uniform(3.4, 4.0) * (0.86 + 0.14 * math.sin(math.pi * min(1, f * 1.4))), f))
     for i in range(30):
         f = i / 30
-        dead.append((i * 2.39996 + rng.normal(0, 0.2), math.radians(-58 - 20 * f + rng.normal(0, 4)), rng.uniform(1.7, 2.4), f))
+        dead.append((i * 2.39996 + rng.normal(0, 0.2), math.radians(-58 - 20 * f + rng.normal(0, 4)), rng.uniform(2.0, 2.8), f))
     lods = []
     for lod in (0, 1):
         mb = vl.MeshBuilder()
@@ -1235,10 +1235,10 @@ def birch_bark(size=512):
     """White, papery bark over a real one's relief: dark dashes round the stem, and black scars where boughs were."""
     rng = np.random.default_rng(3)
     c = vl.to_f(vl.acg_image(RAW, "Bark006", "Color").resize((size, size), Image.LANCZOS)) @ np.array([0.3, 0.59, 0.11])
-    base = 0.80 + (c - c.mean()) * 0.35
+    base = 0.92 + (c - c.mean()) * 0.35
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     dark = np.zeros((size, size), np.float32)
-    for k in range(230):
+    for k in range(130):
         x, y, w, h = rng.uniform(0, size), rng.uniform(0, size), rng.uniform(8, 60), rng.uniform(0.8, 2.6)
         if k < 9:
             w, h = rng.uniform(26, 60), rng.uniform(9, 20)

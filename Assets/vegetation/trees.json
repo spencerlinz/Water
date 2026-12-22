@@ -122,24 +122,24 @@
      "name": "crepemyrtle_a",
      "lod0": "trees/crepemyrtle_a_lod0.gltf",
      "lod1": "trees/crepemyrtle_a_lod1.gltf",
-     "height": 7.234616279602051,
-     "radius": 4.080224990844727,
+     "height": 7.244494438171387,
+     "radius": 4.082467079162598,
      "collision": "collision/crepemyrtle_a.gltf"
     },
     {
      "name": "crepemyrtle_b",
      "lod0": "trees/crepemyrtle_b_lod0.gltf",
      "lod1": "trees/crepemyrtle_b_lod1.gltf",
-     "height": 7.500095844268799,
-     "radius": 4.170043468475342,
+     "height": 7.5032782554626465,
+     "radius": 4.174596786499023,
      "collision": "collision/crepemyrtle_b.gltf"
     },
     {
      "name": "crepemyrtle_c",
      "lod0": "trees/crepemyrtle_c_lod0.gltf",
      "lod1": "trees/crepemyrtle_c_lod1.gltf",
-     "height": 7.220992088317871,
-     "radius": 4.139259338378906,
+     "height": 7.2310261726379395,
+     "radius": 4.1412200927734375,
      "collision": "collision/crepemyrtle_c.gltf"
     }
    ],
@@ -198,8 +198,8 @@
      "name": "palm_a",
      "lod0": "trees/palm_a_lod0.gltf",
      "lod1": "trees/palm_a_lod1.gltf",
-     "height": 14.892946243286133,
-     "radius": 3.350189447402954,
+     "height": 15.410412788391113,
+     "radius": 4.083927154541016,
      "collision": "collision/palm_sf0.gltf"
     }
    ],

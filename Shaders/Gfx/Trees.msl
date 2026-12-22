@@ -90,7 +90,7 @@ static float3 lightLeaves(float3 albedo, float3 N, float3 world, float ao, float
             float d2 = dot(d, d), r = frame.lampPos[k].w;
             if (d2 >= r * r) continue;
             float fall = 1.0 - d2 / (r * r);
-            color += albedo / M_PI_F * frame.lampColor[k].rgb * (fall * fall / (d2 + 1.0) * (0.6 + 0.4 * dot(N, d) * rsqrt(max(d2, 1e-4))) * (0.4 + 0.6 * ao));
+            color += albedo / M_PI_F * frame.lampColor[k].rgb * (0.45 * fall * fall / (d2 + 3.0) * (0.6 + 0.4 * dot(N, d) * rsqrt(max(d2, 1e-4))) * (0.4 + 0.6 * ao));
         }
     }
     if (frame.torchInfo.x > 0.0) color += torchLight(world, dot(N, V) < 0.0 ? -N : N, V, 0.7, 0.6, float3(0.03), albedo, 0.5, frame);

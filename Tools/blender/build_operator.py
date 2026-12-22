@@ -3402,7 +3402,7 @@ def drape(kit, head_ob, shirt, kind):
     phis = np.linspace(-math.pi, math.pi, n)
     a = np.abs(phis)
     high = 0.040 if wide else 0.030
-    length = (0.115 + 0.115 * np.exp(-(phis / 0.42) ** 2) + 0.02 * np.sin(phis * 3 + 1)) if wide else (0.062 + 0.085 * np.exp(-(phis / 0.45) ** 2))
+    length = (0.115 + 0.075 * np.exp(-(phis / 0.42) ** 2) + 0.02 * np.sin(phis * 3 + 1)) if wide else (0.062 + 0.085 * np.exp(-(phis / 0.45) ** 2))
     lift = 0.006 if wide else 0.004
     P = np.zeros((m, n, 3))
     down = np.array([0.0, 0.0, -1.0])
@@ -3451,6 +3451,26 @@ def drape(kit, head_ob, shirt, kind):
     if float((from_middle * N).sum(axis=2).mean()) < 0:
         P, phis = P[:, ::-1].copy(), phis[::-1]
         N = normals_of(P)
+    # Over the vest's straps, not through them: out wherever something still stands proud of it, eased in round about.
+    proud = np.zeros((m, n))
+    for i in range(1, m):
+        for j in range(n):
+            o = P[i, j] + N[i, j] * 0.05
+            hits = [tree.ray_cast(o.tolist(), (-N[i, j]).tolist(), 0.05 + lift) for k, tree in enumerate(trees) if k != 1]
+            near = [h[3] for h in hits if h[0] is not None]
+            if near:
+                proud[i, j] = 0.05 - min(near) + lift
+    for _ in range(2):
+        wrap = np.concatenate([proud[:, -2:-1], proud, proud[:, 1:2]], axis=1)
+        proud = np.maximum(np.maximum(wrap[:, :-2], wrap[:, 2:]), proud)
+        proud[1:-1] = np.maximum(np.maximum(proud[:-2], proud[2:]), proud[1:-1])
+    for _ in range(6):
+        wrap = np.concatenate([proud[:, -2:-1], proud, proud[:, 1:2]], axis=1)
+        soft_ = (wrap[:, :-2] + 2 * proud + wrap[:, 2:]) / 4
+        soft_[1:-1] = (soft_[:-2] + 2 * soft_[1:-1] + soft_[2:]) / 4
+        proud = soft_
+    P = P + N * proud[..., None]
+    N = normals_of(P)
     q = np.linspace(0, 1, m)[:, None]
     # Its folds: rolls lying round the neck, wandering up and down, sharper on the upper side, dying out at the hem.
     w1 = 0.9 * np.sin(phis + 0.7) + 0.5 * np.sin(2 * phis + 2.1) + 0.35 * np.sin(5 * phis)

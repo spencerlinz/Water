@@ -23,779 +23,145 @@
     "model": "suit_helmet_rook",
     "joint": "Head",
     "place": [
-     0.04099,
-     1.52951,
-     -5e-05
+     0.04845,
+     1.51785,
+     -0.00022
     ]
    },
    "neck": {
     "model": "suit_neck_rook",
     "joint": "Neck",
     "place": [
-     0.0077,
-     1.46491,
-     0.00033
+     0.01305,
+     1.46437,
+     0.00016
     ]
    },
    "chest": {
     "model": "suit_chest_rook",
     "joint": "Spine2",
     "place": [
-     0.02898,
-     1.25509,
-     0.00097
+     0.01909,
+     1.24152,
+     -0.00832
     ]
    },
    "abs": {
     "model": "suit_abs_rook",
     "joint": "Spine1",
     "place": [
-     0.04042,
-     1.10325,
-     0.00017
+     0.04332,
+     1.09417,
+     -0.00347
     ]
    },
    "shoulder_r": {
     "model": "suit_shoulder_r_rook",
     "joint": "RightArm",
     "place": [
-     0.01462,
+     0.00893,
      1.39155,
-     0.26894
+     0.26814
     ]
    },
    "shoulder_l": {
     "model": "suit_shoulder_l_rook",
     "joint": "LeftArm",
     "place": [
-     0.01675,
+     -0.00763,
      1.39155,
-     -0.26914
+     -0.26695
     ]
    },
    "upperarm_r": {
     "model": "suit_upperarm_r_rook",
     "joint": "RightArm",
     "place": [
-     0.0178,
-     1.31478,
-     0.33058
+     0.01012,
+     1.31595,
+     0.33173
     ]
    },
    "upperarm_l": {
     "model": "suit_upperarm_l_rook",
     "joint": "LeftArm",
     "place": [
-     0.0178,
-     1.31477,
-     -0.33051
+     0.01144,
+     1.31565,
+     -0.33167
     ]
    },
    "gauntlet_r": {
     "model": "suit_gauntlet_r_rook",
     "joint": "RightForeArm",
     "place": [
-     0.12238,
-     1.06802,
-     0.44077
+     0.1207,
+     1.07162,
+     0.43762
     ]
    },
    "gauntlet_l": {
     "model": "suit_gauntlet_l_rook",
     "joint": "LeftForeArm",
     "place": [
-     0.12221,
-     1.06787,
-     -0.44001
+     0.1205,
+     1.07166,
+     -0.44044
     ]
    },
    "thigh_r": {
     "model": "suit_thigh_r_rook",
     "joint": "RightUpLeg",
     "place": [
-     0.10782,
-     0.6295,
-     0.1113
+     0.11527,
+     0.62905,
+     0.12793
     ]
    },
    "thigh_l": {
     "model": "suit_thigh_l_rook",
     "joint": "LeftUpLeg",
     "place": [
-     0.10886,
-     0.62921,
-     -0.11101
+     0.11509,
+     0.62906,
+     -0.12807
     ]
    },
    "shin_r": {
     "model": "suit_shin_r_rook",
     "joint": "RightLeg",
     "place": [
-     0.07159,
-     0.0989,
-     0.17168
+     0.08314,
+     0.10336,
+     0.17315
     ]
    },
    "shin_l": {
     "model": "suit_shin_l_rook",
     "joint": "LeftLeg",
     "place": [
-     0.07098,
-     0.09831,
-     -0.1758
+     0.08401,
+     0.10332,
+     -0.174
     ]
    },
    "thruster": {
     "model": "suit_thruster",
     "joint": "Spine2",
     "place": [
-     -0.21485,
-     1.16913,
+     -0.27178,
+     1.17139,
      0.0
     ],
     "nozzles": [
      [
-      -0.27323,
-      1.21708,
+      -0.33016,
+      1.21934,
       -0.09
      ],
      [
-      -0.27323,
-      1.21708,
-      0.09
-     ]
-    ],
-    "nozzleDir": [
-     -0.30478,
-     -0.95242,
-     0.0
-    ]
-   },
-   "hide": [
-    {
-     "submesh": 10,
-     "object": "Soldier.pack"
-    }
-   ]
-  },
-  "sable": {
-   "helmet": {
-    "model": "suit_helmet_sable",
-    "joint": "Head",
-    "place": [
-     0.03781,
-     1.53433,
-     -0.00019
-    ]
-   },
-   "neck": {
-    "model": "suit_neck_sable",
-    "joint": "Neck",
-    "place": [
-     0.00057,
-     1.4636,
-     0.00303
-    ]
-   },
-   "chest": {
-    "model": "suit_chest_sable",
-    "joint": "Spine2",
-    "place": [
-     0.00267,
-     1.25176,
-     0.00102
-    ]
-   },
-   "abs": {
-    "model": "suit_abs_sable",
-    "joint": "Spine1",
-    "place": [
-     0.01837,
-     1.11811,
-     0.0007
-    ]
-   },
-   "shoulder_r": {
-    "model": "suit_shoulder_r_sable",
-    "joint": "RightArm",
-    "place": [
-     0.01073,
-     1.39494,
-     0.26595
-    ]
-   },
-   "shoulder_l": {
-    "model": "suit_shoulder_l_sable",
-    "joint": "LeftArm",
-    "place": [
-     0.01188,
-     1.39479,
-     -0.26663
-    ]
-   },
-   "upperarm_r": {
-    "model": "suit_upperarm_r_sable",
-    "joint": "RightArm",
-    "place": [
-     0.01629,
-     1.31251,
-     0.3274
-    ]
-   },
-   "upperarm_l": {
-    "model": "suit_upperarm_l_sable",
-    "joint": "LeftArm",
-    "place": [
-     0.01633,
-     1.31244,
-     -0.32742
-    ]
-   },
-   "gauntlet_r": {
-    "model": "suit_gauntlet_r_sable",
-    "joint": "RightForeArm",
-    "place": [
-     0.1178,
-     1.06932,
-     0.43852
-    ]
-   },
-   "gauntlet_l": {
-    "model": "suit_gauntlet_l_sable",
-    "joint": "LeftForeArm",
-    "place": [
-     0.11779,
-     1.06937,
-     -0.43854
-    ]
-   },
-   "thigh_r": {
-    "model": "suit_thigh_r_sable",
-    "joint": "RightUpLeg",
-    "place": [
-     0.11193,
-     0.63066,
-     0.13392
-    ]
-   },
-   "thigh_l": {
-    "model": "suit_thigh_l_sable",
-    "joint": "LeftUpLeg",
-    "place": [
-     0.1022,
-     0.6303,
-     -0.11341
-    ]
-   },
-   "shin_r": {
-    "model": "suit_shin_r_sable",
-    "joint": "RightLeg",
-    "place": [
-     0.06436,
-     0.09904,
-     0.16838
-    ]
-   },
-   "shin_l": {
-    "model": "suit_shin_l_sable",
-    "joint": "LeftLeg",
-    "place": [
-     0.06526,
-     0.09863,
-     -0.17067
-    ]
-   },
-   "thruster": {
-    "model": "suit_thruster",
-    "joint": "Spine2",
-    "place": [
-     -0.23842,
-     1.16905,
-     0.0
-    ],
-    "nozzles": [
-     [
-      -0.2968,
-      1.217,
-      -0.09
-     ],
-     [
-      -0.2968,
-      1.217,
-      0.09
-     ]
-    ],
-    "nozzleDir": [
-     -0.30478,
-     -0.95242,
-     0.0
-    ]
-   },
-   "hide": []
-  },
-  "kade": {
-   "helmet": {
-    "model": "suit_helmet_kade",
-    "joint": "Head",
-    "place": [
-     0.04779,
-     1.53289,
-     -2e-05
-    ]
-   },
-   "neck": {
-    "model": "suit_neck_kade",
-    "joint": "Neck",
-    "place": [
-     0.01376,
-     1.46606,
-     5e-05
-    ]
-   },
-   "chest": {
-    "model": "suit_chest_kade",
-    "joint": "Spine2",
-    "place": [
-     0.03836,
-     1.24952,
-     0.00417
-    ]
-   },
-   "abs": {
-    "model": "suit_abs_kade",
-    "joint": "Spine1",
-    "place": [
-     0.00826,
-     1.0941,
-     0.00031
-    ]
-   },
-   "shoulder_r": {
-    "model": "suit_shoulder_r_kade",
-    "joint": "RightArm",
-    "place": [
-     0.01027,
-     1.39422,
-     0.26575
-    ]
-   },
-   "shoulder_l": {
-    "model": "suit_shoulder_l_kade",
-    "joint": "LeftArm",
-    "place": [
-     0.01059,
-     1.39428,
-     -0.2659
-    ]
-   },
-   "upperarm_r": {
-    "model": "suit_upperarm_r_kade",
-    "joint": "RightArm",
-    "place": [
-     0.01613,
-     1.31325,
-     0.32854
-    ]
-   },
-   "upperarm_l": {
-    "model": "suit_upperarm_l_kade",
-    "joint": "LeftArm",
-    "place": [
-     0.0159,
-     1.31322,
-     -0.32856
-    ]
-   },
-   "gauntlet_r": {
-    "model": "suit_gauntlet_r_kade",
-    "joint": "RightForeArm",
-    "place": [
-     0.12274,
-     1.07085,
-     0.43888
-    ]
-   },
-   "gauntlet_l": {
-    "model": "suit_gauntlet_l_kade",
-    "joint": "LeftForeArm",
-    "place": [
-     0.12261,
-     1.07091,
-     -0.43962
-    ]
-   },
-   "thigh_r": {
-    "model": "suit_thigh_r_kade",
-    "joint": "RightUpLeg",
-    "place": [
-     0.10469,
-     0.62977,
-     0.11439
-    ]
-   },
-   "thigh_l": {
-    "model": "suit_thigh_l_kade",
-    "joint": "LeftUpLeg",
-    "place": [
-     0.10609,
-     0.62951,
-     -0.11014
-    ]
-   },
-   "shin_r": {
-    "model": "suit_shin_r_kade",
-    "joint": "RightLeg",
-    "place": [
-     0.07013,
-     0.09806,
-     0.17277
-    ]
-   },
-   "shin_l": {
-    "model": "suit_shin_l_kade",
-    "joint": "LeftLeg",
-    "place": [
-     0.06693,
-     0.09786,
-     -0.17662
-    ]
-   },
-   "thruster": {
-    "model": "suit_thruster",
-    "joint": "Spine2",
-    "place": [
-     -0.23227,
-     1.1693,
-     0.0
-    ],
-    "nozzles": [
-     [
-      -0.29065,
-      1.21725,
-      -0.09
-     ],
-     [
-      -0.29065,
-      1.21725,
-      0.09
-     ]
-    ],
-    "nozzleDir": [
-     -0.30478,
-     -0.95242,
-     0.0
-    ]
-   },
-   "hide": []
-  },
-  "hale": {
-   "helmet": {
-    "model": "suit_helmet_hale",
-    "joint": "Head",
-    "place": [
-     0.05106,
-     1.5316,
-     -0.00011
-    ]
-   },
-   "neck": {
-    "model": "suit_neck_hale",
-    "joint": "Neck",
-    "place": [
-     0.00839,
-     1.46593,
-     0.00022
-    ]
-   },
-   "chest": {
-    "model": "suit_chest_hale",
-    "joint": "Spine2",
-    "place": [
-     0.0314,
-     1.25589,
-     0.00093
-    ]
-   },
-   "abs": {
-    "model": "suit_abs_hale",
-    "joint": "Spine1",
-    "place": [
-     0.04314,
-     1.10084,
-     0.00044
-    ]
-   },
-   "shoulder_r": {
-    "model": "suit_shoulder_r_hale",
-    "joint": "RightArm",
-    "place": [
-     0.01298,
-     1.39155,
-     0.26865
-    ]
-   },
-   "shoulder_l": {
-    "model": "suit_shoulder_l_hale",
-    "joint": "LeftArm",
-    "place": [
-     0.01455,
-     1.39155,
-     -0.26881
-    ]
-   },
-   "upperarm_r": {
-    "model": "suit_upperarm_r_hale",
-    "joint": "RightArm",
-    "place": [
-     0.01956,
-     1.31247,
-     0.33007
-    ]
-   },
-   "upperarm_l": {
-    "model": "suit_upperarm_l_hale",
-    "joint": "LeftArm",
-    "place": [
-     0.01956,
-     1.3125,
-     -0.33002
-    ]
-   },
-   "gauntlet_r": {
-    "model": "suit_gauntlet_r_hale",
-    "joint": "RightForeArm",
-    "place": [
-     0.12273,
-     1.07295,
-     0.44074
-    ]
-   },
-   "gauntlet_l": {
-    "model": "suit_gauntlet_l_hale",
-    "joint": "LeftForeArm",
-    "place": [
-     0.12276,
-     1.07309,
-     -0.44062
-    ]
-   },
-   "thigh_r": {
-    "model": "suit_thigh_r_hale",
-    "joint": "RightUpLeg",
-    "place": [
-     0.10305,
-     0.62974,
-     0.11044
-    ]
-   },
-   "thigh_l": {
-    "model": "suit_thigh_l_hale",
-    "joint": "LeftUpLeg",
-    "place": [
-     0.10527,
-     0.62959,
-     -0.10655
-    ]
-   },
-   "shin_r": {
-    "model": "suit_shin_r_hale",
-    "joint": "RightLeg",
-    "place": [
-     0.06812,
-     0.09834,
-     0.17074
-    ]
-   },
-   "shin_l": {
-    "model": "suit_shin_l_hale",
-    "joint": "LeftLeg",
-    "place": [
-     0.06631,
-     0.09812,
-     -0.17234
-    ]
-   },
-   "thruster": {
-    "model": "suit_thruster",
-    "joint": "Spine2",
-    "place": [
-     -0.21069,
-     1.16903,
-     0.0
-    ],
-    "nozzles": [
-     [
-      -0.26907,
-      1.21697,
-      -0.09
-     ],
-     [
-      -0.26907,
-      1.21697,
-      0.09
-     ]
-    ],
-    "nozzleDir": [
-     -0.30478,
-     -0.95242,
-     0.0
-    ]
-   },
-   "hide": [
-    {
-     "submesh": 0,
-     "object": "Soldier.antenna"
-    },
-    {
-     "submesh": 16,
-     "object": "Soldier.radio"
-    }
-   ]
-  },
-  "mina": {
-   "helmet": {
-    "model": "suit_helmet_mina",
-    "joint": "Head",
-    "place": [
-     0.03982,
-     1.53433,
-     -1e-05
-    ]
-   },
-   "neck": {
-    "model": "suit_neck_mina",
-    "joint": "Neck",
-    "place": [
-     0.00129,
-     1.4647,
-     0.00233
-    ]
-   },
-   "chest": {
-    "model": "suit_chest_mina",
-    "joint": "Spine2",
-    "place": [
-     0.00503,
-     1.24934,
-     -0.00019
-    ]
-   },
-   "abs": {
-    "model": "suit_abs_mina",
-    "joint": "Spine1",
-    "place": [
-     0.02961,
-     1.10263,
-     -0.00033
-    ]
-   },
-   "shoulder_r": {
-    "model": "suit_shoulder_r_mina",
-    "joint": "RightArm",
-    "place": [
-     0.01083,
-     1.39635,
-     0.26488
-    ]
-   },
-   "shoulder_l": {
-    "model": "suit_shoulder_l_mina",
-    "joint": "LeftArm",
-    "place": [
-     0.01177,
-     1.39564,
-     -0.26579
-    ]
-   },
-   "upperarm_r": {
-    "model": "suit_upperarm_r_mina",
-    "joint": "RightArm",
-    "place": [
-     0.01705,
-     1.31174,
-     0.32719
-    ]
-   },
-   "upperarm_l": {
-    "model": "suit_upperarm_l_mina",
-    "joint": "LeftArm",
-    "place": [
-     0.01715,
-     1.31164,
-     -0.32709
-    ]
-   },
-   "gauntlet_r": {
-    "model": "suit_gauntlet_r_mina",
-    "joint": "RightForeArm",
-    "place": [
-     0.11831,
-     1.06421,
-     0.44219
-    ]
-   },
-   "gauntlet_l": {
-    "model": "suit_gauntlet_l_mina",
-    "joint": "LeftForeArm",
-    "place": [
-     0.1188,
-     1.06386,
-     -0.4413
-    ]
-   },
-   "thigh_r": {
-    "model": "suit_thigh_r_mina",
-    "joint": "RightUpLeg",
-    "place": [
-     0.10124,
-     0.63062,
-     0.11823
-    ]
-   },
-   "thigh_l": {
-    "model": "suit_thigh_l_mina",
-    "joint": "LeftUpLeg",
-    "place": [
-     0.10163,
-     0.63028,
-     -0.11212
-    ]
-   },
-   "shin_r": {
-    "model": "suit_shin_r_mina",
-    "joint": "RightLeg",
-    "place": [
-     0.06492,
-     0.09856,
-     0.16839
-    ]
-   },
-   "shin_l": {
-    "model": "suit_shin_l_mina",
-    "joint": "LeftLeg",
-    "place": [
-     0.06491,
-     0.09871,
-     -0.17094
-    ]
-   },
-   "thruster": {
-    "model": "suit_thruster",
-    "joint": "Spine2",
-    "place": [
-     -0.23345,
-     1.1698,
-     0.0
-    ],
-    "nozzles": [
-     [
-      -0.29183,
-      1.21775,
-      -0.09
-     ],
-     [
-      -0.29183,
-      1.21775,
+      -0.33016,
+      1.21934,
       0.09
      ]
     ],
@@ -808,158 +174,158 @@
    "hide": [
     {
      "submesh": 6,
-     "object": "Soldier.brim"
+     "object": "pack"
     },
     {
-     "submesh": 12,
-     "object": "Soldier.ponytail01"
+     "submesh": 7,
+     "object": "packhard"
     }
    ]
   },
-  "osei": {
+  "sable": {
    "helmet": {
-    "model": "suit_helmet_osei",
+    "model": "suit_helmet_sable",
     "joint": "Head",
     "place": [
-     0.04186,
-     1.53249,
-     -1e-05
+     0.04192,
+     1.53282,
+     -0.00205
     ]
    },
    "neck": {
-    "model": "suit_neck_osei",
+    "model": "suit_neck_sable",
     "joint": "Neck",
     "place": [
-     0.01524,
-     1.46627,
-     -2e-05
+     0.0004,
+     1.46411,
+     0.00146
     ]
    },
    "chest": {
-    "model": "suit_chest_osei",
+    "model": "suit_chest_sable",
     "joint": "Spine2",
     "place": [
-     0.04074,
-     1.26023,
-     0.00091
+     -0.00556,
+     1.24658,
+     -0.0076
     ]
    },
    "abs": {
-    "model": "suit_abs_osei",
+    "model": "suit_abs_sable",
     "joint": "Spine1",
     "place": [
-     0.05075,
-     1.10143,
-     0.00065
+     0.03032,
+     1.09515,
+     0.00091
     ]
    },
    "shoulder_r": {
-    "model": "suit_shoulder_r_osei",
+    "model": "suit_shoulder_r_sable",
     "joint": "RightArm",
     "place": [
-     0.00921,
-     1.39589,
-     0.26385
+     0.01437,
+     1.39348,
+     0.26865
     ]
    },
    "shoulder_l": {
-    "model": "suit_shoulder_l_osei",
+    "model": "suit_shoulder_l_sable",
     "joint": "LeftArm",
     "place": [
-     0.0125,
-     1.39601,
-     -0.26466
+     -0.00477,
+     1.39248,
+     -0.26672
     ]
    },
    "upperarm_r": {
-    "model": "suit_upperarm_r_osei",
+    "model": "suit_upperarm_r_sable",
     "joint": "RightArm",
     "place": [
-     0.02036,
-     1.31132,
-     0.32786
+     0.01732,
+     1.3146,
+     0.33077
     ]
    },
    "upperarm_l": {
-    "model": "suit_upperarm_l_osei",
+    "model": "suit_upperarm_l_sable",
     "joint": "LeftArm",
     "place": [
-     0.02039,
-     1.31126,
-     -0.3278
+     0.01894,
+     1.3131,
+     -0.3306
     ]
    },
    "gauntlet_r": {
-    "model": "suit_gauntlet_r_osei",
+    "model": "suit_gauntlet_r_sable",
     "joint": "RightForeArm",
     "place": [
-     0.1221,
-     1.08093,
-     0.43485
+     0.11226,
+     1.0692,
+     0.43533
     ]
    },
    "gauntlet_l": {
-    "model": "suit_gauntlet_l_osei",
+    "model": "suit_gauntlet_l_sable",
     "joint": "LeftForeArm",
     "place": [
-     0.12227,
-     1.08091,
-     -0.43539
+     0.11318,
+     1.06855,
+     -0.43836
     ]
    },
    "thigh_r": {
-    "model": "suit_thigh_r_osei",
+    "model": "suit_thigh_r_sable",
     "joint": "RightUpLeg",
     "place": [
-     0.09958,
-     0.62999,
-     0.10741
+     0.10995,
+     0.63003,
+     0.13412
     ]
    },
    "thigh_l": {
-    "model": "suit_thigh_l_osei",
+    "model": "suit_thigh_l_sable",
     "joint": "LeftUpLeg",
     "place": [
-     0.11231,
-     0.62973,
-     -0.11966
+     0.10979,
+     0.63,
+     -0.13356
     ]
    },
    "shin_r": {
-    "model": "suit_shin_r_osei",
+    "model": "suit_shin_r_sable",
     "joint": "RightLeg",
     "place": [
-     0.06419,
-     0.09938,
-     0.17579
+     0.07221,
+     0.10223,
+     0.17376
     ]
    },
    "shin_l": {
-    "model": "suit_shin_l_osei",
+    "model": "suit_shin_l_sable",
     "joint": "LeftLeg",
     "place": [
-     0.06575,
-     0.0985,
-     -0.17463
+     0.07232,
+     0.10216,
+     -0.17371
     ]
    },
    "thruster": {
     "model": "suit_thruster",
     "joint": "Spine2",
     "place": [
-     -0.19479,
-     1.16795,
+     -0.27565,
+     1.17122,
      0.0
     ],
     "nozzles": [
      [
-      -0.25317,
-      1.21589,
+      -0.33403,
+      1.21916,
       -0.09
      ],
      [
-      -0.25317,
-      1.21589,
+      -0.33403,
+      1.21916,
       0.09
      ]
     ],
@@ -971,12 +337,852 @@
    },
    "hide": [
     {
-     "submesh": 3,
-     "object": "Soldier.brim"
+     "submesh": 7,
+     "object": "hair"
     },
     {
-     "submesh": 11,
-     "object": "Soldier.scarf"
+     "submesh": 8,
+     "object": "pack"
+    },
+    {
+     "submesh": 9,
+     "object": "packhard"
+    },
+    {
+     "submesh": 10,
+     "object": "wrap"
+    }
+   ]
+  },
+  "kade": {
+   "helmet": {
+    "model": "suit_helmet_kade",
+    "joint": "Head",
+    "place": [
+     0.04521,
+     1.53294,
+     0.0
+    ]
+   },
+   "neck": {
+    "model": "suit_neck_kade",
+    "joint": "Neck",
+    "place": [
+     0.01714,
+     1.46521,
+     -0.00023
+    ]
+   },
+   "chest": {
+    "model": "suit_chest_kade",
+    "joint": "Spine2",
+    "place": [
+     0.02901,
+     1.24234,
+     -0.00557
+    ]
+   },
+   "abs": {
+    "model": "suit_abs_kade",
+    "joint": "Spine1",
+    "place": [
+     0.0529,
+     1.0941,
+     0.00036
+    ]
+   },
+   "shoulder_r": {
+    "model": "suit_shoulder_r_kade",
+    "joint": "RightArm",
+    "place": [
+     0.0101,
+     1.39319,
+     0.26807
+    ]
+   },
+   "shoulder_l": {
+    "model": "suit_shoulder_l_kade",
+    "joint": "LeftArm",
+    "place": [
+     -0.00542,
+     1.39269,
+     -0.26673
+    ]
+   },
+   "upperarm_r": {
+    "model": "suit_upperarm_r_kade",
+    "joint": "RightArm",
+    "place": [
+     0.01684,
+     1.31505,
+     0.33156
+    ]
+   },
+   "upperarm_l": {
+    "model": "suit_upperarm_l_kade",
+    "joint": "LeftArm",
+    "place": [
+     0.01958,
+     1.31414,
+     -0.33151
+    ]
+   },
+   "gauntlet_r": {
+    "model": "suit_gauntlet_r_kade",
+    "joint": "RightForeArm",
+    "place": [
+     0.12006,
+     1.07511,
+     0.43384
+    ]
+   },
+   "gauntlet_l": {
+    "model": "suit_gauntlet_l_kade",
+    "joint": "LeftForeArm",
+    "place": [
+     0.12082,
+     1.07448,
+     -0.43671
+    ]
+   },
+   "thigh_r": {
+    "model": "suit_thigh_r_kade",
+    "joint": "RightUpLeg",
+    "place": [
+     0.11356,
+     0.62937,
+     0.12938
+    ]
+   },
+   "thigh_l": {
+    "model": "suit_thigh_l_kade",
+    "joint": "LeftUpLeg",
+    "place": [
+     0.11326,
+     0.62938,
+     -0.12956
+    ]
+   },
+   "shin_r": {
+    "model": "suit_shin_r_kade",
+    "joint": "RightLeg",
+    "place": [
+     0.08668,
+     0.1023,
+     0.17515
+    ]
+   },
+   "shin_l": {
+    "model": "suit_shin_l_kade",
+    "joint": "LeftLeg",
+    "place": [
+     0.08608,
+     0.10229,
+     -0.17317
+    ]
+   },
+   "thruster": {
+    "model": "suit_thruster",
+    "joint": "Spine2",
+    "place": [
+     -0.26657,
+     1.17119,
+     0.0
+    ],
+    "nozzles": [
+     [
+      -0.32495,
+      1.21914,
+      -0.09
+     ],
+     [
+      -0.32495,
+      1.21914,
+      0.09
+     ]
+    ],
+    "nozzleDir": [
+     -0.30478,
+     -0.95242,
+     0.0
+    ]
+   },
+   "hide": [
+    {
+     "submesh": 7,
+     "object": "pack"
+    },
+    {
+     "submesh": 8,
+     "object": "packhard"
+    }
+   ]
+  },
+  "hale": {
+   "helmet": {
+    "model": "suit_helmet_hale",
+    "joint": "Head",
+    "place": [
+     0.04859,
+     1.5196,
+     -0.00012
+    ]
+   },
+   "neck": {
+    "model": "suit_neck_hale",
+    "joint": "Neck",
+    "place": [
+     0.01678,
+     1.46503,
+     -9e-05
+    ]
+   },
+   "chest": {
+    "model": "suit_chest_hale",
+    "joint": "Spine2",
+    "place": [
+     0.02547,
+     1.24366,
+     -0.0052
+    ]
+   },
+   "abs": {
+    "model": "suit_abs_hale",
+    "joint": "Spine1",
+    "place": [
+     0.04883,
+     1.0941,
+     -0.0001
+    ]
+   },
+   "shoulder_r": {
+    "model": "suit_shoulder_r_hale",
+    "joint": "RightArm",
+    "place": [
+     0.0108,
+     1.39265,
+     0.26816
+    ]
+   },
+   "shoulder_l": {
+    "model": "suit_shoulder_l_hale",
+    "joint": "LeftArm",
+    "place": [
+     -0.00542,
+     1.39238,
+     -0.26672
+    ]
+   },
+   "upperarm_r": {
+    "model": "suit_upperarm_r_hale",
+    "joint": "RightArm",
+    "place": [
+     0.01717,
+     1.31421,
+     0.33168
+    ]
+   },
+   "upperarm_l": {
+    "model": "suit_upperarm_l_hale",
+    "joint": "LeftArm",
+    "place": [
+     0.01956,
+     1.31325,
+     -0.33148
+    ]
+   },
+   "gauntlet_r": {
+    "model": "suit_gauntlet_r_hale",
+    "joint": "RightForeArm",
+    "place": [
+     0.12147,
+     1.07704,
+     0.43757
+    ]
+   },
+   "gauntlet_l": {
+    "model": "suit_gauntlet_l_hale",
+    "joint": "LeftForeArm",
+    "place": [
+     0.12176,
+     1.07571,
+     -0.44062
+    ]
+   },
+   "thigh_r": {
+    "model": "suit_thigh_r_hale",
+    "joint": "RightUpLeg",
+    "place": [
+     0.11154,
+     0.62944,
+     0.12674
+    ]
+   },
+   "thigh_l": {
+    "model": "suit_thigh_l_hale",
+    "joint": "LeftUpLeg",
+    "place": [
+     0.11115,
+     0.62943,
+     -0.12693
+    ]
+   },
+   "shin_r": {
+    "model": "suit_shin_r_hale",
+    "joint": "RightLeg",
+    "place": [
+     0.08602,
+     0.10297,
+     0.17112
+    ]
+   },
+   "shin_l": {
+    "model": "suit_shin_l_hale",
+    "joint": "LeftLeg",
+    "place": [
+     0.08615,
+     0.10302,
+     -0.17032
+    ]
+   },
+   "thruster": {
+    "model": "suit_thruster",
+    "joint": "Spine2",
+    "place": [
+     -0.26207,
+     1.17102,
+     0.0
+    ],
+    "nozzles": [
+     [
+      -0.32045,
+      1.21896,
+      -0.09
+     ],
+     [
+      -0.32045,
+      1.21896,
+      0.09
+     ]
+    ],
+    "nozzleDir": [
+     -0.30478,
+     -0.95242,
+     0.0
+    ]
+   },
+   "hide": [
+    {
+     "submesh": 6,
+     "object": "pack"
+    },
+    {
+     "submesh": 7,
+     "object": "packhard"
+    }
+   ]
+  },
+  "mina": {
+   "helmet": {
+    "model": "suit_helmet_mina",
+    "joint": "Head",
+    "place": [
+     0.04,
+     1.53318,
+     -0.0022
+    ]
+   },
+   "neck": {
+    "model": "suit_neck_mina",
+    "joint": "Neck",
+    "place": [
+     0.00125,
+     1.46337,
+     0.002
+    ]
+   },
+   "chest": {
+    "model": "suit_chest_mina",
+    "joint": "Spine2",
+    "place": [
+     -0.00617,
+     1.24517,
+     -0.00999
+    ]
+   },
+   "abs": {
+    "model": "suit_abs_mina",
+    "joint": "Spine1",
+    "place": [
+     0.03054,
+     1.0941,
+     0.00138
+    ]
+   },
+   "shoulder_r": {
+    "model": "suit_shoulder_r_mina",
+    "joint": "RightArm",
+    "place": [
+     0.01727,
+     1.39373,
+     0.26888
+    ]
+   },
+   "shoulder_l": {
+    "model": "suit_shoulder_l_mina",
+    "joint": "LeftArm",
+    "place": [
+     -0.00337,
+     1.39256,
+     -0.26672
+    ]
+   },
+   "upperarm_r": {
+    "model": "suit_upperarm_r_mina",
+    "joint": "RightArm",
+    "place": [
+     0.0195,
+     1.31372,
+     0.33076
+    ]
+   },
+   "upperarm_l": {
+    "model": "suit_upperarm_l_mina",
+    "joint": "LeftArm",
+    "place": [
+     0.02053,
+     1.31218,
+     -0.33075
+    ]
+   },
+   "gauntlet_r": {
+    "model": "suit_gauntlet_r_mina",
+    "joint": "RightForeArm",
+    "place": [
+     0.11557,
+     1.06686,
+     0.44002
+    ]
+   },
+   "gauntlet_l": {
+    "model": "suit_gauntlet_l_mina",
+    "joint": "LeftForeArm",
+    "place": [
+     0.11536,
+     1.0667,
+     -0.44341
+    ]
+   },
+   "thigh_r": {
+    "model": "suit_thigh_r_mina",
+    "joint": "RightUpLeg",
+    "place": [
+     0.10941,
+     0.63003,
+     0.13316
+    ]
+   },
+   "thigh_l": {
+    "model": "suit_thigh_l_mina",
+    "joint": "LeftUpLeg",
+    "place": [
+     0.10905,
+     0.62999,
+     -0.13294
+    ]
+   },
+   "shin_r": {
+    "model": "suit_shin_r_mina",
+    "joint": "RightLeg",
+    "place": [
+     0.08548,
+     0.10187,
+     0.16955
+    ]
+   },
+   "shin_l": {
+    "model": "suit_shin_l_mina",
+    "joint": "LeftLeg",
+    "place": [
+     0.08568,
+     0.10178,
+     -0.16743
+    ]
+   },
+   "thruster": {
+    "model": "suit_thruster",
+    "joint": "Spine2",
+    "place": [
+     -0.27788,
+     1.17139,
+     0.0
+    ],
+    "nozzles": [
+     [
+      -0.33626,
+      1.21934,
+      -0.09
+     ],
+     [
+      -0.33626,
+      1.21934,
+      0.09
+     ]
+    ],
+    "nozzleDir": [
+     -0.30478,
+     -0.95242,
+     0.0
+    ]
+   },
+   "hide": [
+    {
+     "submesh": 6,
+     "object": "brim"
+    },
+    {
+     "submesh": 7,
+     "object": "hair"
+    },
+    {
+     "submesh": 8,
+     "object": "pack"
+    },
+    {
+     "submesh": 9,
+     "object": "packhard"
+    }
+   ]
+  },
+  "osei": {
+   "helmet": {
+    "model": "suit_helmet_osei",
+    "joint": "Head",
+    "place": [
+     0.041,
+     1.53279,
+     -2e-05
+    ]
+   },
+   "neck": {
+    "model": "suit_neck_osei",
+    "joint": "Neck",
+    "place": [
+     0.0145,
+     1.46568,
+     0.00027
+    ]
+   },
+   "chest": {
+    "model": "suit_chest_osei",
+    "joint": "Spine2",
+    "place": [
+     0.02703,
+     1.24837,
+     -0.00497
+    ]
+   },
+   "abs": {
+    "model": "suit_abs_osei",
+    "joint": "Spine1",
+    "place": [
+     0.05265,
+     1.09411,
+     -0.0015
+    ]
+   },
+   "shoulder_r": {
+    "model": "suit_shoulder_r_osei",
+    "joint": "RightArm",
+    "place": [
+     0.00957,
+     1.39266,
+     0.26802
+    ]
+   },
+   "shoulder_l": {
+    "model": "suit_shoulder_l_osei",
+    "joint": "LeftArm",
+    "place": [
+     -0.00542,
+     1.39253,
+     -0.26672
+    ]
+   },
+   "upperarm_r": {
+    "model": "suit_upperarm_r_osei",
+    "joint": "RightArm",
+    "place": [
+     0.02178,
+     1.31329,
+     0.33051
+    ]
+   },
+   "upperarm_l": {
+    "model": "suit_upperarm_l_osei",
+    "joint": "LeftArm",
+    "place": [
+     0.0232,
+     1.31233,
+     -0.33041
+    ]
+   },
+   "gauntlet_r": {
+    "model": "suit_gauntlet_r_osei",
+    "joint": "RightForeArm",
+    "place": [
+     0.12129,
+     1.08096,
+     0.43269
+    ]
+   },
+   "gauntlet_l": {
+    "model": "suit_gauntlet_l_osei",
+    "joint": "LeftForeArm",
+    "place": [
+     0.12111,
+     1.07975,
+     -0.43744
+    ]
+   },
+   "thigh_r": {
+    "model": "suit_thigh_r_osei",
+    "joint": "RightUpLeg",
+    "place": [
+     0.10831,
+     0.62968,
+     0.12494
+    ]
+   },
+   "thigh_l": {
+    "model": "suit_thigh_l_osei",
+    "joint": "LeftUpLeg",
+    "place": [
+     0.10873,
+     0.62965,
+     -0.12543
+    ]
+   },
+   "shin_r": {
+    "model": "suit_shin_r_osei",
+    "joint": "RightLeg",
+    "place": [
+     0.0717,
+     0.10266,
+     0.17486
+    ]
+   },
+   "shin_l": {
+    "model": "suit_shin_l_osei",
+    "joint": "LeftLeg",
+    "place": [
+     0.08537,
+     0.10263,
+     -0.17226
+    ]
+   },
+   "thruster": {
+    "model": "suit_thruster",
+    "joint": "Spine2",
+    "place": [
+     -0.25052,
+     1.17028,
+     0.0
+    ],
+    "nozzles": [
+     [
+      -0.3089,
+      1.21823,
+      -0.09
+     ],
+     [
+      -0.3089,
+      1.21823,
+      0.09
+     ]
+    ],
+    "nozzleDir": [
+     -0.30478,
+     -0.95242,
+     0.0
+    ]
+   },
+   "hide": [
+    {
+     "submesh": 7,
+     "object": "brim"
+    },
+    {
+     "submesh": 8,
+     "object": "pack"
+    },
+    {
+     "submesh": 9,
+     "object": "packhard"
+    },
+    {
+     "submesh": 10,
+     "object": "wrap"
+    }
+   ]
+  },
+  "reyes": {
+   "helmet": {
+    "model": "suit_helmet_reyes",
+    "joint": "Head",
+    "place": [
+     0.04794,
+     1.52328,
+     -0.0001
+    ]
+   },
+   "neck": {
+    "model": "suit_neck_reyes",
+    "joint": "Neck",
+    "place": [
+     0.01621,
+     1.46411,
+     -0.00032
+    ]
+   },
+   "chest": {
+    "model": "suit_chest_reyes",
+    "joint": "Spine2",
+    "place": [
+     0.02381,
+     1.24363,
+     -0.00811
+    ]
+   },
+   "abs": {
+    "model": "suit_abs_reyes",
+    "joint": "Spine1",
+    "place": [
+     0.04573,
+     1.09428,
+     -0.00043
+    ]
+   },
+   "shoulder_r": {
+    "model": "suit_shoulder_r_reyes",
+    "joint": "RightArm",
+    "place": [
+     0.01359,
+     1.39255,
+     0.26857
+    ]
+   },
+   "shoulder_l": {
+    "model": "suit_shoulder_l_reyes",
+    "joint": "LeftArm",
+    "place": [
+     -0.00634,
+     1.39307,
+     -0.26672
+    ]
+   },
+   "upperarm_r": {
+    "model": "suit_upperarm_r_reyes",
+    "joint": "RightArm",
+    "place": [
+     0.01578,
+     1.31459,
+     0.33032
+    ]
+   },
+   "upperarm_l": {
+    "model": "suit_upperarm_l_reyes",
+    "joint": "LeftArm",
+    "place": [
+     0.01677,
+     1.31372,
+     -0.33019
+    ]
+   },
+   "gauntlet_r": {
+    "model": "suit_gauntlet_r_reyes",
+    "joint": "RightForeArm",
+    "place": [
+     0.12375,
+     1.0734,
+     0.43761
+    ]
+   },
+   "gauntlet_l": {
+    "model": "suit_gauntlet_l_reyes",
+    "joint": "LeftForeArm",
+    "place": [
+     0.12408,
+     1.0722,
+     -0.44022
+    ]
+   },
+   "thigh_r": {
+    "model": "suit_thigh_r_reyes",
+    "joint": "RightUpLeg",
+    "place": [
+     0.11271,
+     0.62943,
+     0.12677
+    ]
+   },
+   "thigh_l": {
+    "model": "suit_thigh_l_reyes",
+    "joint": "LeftUpLeg",
+    "place": [
+     0.1128,
+     0.62942,
+     -0.12691
+    ]
+   },
+   "shin_r": {
+    "model": "suit_shin_r_reyes",
+    "joint": "RightLeg",
+    "place": [
+     0.0828,
+     0.10363,
+     0.17461
+    ]
+   },
+   "shin_l": {
+    "model": "suit_shin_l_reyes",
+    "joint": "LeftLeg",
+    "place": [
+     0.08384,
+     0.10362,
+     -0.1761
+    ]
+   },
+   "thruster": {
+    "model": "suit_thruster",
+    "joint": "Spine2",
+    "place": [
+     -0.26082,
+     1.17098,
+     0.0
+    ],
+    "nozzles": [
+     [
+      -0.3192,
+      1.21893,
+      -0.09
+     ],
+     [
+      -0.3192,
+      1.21893,
+      0.09
+     ]
+    ],
+    "nozzleDir": [
+     -0.30478,
+     -0.95242,
+     0.0
+    ]
+   },
+   "hide": [
+    {
+     "submesh": 6,
+     "object": "pack"
     }
    ]
   },
@@ -994,44 +1200,44 @@
     "model": "suit_neck_varga",
     "joint": "Neck",
     "place": [
-     0.01357,
-     1.46501,
-     -0.00019
+     0.01697,
+     1.46522,
+     -0.0003
     ]
    },
    "chest": {
     "model": "suit_chest_varga",
     "joint": "Spine2",
     "place": [
-     0.01665,
-     1.22955,
-     -0.0065
+     0.02253,
+     1.24267,
+     -0.00739
     ]
    },
    "abs": {
     "model": "suit_abs_varga",
     "joint": "Spine1",
     "place": [
-     0.02833,
-     1.0879,
-     -0.0016
+     0.04829,
+     1.0941,
+     -0.00117
     ]
    },
    "shoulder_r": {
     "model": "suit_shoulder_r_varga",
     "joint": "RightArm",
     "place": [
-     0.00828,
+     0.00988,
      1.39155,
-     0.26785
+     0.26802
     ]
    },
    "shoulder_l": {
     "model": "suit_shoulder_l_varga",
     "joint": "LeftArm",
     "place": [
-     -0.00638,
-     1.392,
+     -0.00639,
+     1.39155,
      -0.26672
     ]
    },
@@ -1039,91 +1245,91 @@
     "model": "suit_upperarm_r_varga",
     "joint": "RightArm",
     "place": [
-     0.0144,
-     1.31388,
-     0.33154
+     0.01538,
+     1.31525,
+     0.33195
     ]
    },
    "upperarm_l": {
     "model": "suit_upperarm_l_varga",
     "joint": "LeftArm",
     "place": [
-     0.01438,
-     1.3139,
-     -0.33159
+     0.01792,
+     1.31435,
+     -0.33184
     ]
    },
    "gauntlet_r": {
     "model": "suit_gauntlet_r_varga",
     "joint": "RightForeArm",
     "place": [
-     0.12099,
-     1.07546,
-     0.43724
+     0.12088,
+     1.0748,
+     0.43672
     ]
    },
    "gauntlet_l": {
     "model": "suit_gauntlet_l_varga",
     "joint": "LeftForeArm",
     "place": [
-     0.12108,
-     1.07488,
-     -0.44009
+     0.12092,
+     1.07471,
+     -0.4399
     ]
    },
    "thigh_r": {
     "model": "suit_thigh_r_varga",
     "joint": "RightUpLeg",
     "place": [
-     0.10751,
-     0.62975,
-     0.12757
+     0.11347,
+     0.62926,
+     0.12746
     ]
    },
    "thigh_l": {
     "model": "suit_thigh_l_varga",
     "joint": "LeftUpLeg",
     "place": [
-     0.10744,
-     0.62972,
-     -0.12754
+     0.1134,
+     0.62924,
+     -0.12744
     ]
    },
    "shin_r": {
     "model": "suit_shin_r_varga",
     "joint": "RightLeg",
     "place": [
-     0.08059,
-     0.10316,
-     0.16963
+     0.08536,
+     0.1031,
+     0.17247
     ]
    },
    "shin_l": {
     "model": "suit_shin_l_varga",
     "joint": "LeftLeg",
     "place": [
-     0.08112,
-     0.1032,
-     -0.16916
+     0.08581,
+     0.10312,
+     -0.17147
     ]
    },
    "thruster": {
     "model": "suit_thruster",
     "joint": "Spine2",
     "place": [
-     -0.28343,
-     1.17255,
+     -0.26881,
+     1.1712,
      0.0
     ],
     "nozzles": [
      [
-      -0.34181,
-      1.2205,
+      -0.3272,
+      1.21915,
       -0.09
      ],
      [
-      -0.34181,
-      1.2205,
+      -0.3272,
+      1.21915,
       0.09
      ]
     ],
@@ -1133,162 +1339,12 @@
      0.0
     ]
    },
-   "hide": []
-  },
-  "reyes": {
-   "helmet": {
-    "model": "suit_helmet_reyes",
-    "joint": "Head",
-    "place": [
-     0.04793,
-     1.5233,
-     -0.00011
-    ]
-   },
-   "neck": {
-    "model": "suit_neck_reyes",
-    "joint": "Neck",
-    "place": [
-     0.01519,
-     1.46364,
-     0.00101
-    ]
-   },
-   "chest": {
-    "model": "suit_chest_reyes",
-    "joint": "Spine2",
-    "place": [
-     0.01524,
-     1.23084,
-     -0.00708
-    ]
-   },
-   "abs": {
-    "model": "suit_abs_reyes",
-    "joint": "Spine1",
-    "place": [
-     0.02604,
-     1.08886,
-     -0.00033
-    ]
-   },
-   "shoulder_r": {
-    "model": "suit_shoulder_r_reyes",
-    "joint": "RightArm",
-    "place": [
-     0.01251,
-     1.39253,
-     0.26845
-    ]
-   },
-   "shoulder_l": {
-    "model": "suit_shoulder_l_reyes",
-    "joint": "LeftArm",
-    "place": [
-     -0.00624,
-     1.39256,
-     -0.26672
-    ]
-   },
-   "upperarm_r": {
-    "model": "suit_upperarm_r_reyes",
-    "joint": "RightArm",
-    "place": [
-     0.0143,
-     1.31355,
-     0.32944
-    ]
-   },
-   "upperarm_l": {
-    "model": "suit_upperarm_l_reyes",
-    "joint": "LeftArm",
-    "place": [
-     0.0143,
-     1.31352,
-     -0.32949
-    ]
-   },
-   "gauntlet_r": {
-    "model": "suit_gauntlet_r_reyes",
-    "joint": "RightForeArm",
-    "place": [
-     0.12335,
-     1.0742,
-     0.43778
-    ]
-   },
-   "gauntlet_l": {
-    "model": "suit_gauntlet_l_reyes",
-    "joint": "LeftForeArm",
-    "place": [
-     0.12345,
-     1.07353,
-     -0.44035
-    ]
-   },
-   "thigh_r": {
-    "model": "suit_thigh_r_reyes",
-    "joint": "RightUpLeg",
-    "place": [
-     0.10682,
-     0.62989,
-     0.127
-    ]
-   },
-   "thigh_l": {
-    "model": "suit_thigh_l_reyes",
-    "joint": "LeftUpLeg",
-    "place": [
-     0.10675,
-     0.62989,
-     -0.12708
-    ]
-   },
-   "shin_r": {
-    "model": "suit_shin_r_reyes",
-    "joint": "RightLeg",
-    "place": [
-     0.07805,
-     0.10367,
-     0.17208
-    ]
-   },
-   "shin_l": {
-    "model": "suit_shin_l_reyes",
-    "joint": "LeftLeg",
-    "place": [
-     0.07886,
-     0.10367,
-     -0.17372
-    ]
-   },
-   "thruster": {
-    "model": "suit_thruster",
-    "joint": "Spine2",
-    "place": [
-     -0.27932,
-     1.17226,
-     0.0
-    ],
-    "nozzles": [
-     [
-      -0.3377,
-      1.2202,
-      -0.09
-     ],
-     [
-      -0.3377,
-      1.2202,
-      0.09
-     ]
-    ],
-    "nozzleDir": [
-     -0.30478,
-     -0.95242,
-     0.0
-    ]
-   },
-   "hide": []
+   "hide": [
+    {
+     "submesh": 6,
+     "object": "pack"
+    }
+   ]
   },
   "custom": {
    "helmet": {

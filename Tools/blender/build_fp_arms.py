@@ -447,9 +447,11 @@ def glove_surface(hand, colours, p, n):
             crease = np.maximum(crease, np.exp(-((off - k * wide * 0.62 + 0.03 * np.sin(c * 900 + k)) / (wide * 0.17)) ** 2) * (0.9 - 0.25 * abs(k)))
     crease = crease * on_finger * (0.45 + 0.55 * palm_side)
     heel = (np.abs(((a + 0.35 * c + 0.004 * fbm(p / 0.012, 2)) / 0.0115) % 1.0 - 0.5) < 0.055) * smoothstep(0.55, 0.85, facing) * (1 - on_finger)
-    crease = np.maximum(crease, heel * 0.6)
-    h = h - 0.00042 * crease
-    albedo = albedo * (1 - 0.30 * crease)[:, None]
+    # (Broken up along their length and shallow on the palm, or a row of them reads as the grain of a plank.)
+    heel = heel * smoothstep(0.40, 0.70, fbm(p / 0.010 + 23.0, 3))
+    crease = np.maximum(crease * (0.55 + 0.45 * on_finger), heel * 0.35)
+    h = h - 0.00036 * crease
+    albedo = albedo * (1 - 0.12 * crease)[:, None]
     # A panel of a second cloth on the back of each finger, and a vent of small holes over the back of the hand.
     vent_x, vent_y = (c / 0.0042) % 1.0 - 0.5, (a / 0.0042 + 0.5 * np.floor(c / 0.0042) % 1.0) % 1.0 - 0.5
     holes = (np.sqrt(vent_x ** 2 + vent_y ** 2) < 0.24) * (facing < -0.45) * ~on_finger * (1 - in_guard) * (1 - gauntlet)
@@ -472,7 +474,7 @@ def glove_surface(hand, colours, p, n):
     between = np.exp(-np.maximum(others - 0.010, 0) / 0.0045) * on_finger
     knuckle_line = ((hand.knuckles - hand.wrist) @ hand.along).mean()
     root = np.exp(-((a - knuckle_line - 0.004) ** 2) / 0.00006) * (fdist < 0.016) * palm_side
-    ao = np.clip(1 - 0.45 * between - 0.25 * root - 0.35 * line - 0.25 * crease, 0.35, 1)
+    ao = np.clip(1 - 0.45 * between - 0.25 * root - 0.35 * line - 0.12 * crease, 0.35, 1)
     return np.clip(albedo, 0, 1), np.clip(rough, 0.05, 1), ao, h
 
 

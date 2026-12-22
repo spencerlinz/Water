@@ -6,7 +6,7 @@
                                       from the top, A the fine lumps of cast steel and sprayed paint
     Assets/textures/mech_decals.png   what is stencilled on them, white on black: 40 labels (4 across, 10 down, 256 x 64
                                       each), a strip of 16 figures (64 x 64: 0 to 9, a point, a per cent, N E S W), 4 words for the cabs' displays, 4 signs
-                                      (256 x 256)
+                                      (256 x 256). That is its red; its green holds the big markings (MARKS) as distances
 
 Usage: python3 -I Tools/gfx/make_mech_textures.py <project root>. Needs numpy and Pillow. Original work, CC0.
 """
@@ -237,9 +237,70 @@ def decals():
     return img.resize((N, N), Image.LANCZOS)
 
 
+# The big markings, cut from the same letters (Tools/gfx/make_mech_numbers.py puts them on the hulls): how far inside the
+# paint's edge each place is, so that they are sharp however near you stand. Two to a row, then one to a row.
+MARKS = [("27", 0, 0, 512), ("09", 512, 0, 512), ("A1", 0, 256, 512), ("ANVIL", 0, 512, 1024), ("DANGER", 0, 768, 1024)]
+MARK_CAP, MARK_FAR = 0.74, 24       # a capital's share of its row's height; how far the distance is told, pixels
+
+
+def distance(on):
+    """How far each pixel is from the nearest that is set."""
+    far = 1e4
+    h = np.where(on, 0.0, far)
+    for x in range(1, on.shape[1]):
+        h[:, x] = np.minimum(h[:, x], h[:, x - 1] + 1)
+    for x in range(on.shape[1] - 2, -1, -1):
+        h[:, x] = np.minimum(h[:, x], h[:, x + 1] + 1)
+    best = h ** 2
+    R = MARK_FAR * 2 + 2
+    for d in range(1, R + 1):
+        best[d:] = np.minimum(best[d:], h[:-d] ** 2 + d * d)
+        best[:-d] = np.minimum(best[:-d], h[d:] ** 2 + d * d)
+    return np.sqrt(best)
+
+
+def marks():
+    S = 2
+    img = Image.new("L", (N * S, N * S), 0)
+    d = ImageDraw.Draw(img)
+    for text, x0, y0, w in MARKS:
+        w, h = w * S, 256 * S
+        x0, y0 = x0 * S, y0 * S
+        lettering(d, text, x0, y0, w, h, weight=0.19, cap=MARK_CAP)
+        # The stencil's bridges: through top and bottom of the round ones, and the 7's stem held off its bar.
+        ch = h * MARK_CAP
+        pitch = 4 * ch / 6 * 0.86 + ch * 0.35
+        total = pitch * len(text) - ch * 0.16
+        f = min(1.0, w * 0.94 / total)
+        ch, pitch, total = ch * f, pitch * f, total * f
+        unit, lw = ch / 6, ch * 0.19
+        x, base = x0 + (w - total) / 2 + ch * 0.095, y0 + (h + ch) / 2
+        for c in text:
+            mid, cut = x + 2 * unit * 0.86, ch * 0.028
+            if c == "G":
+                d.rectangle([mid - cut * 2, base - ch - lw, mid + cut, base + lw], fill=0)
+            elif c in "0DOR":
+                d.rectangle([mid - cut, base - ch - lw, mid + cut, base + lw], fill=0)
+            elif c == "2":
+                d.rectangle([mid - cut, base - ch - lw, mid + cut, base - ch + lw], fill=0)
+                d.rectangle([mid - cut + unit * 0.5, base - lw * 0.62, mid + cut + unit * 0.5, base + lw], fill=0)
+            elif c == "7":
+                d.rectangle([x - lw, base - ch + lw * 0.5, x + 4 * unit * 0.86 + lw, base - ch + lw * 0.5 + cut * 2], fill=0)
+            elif c == "9":
+                d.rectangle([mid - cut, base - ch - lw, mid + cut, base + lw], fill=0)
+            elif c == "A":
+                d.rectangle([mid - cut, base - ch - lw, mid + cut, base], fill=0)
+            x += pitch
+    on = np.asarray(img) > 127
+    far = distance(~on) - distance(on)
+    far = far.reshape(N, S, N, S).mean((1, 3)) / S
+    return np.clip(0.5 + far / (2 * MARK_FAR), 0, 1)
+
+
 os.makedirs(OUT, exist_ok=True)
 g = np.stack([chips(), scratches(), runs(), grain()], -1)
 Image.fromarray((np.clip(g, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(OUT, "mech_grunge.png"), optimize=True)
-decals().save(os.path.join(OUT, "mech_decals.png"), optimize=True)
+flat = np.stack([np.asarray(decals(), float) / 255, marks(), np.zeros((N, N))], -1)
+Image.fromarray((flat * 255 + 0.5).astype(np.uint8), "RGB").save(os.path.join(OUT, "mech_decals.png"), optimize=True)
 for f in ("mech_grunge.png", "mech_decals.png"):
     print(f, os.path.getsize(os.path.join(OUT, f)) // 1024, "KB")

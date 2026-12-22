@@ -19,6 +19,11 @@ extension Presenter {
         case kit = 12
     }
 
+    /// The numbers stencilled on each part: the first of its own in `MECH_NUMBERS`, and how many (Tools/gfx/make_mech_numbers.py).
+    static let mechNumbers: [String: (Int, Int)] = [
+        "mech_torso": (0, 3), "mech_mk_torso_1": (3, 1), "mech_mk_torso_3": (4, 1), "mech_mk_torso_4": (5, 1), "mech_mk_pauldron_r_1": (6, 1),
+        "anvil_hull": (7, 4), "anvil_pod": (11, 4), "anvil_thigh": (15, 1), "anvil_mk_pod_2l": (16, 1), "anvil_mk_pod_2r": (17, 1),
+    ]
     /// Which of the shader's `MECH_SCREENS` (`Shaders/Gfx/MechScreens.msl`) are in which part: the first, and how many.
     static let mechScreens: [String: (Int, Int)] = [
         "mech_cockpit": (0, 3), "mech_dash": (3, 19), "anvil_cockpit": (22, 2), "anvil_dash": (24, 15), "sylvara_cockpit": (39, 2),
@@ -169,6 +174,8 @@ extension Presenter {
             } else if has("mech_torso", "anvil_hull", "sylvara_torso") { d.soot = float4(c.x, c.y * 0.9, b.max.z, 2.0) }
         }
         if d.coat == MechCoat.inside.rawValue, let (from, count) = Presenter.mechScreens[name] { d.mud = Float(from) + Float(count) / 64 }
+        // (Mud is 0 to 1: above it, in twos, which numbers are stencilled on it.)
+        if let (from, count) = Presenter.mechNumbers[name] { d.mud = Swift.min(d.mud, 1) + 2 * Float(from * 8 + count) }
         MechDressCache.shared.kept[key] = d
         return d.coat > 0 ? d : nil
     }

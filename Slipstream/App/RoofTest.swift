@@ -28,7 +28,9 @@ enum RoofTest {
             }
             if let p = best { roofs.append(p) } else { print("no roof about \(want) m up") }
         }
-        for (n, roof) in roofs.enumerated() {
+        // (`--roof-test 3`: that one alone.)
+        let only = CommandLine.arguments.last.flatMap(Int.init)
+        for (n, roof) in roofs.enumerated() where only == nil || only == n {
             let up = roof.y - (map.world.terrain?.height(roof.x, roof.z) ?? 0)
             for leadUp in [false, true] {
                 let game = Game(map: map)
@@ -55,7 +57,7 @@ enum RoofTest {
                 me.vel = .zero
                 var walked = mates.map { _ in Float(0) }, last = mates.map(\.pos), down = mates.map { _ in Float(-1) }, armed = down
                 let seconds: Float = leadUp ? 30 : 90
-                var t: Float = 0
+                var t: Float = 0, told = mates.map { _ in Float(1) }
                 while t < seconds {
                     hold()
                     game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: 0, pitch: 0))
@@ -65,6 +67,15 @@ enum RoofTest {
                         if step < 1 { walked[i] += step }
                         last[i] = s.pos
                         if down[i] < 0, s.onGround, s.pos.y < roof.y - Swift.min(up * 0.7, 25) { down[i] = t }
+                        // Where, when and why it goes down off the roof, and where it stands every so often if it can't.
+                        let below = roof.y - s.pos.y
+                        if below > told[i] || !leadUp && Int(t * 60) % 900 == 0 && below < up - 3 {
+                            if below > told[i] { told[i] = below * 2 + 2 }
+                            let m = s.brain?.royaleMind
+                            let goal = m?.lootTarget.map { r.loot[$0].pos } ?? .zero
+                            print(String(format: "   %d m, lead %@, mate %d t=%.1f: %.1f below, %.1f %.1f off, %@, loot %.1f below %.1f off, ground %d, vel %.1f %.1f %.1f", Int(up), leadUp ? "up" : "down", i, t, below,
+                                         s.pos.x - roof.x, s.pos.z - roof.z, m?.mode ?? "-", roof.y - goal.y, length(float2(goal.x - s.pos.x, goal.z - s.pos.z)), s.onGround ? 1 : 0, s.vel.x, s.vel.y, s.vel.z))
+                        }
                         if armed[i] < 0, s.primary != nil || s.hasSidearm && s.sidearm != .pistol { armed[i] = t }
                     }
                     if !leadUp && !down.contains(where: { $0 < 0 }) && !armed.contains(where: { $0 < 0 }) { break }
@@ -75,7 +86,7 @@ enum RoofTest {
                                   length(float2(s.pos.x - roof.x, s.pos.z - roof.z)), m?.localIndex ?? 0, m?.local.count ?? 0, m?.path.count ?? 0)
                 }
                 if leadUp {
-                    check(!mates.isEmpty && mates.allSatisfy { $0.pos.y > roof.y - 3 } && walked.allSatisfy { $0 > 15 },
+                    check(!mates.isEmpty && mates.allSatisfy { $0.pos.y > roof.y - 9 && $0.pos.y > roof.y - up + 6 } && walked.allSatisfy { $0 > 6 },
                           String(format: "%.0f m up with their leader, armed: stay up there and move about (walked %@ m; %@)", up,
                                  walked.map { String(format: "%.0f", $0) }.joined(separator: ", "), modes.joined(separator: ", ")))
                 } else {

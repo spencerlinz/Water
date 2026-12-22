@@ -174,7 +174,7 @@ final class PropField {
             if let fs { d.fragmentFunction = lib.makeFunction(name: fs) }
             if color { d.colorAttachments[0].pixelFormat = .rgba16Float }
             d.depthAttachmentPixelFormat = .depth32Float
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+            do { return try device.makeLitPipeline(d) } catch {
                 print("prop pipeline \(vs)/\(fs ?? "-") failed: \(error)")
                 return nil
             }
@@ -562,7 +562,7 @@ final class PropField {
                 let cut = kind.alphaCut[batch.lod][si]
                 let p: MTLRenderPipelineState = batch.fade || cut > 0 ? pFade : pScene
                 if p !== current {
-                    enc.setRenderPipelineState(p)
+                    enc.setLitPipeline(p)
                     current = p
                 }
                 var u = draw(for: sub, paint: kind.paint[batch.lod][si], cut: cut, kind: kind, surface: kind.surfaces[batch.lod][si])

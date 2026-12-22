@@ -13,7 +13,7 @@ struct TreePipelines {
             d.fragmentFunction = library.makeFunction(name: fs)
             if color { d.colorAttachments[0].pixelFormat = .rgba16Float }
             d.depthAttachmentPixelFormat = .depth32Float
-            return d.vertexFunction == nil ? nil : try? device.makeRenderPipelineState(descriptor: d)
+            return d.vertexFunction == nil ? nil : try? device.makeLitPipeline(d)
         }
         guard let a = make("veg_vs", "veg_fs", color: true), let b = make("veg_shadow_vs", "veg_shadow_fs", color: false),
               let c = make("imp_vs", "imp_fs", color: true), let d = make("imp_shadow_vs", "imp_shadow_fs", color: false) else { return nil }
@@ -327,10 +327,10 @@ final class Grove {
         enc.setVertexBytes(&vf, length: MemoryLayout<Vegetation.VegFrameGPU>.stride, index: 5)
         enc.setFragmentBytes(&vf, length: MemoryLayout<Vegetation.VegFrameGPU>.stride, index: 5)
         bindGround(enc)
-        enc.setRenderPipelineState(pipelines.mesh)
+        enc.setLitPipeline(pipelines.mesh)
         enc.setFragmentTexture(blank, index: 12)
         draw(enc, scene, shadow: false)
-        enc.setRenderPipelineState(pipelines.impostor)
+        enc.setLitPipeline(pipelines.impostor)
         enc.setFragmentTexture(impostors.normal, index: 1)
         drawImpostors(enc, &vf)
         enc.setCullMode(.back)

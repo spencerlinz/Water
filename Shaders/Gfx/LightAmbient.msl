@@ -2,9 +2,6 @@
 // sunlight thrown back up by the ground and walls round about (a volume of it round the eye at the top steps,
 // `LightBounce.msl`; a plain guess elsewhere).
 
-// Whether a pixel is lit the plain way (steps 0 to 2).
-#define LIGHT_PLAIN(frame) ((frame).gfx.x < 2.5)
-
 // The sky's light, and what the ground gives back of it, on a surface facing `n`: as a radiance, so a surface shows
 // albedo times this.
 static float3 skyLight(float3 n, constant FrameUniforms &frame) {
@@ -32,6 +29,7 @@ static Bounce bounceAt(float3 world, float3 n, constant FrameUniforms &frame) {
     b.tint = 1.0;
     b.known = 0.0;
     b.open = float4(0.0, 0.5, 0.0, 1.0);
+    if (frame.gfx.x < 2.5) return b;
     if (frame.bounceBox.w < 0.01) return b;
     float3 e = abs(world - frame.bounceBox.xyz) / (frame.bounceSize.xyz - frame.bounceSize.w * 1.5);
     float far = max(max(e.x, e.y), e.z);
@@ -80,7 +78,7 @@ static float2 mirrorShare(float rough, float NoV) {
 static float3 wetHorizon(float3 env, float3 R, float3 geomN, constant FrameUniforms &frame);   // Rain.msl
 
 // `indirectLight` (below) at the top two steps.
-LIGHT_APART static float3 indirectFull(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
+static float3 indirectFull(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
                             float3 V, float NoV, float3 world, float grey, float4 warm, float gain, bool glass, bool street,
                             constant FrameUniforms &frame, texture2d<float> sky, thread float3 &light) {
     Bounce b = bounceAt(world, geomN, frame);
@@ -125,7 +123,7 @@ LIGHT_APART static float3 indirectFull(float3 diffuseColor, float3 F0, float spe
 static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
                             float3 V, float NoV, float3 world, float grey, float4 warm, float gain, bool glass, bool street,
                             constant FrameUniforms &frame, texture2d<float> sky, thread float3 &light) {
-    if (LIGHT_PLAIN(frame)) {
+    if (frame.gfx.x < 2.5) {
         // Steps 0 to 2: the same light with nothing known of what stands round about, for no more than it used to cost.
         float shut = 0.5 * saturate(1.0 - skyVis);
         float3 under = frame.groundSun.rgb * (frame.groundSun.w * skyVis);

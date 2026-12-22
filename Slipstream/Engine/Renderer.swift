@@ -299,6 +299,8 @@ final class Renderer {
         grove = library.flatMap { Grove(device: device, queue: queue, library: $0, textures: textures, trees: trees) }
     }
     private var library: MTLLibrary?
+    /// The lit pipelines' twins for steps 0 to 2.
+    private(set) var plain: PlainPipelines?
     /// The sky's light, sunlight off what is round about, ambient occlusion and contact shadows (LightField.swift).
     private var light: LightField?
     /// The lights of a night, and light in the air.
@@ -401,6 +403,7 @@ final class Renderer {
         // `#include "Gfx/Name.msl"` anywhere in them: that file from Shaders/Gfx, put in there.
         source = Renderer.withIncludes(source)
         let lib: MTLLibrary
+        plain = PlainPipelines(device: device, source: source)
         do {
             lib = try device.makeLibrary(source: source, options: nil)
         } catch {
@@ -431,7 +434,7 @@ final class Renderer {
             }
             if depth { d.depthAttachmentPixelFormat = .depth32Float }
             do {
-                return try device.makeRenderPipelineState(descriptor: d)
+                return try device.makeLitPipeline(d)
             } catch {
                 print("Pipeline \(vs)/\(fs ?? "-") failed: \(error)")
                 return nil
@@ -454,7 +457,7 @@ final class Renderer {
             a.sourceAlphaBlendFactor = .one
             a.destinationAlphaBlendFactor = .zero
             d.depthAttachmentPixelFormat = .depth32Float
-            pSceneFade = try? device.makeRenderPipelineState(descriptor: d)
+            pSceneFade = try? device.makeLitPipeline(d)
         }
         pSkin = make("skin_vs", "scene_fs", color: .rgba16Float, depth: true)
         pSkinDQ = make("skin_dq_vs", "scene_fs", color: .rgba16Float, depth: true)
@@ -1336,13 +1339,15 @@ final class Renderer {
         rp.depthAttachment.storeAction = .store
         guard var enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
         enc.label = "scene"
+        plain?.begin(step: quality.step)
+        defer { PlainPipelines.on = false }
         light?.use(enc)
         night.use(enc)
         worldStream?.interiors?.use(enc)
         enc.setFrontFacing(.counterClockwise)
         enc.setCullMode(.back)
         enc.setDepthStencilState(dsWrite)
-        enc.setRenderPipelineState(pScene)
+        enc.setLitPipeline(pScene)
         enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         enc.setFragmentTexture(skyTexture, index: 3)
@@ -1358,7 +1363,7 @@ final class Renderer {
             enc.setVertexBuffer(vb, offset: 0, index: 0)
             for c in mapChunks {
                 let natural = c.ground != nil && ground?.begin(enc, pGround, kind: c.ground ?? 0) == true
-                defer { if natural { enc.setRenderPipelineState(pScene) } }
+                defer { if natural { enc.setLitPipeline(pScene) } }
                 enc.setFragmentTexture(c.material.albedo, index: 0)
                 enc.setFragmentTexture(c.material.normal, index: 1)
                 enc.setFragmentTexture(c.material.arm, index: 2)
@@ -1370,13 +1375,13 @@ final class Renderer {
         if let ws = worldStream {
             ws.encodeScene(enc)
             night.encodeSigns(enc)
-            enc.setRenderPipelineState(pScene)
+            enc.setLitPipeline(pScene)
             enc.setCullMode(.back)
             enc.setDepthStencilState(dsWrite)
         }
         if let grove {
             grove.encodeScene(enc)
-            enc.setRenderPipelineState(pScene)
+            enc.setLitPipeline(pScene)
         }
 
         let halfH = f.fovY * 0.5
@@ -1413,7 +1418,7 @@ final class Renderer {
         }
         func drawSkins(_ list: [SkinItem], _ buffers: [(MTLBuffer, Int)], cull: Bool, viewModel: Bool = false) {
             for (i, s) in list.enumerated() where s.visibleInScene {
-                enc.setRenderPipelineState(s.dualQuaternion ? pSkinDQ : pSkin)
+                enc.setLitPipeline(s.dualQuaternion ? pSkinDQ : pSkin)
                 // Soldiers off screen cost nothing. (The view model's arms are always in view: `cull` is false.)
                 if cull && !sphereVisible(s.matrix.translation + float3(0, 0.9, 0), radius: 1.6, view: view, cosCone: cosCone) { continue }
                 enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
@@ -1460,7 +1465,7 @@ final class Renderer {
                 }
             }
             enc.setCullMode(.back)
-            enc.setRenderPipelineState(pScene)
+            enc.setLitPipeline(pScene)
         }
         drawItems(f.items, cull: true)
         drawSkins(f.skins, skinBuffers, cull: true)
@@ -1595,12 +1600,12 @@ final class Renderer {
                                               indexBuffer: item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
                 }
             }
-            enc.setRenderPipelineState(pc)
+            enc.setLitPipeline(pc)
             for item in cloaked {
                 enc.setDepthStencilState(item.cloak < 0.9 ? dsWrite : dsRead)
                 draw(item, fade: false)
             }
-            enc.setRenderPipelineState(pf)
+            enc.setLitPipeline(pf)
             enc.setDepthStencilState(dsRead)
             for item in cloaked where item.cloak < 1 {
                 enc.setBlendColor(red: 0, green: 0, blue: 0, alpha: 1 - item.cloak)
@@ -1610,7 +1615,7 @@ final class Renderer {
 
         // What is on the pane of the cab they look out of, from its inside (`Shaders/Gfx/MechGlass.msl`).
         if !f.cabGlass.isEmpty, quality.step >= 3, let pg = pCabGlass {
-            enc.setRenderPipelineState(pg)
+            enc.setLitPipeline(pg)
             enc.setDepthStencilState(dsRead)
             enc.setCullMode(.front)
             bindMechTextures(enc)
@@ -1630,7 +1635,7 @@ final class Renderer {
 
         // Painted decals and transparent particles, seen from either side: glows, the ring's wall and the rest face
         // every which way (with the pass before's back-face culling they vanished when facing away).
-        enc.setRenderPipelineState(pParticle)
+        enc.setLitPipeline(pParticle)
         enc.setDepthStencilState(dsRead)
         enc.setCullMode(.none)
         for s in stencils {
@@ -1671,7 +1676,7 @@ final class Renderer {
                 enc.setFragmentTexture(vmShadowTexture, index: 5)
                 fx.apply(enc, smokeHalf, always: dsAlways)
             }
-            enc.setRenderPipelineState(pParticle)
+            enc.setLitPipeline(pParticle)
             enc.setDepthStencilState(dsRead)
             enc.setCullMode(.none)
         }
@@ -1768,11 +1773,11 @@ final class Renderer {
         enc.setFragmentBytes(&vmUniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         enc.setDepthStencilState(dsWrite)
         enc.setCullMode(.back)
-        enc.setRenderPipelineState(pScene)
+        enc.setLitPipeline(pScene)
         drawItems(f.vmItems, cull: false, viewModel: true)
         drawSkins(f.vmSkins, vmSkinBuffers, cull: false, viewModel: true)
         if !f.vmParticles.isEmpty {
-            enc.setRenderPipelineState(pParticle)
+            enc.setLitPipeline(pParticle)
             enc.setDepthStencilState(dsRead)
             enc.setCullMode(.none)
             let (b, o) = upload(f.vmParticles)

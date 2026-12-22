@@ -217,7 +217,7 @@ final class Vegetation {
                 for k in 0..<attachments { d.colorAttachments[k].pixelFormat = attachments == 1 ? .rgba16Float : .rgba8Unorm }
             }
             d.depthAttachmentPixelFormat = .depth32Float
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+            do { return try device.makeLitPipeline(d) } catch {
                 print("vegetation pipeline \(vs) failed: \(error)")
                 return nil
             }
@@ -793,10 +793,10 @@ final class Vegetation {
         var vf = frame
         enc.setVertexBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
         enc.setFragmentBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
-        enc.setRenderPipelineState(pVeg)
+        enc.setLitPipeline(pVeg)
         if !Vegetation.off.contains("meshes") { drawBatches(enc, sceneBatches, shadow: false) }
         if !Vegetation.off.contains("impostors"), let ib = impInstances, let layers = impLayers, let alb = impAlbedo, let nrm = impNormal {
-            enc.setRenderPipelineState(pImp)
+            enc.setLitPipeline(pImp)
             enc.setCullMode(.none)
             enc.setVertexBuffer(ib, offset: 0, index: 4)
             enc.setVertexBuffer(layers, offset: 0, index: 6)
@@ -807,7 +807,7 @@ final class Vegetation {
             stats.triangles += impCount * 2
         }
         if grassOn, !Vegetation.off.contains("grass"), let mask = grassMask, let cards = grassCards {
-            enc.setRenderPipelineState(pGrass)
+            enc.setLitPipeline(pGrass)
             enc.setCullMode(.none)
             enc.setVertexBuffer(cityUniforms, offset: 0, index: 3)
             enc.setVertexTexture(heights, index: 0)

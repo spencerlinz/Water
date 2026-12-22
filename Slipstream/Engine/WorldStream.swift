@@ -305,7 +305,7 @@ final class WorldStream {
                 }
             }
             d.depthAttachmentPixelFormat = .depth32Float
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+            do { return try device.makeLitPipeline(d) } catch {
                 print("world stream pipeline \(vs)/\(fs ?? "-") failed: \(error)")
                 return nil
             }
@@ -1278,7 +1278,7 @@ final class WorldStream {
         enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
         var using: MTLRenderPipelineState = pCityShadow
         func use(_ p: MTLRenderPipelineState) {
-            if p !== using { enc.setRenderPipelineState(p) }
+            if p !== using { enc.setLitPipeline(p) }
             using = p
         }
         for d in shadowDraws[cascade] where d.count > 0 {
@@ -1345,7 +1345,7 @@ final class WorldStream {
         ground?.bind(enc)
         enc.setFragmentTexture(wallTex, index: 24)
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
-            enc.setRenderPipelineState(pTerrain)
+            enc.setLitPipeline(pTerrain)
             enc.setCullMode(.none)
             enc.setVertexBuffer(gridVB, offset: 0, index: 0)
             enc.setVertexBuffer(nb, offset: no, index: 2)
@@ -1359,10 +1359,10 @@ final class WorldStream {
         }
         syncTowersSeen()
         enc.setFragmentBuffer(towersSeen, offset: 0, index: 15)
-        enc.setRenderPipelineState(pCity)
+        enc.setLitPipeline(pCity)
         var using: MTLRenderPipelineState = pCity
         func use(_ p: MTLRenderPipelineState) {
-            if p !== using { enc.setRenderPipelineState(p) }
+            if p !== using { enc.setLitPipeline(p) }
             using = p
         }
         for d in sceneDraws where d.count > 0 {
@@ -1428,7 +1428,7 @@ final class WorldStream {
             stats.drawCalls += d.drawCalls
             stats.triangles += d.triangles
         }
-        enc.setRenderPipelineState(pInst)
+        enc.setLitPipeline(pInst)
         for batch in sceneInstances {
             enc.setVertexBuffer(batch.model.vertexBuffer, offset: 0, index: 0)
             enc.setVertexBuffer(batch.buffer, offset: batch.offset, index: 4)
@@ -1470,14 +1470,14 @@ final class WorldStream {
         enc.setFragmentTexture(color, index: 5)
         enc.setFragmentTexture(depth, index: 6)
         enc.setFragmentTexture(w.detail, index: 7)
-        enc.setRenderPipelineState(pWater)
+        enc.setLitPipeline(pWater)
         for r in waterRanges {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: w.indexBuffer, indexBufferOffset: r.lowerBound * 4)
             stats.drawCalls += 1
             stats.triangles += r.count / 3
         }
         if sheetInView {
-            enc.setRenderPipelineState(pWaterSheet)
+            enc.setLitPipeline(pWaterSheet)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: w.sheetCount, indexType: .uint32, indexBuffer: w.indexBuffer, indexBufferOffset: w.sheetStart * 4)
             stats.drawCalls += 1
             stats.triangles += w.sheetCount / 3

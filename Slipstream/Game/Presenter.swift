@@ -683,7 +683,7 @@ final class Presenter {
         s.anim.rocketFlash = Swift.max(0, s.anim.rocketFlash - dt)
 
         // Alive and one of the living: worked out from the ground up (`PresenterBody.swift`).
-        if s.alive && s.zombie == nil && s.zombieLook == nil && T("old", 0) == 0 {
+        if s.alive && s.zombie == nil && s.zombieLook == nil {
             s.anim.fallFrom = nil
             if s.health < s.anim.lastHealth - 0.5 { s.anim.hitT = 0 }
             s.anim.lastHealth = s.health

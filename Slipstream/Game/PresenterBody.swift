@@ -59,20 +59,6 @@ struct BodyAnim {
     var magazine: float4x4?
 }
 
-/// For working on the poses: numbers read from the file named by GFX_TUNE, a name and its value on each line.
-enum Tune {
-    static let table: [String: Float] = {
-        guard let path = ProcessInfo.processInfo.environment["GFX_TUNE"], let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [:] }
-        var t: [String: Float] = [:]
-        for line in text.split(separator: "\n") {
-            let p = line.split(separator: " ")
-            if p.count >= 2, let v = Float(p[1]) { t[String(p[0])] = v }
-        }
-        return t
-    }()
-}
-func T(_ k: String, _ d: Float) -> Float { Tune.table.isEmpty ? d : Tune.table[k] ?? d }
-
 /// How one speed is walked or run.
 struct Gait {
     var speed: Float
@@ -90,7 +76,7 @@ struct Gait {
     /// The chest's turn against the hips, and the whole body's lean into it.
     var twist: Float, lean: Float
 
-    static let upright = tuned("u", [
+    static let upright = [
         Gait(speed: 0.0, stride: 0.80, duty: 0.70, front: 0.48, land: 0.12, leave: -0.45, lift: 0.03, width: 0.095, drop: 0.030, bob: 0.004, sway: 0.022, list: 0.03, turn: 0.05, twist: 0.05, lean: 0.03),
         Gait(speed: 1.4, stride: 1.40, duty: 0.62, front: 0.46, land: 0.30, leave: -0.75, lift: 0.035, width: 0.085, drop: 0.042, bob: 0.014, sway: 0.020, list: 0.06, turn: 0.10, twist: 0.09, lean: 0.05),
         Gait(speed: 2.4, stride: 1.85, duty: 0.54, front: 0.44, land: 0.26, leave: -0.88, lift: 0.07, width: 0.080, drop: 0.062, bob: 0.010, sway: 0.016, list: 0.06, turn: 0.12, twist: 0.10, lean: 0.09),
@@ -99,20 +85,12 @@ struct Gait {
         Gait(speed: 7.2, stride: 3.90, duty: 0.26, front: 0.35, land: 0.02, leave: -1.12, lift: 0.33, width: 0.055, drop: 0.085, bob: -0.030, sway: 0.008, list: 0.05, turn: 0.18, twist: 0.20, lean: 0.27),
         Gait(speed: 11, stride: 5.20, duty: 0.20, front: 0.35, land: 0.0, leave: -1.15, lift: 0.40, width: 0.050, drop: 0.085, bob: -0.032, sway: 0.006, list: 0.05, turn: 0.20, twist: 0.22, lean: 0.32),
         Gait(speed: 18, stride: 7.60, duty: 0.14, front: 0.35, land: 0.0, leave: -1.15, lift: 0.42, width: 0.050, drop: 0.085, bob: -0.032, sway: 0.006, list: 0.05, turn: 0.20, twist: 0.22, lean: 0.36),
-    ])
-    static let crouched = tuned("c", [
+    ]
+    static let crouched = [
         Gait(speed: 0.0, stride: 0.70, duty: 0.70, front: 0.52, land: 0.08, leave: -0.45, lift: 0.03, width: 0.120, drop: 0.45, bob: 0.0, sway: 0.020, list: 0.02, turn: 0.05, twist: 0.04, lean: 0.50),
         Gait(speed: 2.2, stride: 1.35, duty: 0.58, front: 0.52, land: 0.16, leave: -0.70, lift: 0.06, width: 0.110, drop: 0.45, bob: 0.006, sway: 0.020, list: 0.03, turn: 0.10, twist: 0.06, lean: 0.54),
         Gait(speed: 5.0, stride: 2.20, duty: 0.40, front: 0.46, land: 0.08, leave: -0.85, lift: 0.14, width: 0.090, drop: 0.36, bob: -0.012, sway: 0.012, list: 0.03, turn: 0.13, twist: 0.08, lean: 0.56),
-    ])
-
-    static func tuned(_ name: String, _ table: [Gait]) -> [Gait] {
-        let fields: [(String, WritableKeyPath<Gait, Float>)] = [("stride", \.stride), ("duty", \.duty), ("front", \.front), ("land", \.land), ("leave", \.leave), ("lift", \.lift), ("width", \.width),
-                                                               ("drop", \.drop), ("bob", \.bob), ("sway", \.sway), ("list", \.list), ("turn", \.turn), ("twist", \.twist), ("lean", \.lean)]
-        var out = table
-        for i in out.indices { for f in fields { out[i][keyPath: f.1] = T("\(name)\(i).\(f.0)", out[i][keyPath: f.1]) } }
-        return out
-    }
+    ]
 
     static func mix(_ a: Gait, _ b: Gait, _ t: Float) -> Gait {
         Gait(speed: lerp(a.speed, b.speed, t), stride: lerp(a.stride, b.stride, t), duty: lerp(a.duty, b.duty, t), front: lerp(a.front, b.front, t),
@@ -224,8 +202,8 @@ final class BodyKit {
                 var kept: [Float: Float] = [:]
                 for (j, w) in zip(joints, weights) where w > 0 {
                     if let shin = feet[j] {
-                        kept[j, default: 0] += w * T("hem", 0.3)
-                        kept[shin, default: 0] += w * (1 - T("hem", 0.3))
+                        kept[j, default: 0] += w * 0.3
+                        kept[shin, default: 0] += w * (1 - 0.3)
                     } else {
                         kept[j, default: 0] += w
                     }
@@ -308,7 +286,7 @@ final class BodyKit {
         let u1 = normalize(b.middle - shoulder), f1 = normalize(b.end - b.middle), n1 = normalize(cross(b.side, b.dir))
         // The upper arm rolls most of the way to the elbow's own hinge; all of it would wring the shoulder.
         let least = simd_quatf(from: chest.act(u0), to: u1) * chest
-        turn(up, simd_slerp(least, BodyKit.aim(u0, n0, u1, n1), T("arm.roll", 0.7)))
+        turn(up, simd_slerp(least, BodyKit.aim(u0, n0, u1, n1), 0.7))
         // The forearm on its hinge, then rolled so that the wrist only bends.
         let fore = simd_normalize(BodyKit.aim(f0, n0, f1, n1) * bind[low])
         let bone = normalize(offset[end])
@@ -496,14 +474,14 @@ extension Presenter {
 
         // The chest: turned from square with a long gun, the left shoulder forward; square behind a handgun.
         // (A gun with its handguard far ahead turns the body further, to reach it.)
-        let far = long && !suited && !knifeOnly ? saturate((w.support.x - butt(w).x - T("far.from", 0.56)) / 0.16) : 0
-        let blade: Float = suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : long ? lerp(T("blade", -0.42), T("blade.far", -0.72), far) : -0.06
+        let far = long && !suited && !knifeOnly ? saturate((w.support.x - butt(w).x - 0.56) / 0.16) : 0
+        let blade: Float = suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : long ? lerp(-0.42, -0.72, far) : -0.06
         // The hips go part of the way toward where they are going, and the feet the rest.
         let hipTurn = -travel * (travel > 0 ? 0.62 : 0.52)
         let feetYaw = b.placed ? (wrapAngle(b.left.yaw - bodyYaw) + wrapAngle(b.right.yaw - bodyYaw)) * 0.5 : 0
         let standYaw = simd_clamp(feetYaw * 0.75, -0.7, 0.7)
         var chestYaw = lerp(blade, ease.chest, easyW) * (1 - 0.65 * b.sprint) + cut.twist
-        if travel < 0 { chestYaw = lerp(chestYaw, chestYaw * T("left.blade", 0.62), moveW * saturate(-travel)) }
+        if travel < 0 { chestYaw = lerp(chestYaw, chestYaw * 0.62, moveW * saturate(-travel)) }
         var hipsYaw = lerp(standYaw, hipTurn, moveW) - g.turn * swing
         hipsYaw = lerp(hipsYaw, blade * 0.8, kneelW)
         chestYaw += g.twist * swing * (long && b.sprint < 0.5 ? 0.6 : 1)
@@ -518,7 +496,7 @@ extension Presenter {
         } else if knifeOnly {
             standL = float3(0.14, 0.13, 0.05); standR = float3(-0.13, 0.15, 0.6)
         } else if long {
-            standL = float3(T("stand.lx", 0.13), T("stand.lz", 0.12), T("stand.ly", 0.02)); standR = float3(T("stand.rx", -0.14), T("stand.rz", 0.125), T("stand.ry", 0.62))
+            standL = float3(0.13, 0.12, 0.02); standR = float3(-0.14, 0.125, 0.62)
         } else {
             standL = float3(0.06, 0.145, 0.12); standR = float3(-0.07, 0.145, 0.32)
         }
@@ -630,9 +608,9 @@ extension Presenter {
             if abs(off) > 0.45 { b.kneelYaw = wrapAngle(b.kneelYaw + (off - (off > 0 ? 0.45 : -0.45)) * Swift.min(1, dt * 9)) }
             let turnBack = wrapAngle(b.kneelYaw - bodyYaw)
             let r = simd_quatf(angle: turnBack, axis: up)
-            var l = r.act(float3(T("kneel.lx", 0.30), 0, T("kneel.lz", -0.17))), rr = r.act(float3(T("kneel.rx", -0.36), 0, T("kneel.rz", 0.19)))
+            var l = r.act(float3(0.30, 0, -0.17)), rr = r.act(float3(-0.36, 0, 0.19))
             let gl = ground(l, turnBack), gr = ground(rr, turnBack)
-            l.y = gl.y; rr.y = gr.y + T("kneel.toe", 0.085)
+            l.y = gl.y; rr.y = gr.y + 0.085
             let e = smoothstep(0, 1, kneelW)
             footL = Placed(at: mix(footL.at, l, e), yaw: lerp(footL.yaw, turnBack + 0.02, e), pitch: footL.pitch * (1 - e), toes: footL.toes * (1 - e),
                            rise: lerp(footL.rise, gl.rise, e), weight: footL.weight, floor: lerp(footL.floor, gl.y, e))
@@ -705,14 +683,14 @@ extension Presenter {
         let breath = sin(t * lerp(1.65, 3.6, b.exert)) * lerp(1, 2.6, b.exert)
         let still = (1 - moveW) * (1 - airW) * (1 - special)
         let shift = wander(t * 0.42, seed) * still * lerp(0.35, 1, 1 - ready)
-        var drop = lerp(lerp(T("stand.drop", 0.026), 0.016, b.easy), g.drop, moveW)
+        var drop = lerp(lerp(0.026, 0.016, b.easy), g.drop, moveW)
         if suited { drop += 0.02 }
         if knifeOnly { drop += 0.03 * (1 - moveW) }
         drop += 0.012 * aimW * (long ? 1 : 0)
         drop -= g.bob * step2
-        drop = lerp(drop, T("kneel.drop", 0.505), kneelW)
+        drop = lerp(drop, 0.55, kneelW)
         drop += landing * (1 - kneelW) + cut.dip
-        drop += slideW * Swift.max(0, T("slide.drop", 0.73) - drop)
+        drop += slideW * Swift.max(0, 0.73 - drop)
         drop += swimW * 0.02 - skyW * 0.05
         // The lower foot brings the hips down to it.
         var lowest: Float = 0
@@ -721,21 +699,21 @@ extension Presenter {
         let hipsBind = a.bindGlobal[a.hips].translation
         // Over the feet: between them, further onto the leg that takes the weight when standing easy.
         let middle = (footL.at + footR.at) * 0.5
-        var hx = lerp(middle.x + T("hips.fwd", 0.015), pelvisX, moveW), hz = lerp(middle.z, 0, moveW)
+        var hx = lerp(middle.x + 0.015, pelvisX, moveW), hz = lerp(middle.z, 0, moveW)
         let onto = ease.leg < 0 ? footL.at : footR.at
         hx = lerp(hx, lerp(middle.x, onto.x, 0.45), easyW)
         hz = lerp(hz, lerp(middle.z, onto.z, 0.55) + shift * 0.016, easyW)
         hz += -g.sway * over + shift * 0.012 * (1 - easyW)
-        hx = lerp(hx, T("kneel.hx", -0.075), kneelW)
+        hx = lerp(hx, -0.11, kneelW)
         hz = lerp(hz, 0.01, kneelW)
         if airW > 0 { hx = lerp(hx, -0.02, airW); hz = lerp(hz, 0, airW) }
-        let lean = lerp(lerp(T("stand.lean", 0.065), 0.0, b.easy), g.lean, moveW)
-        var leanAll = lerp(lean, T("kneel.lean", 0.28), kneelW) + leanOn + landing * 1.1 + cut.lean + airW * 0.10 + 0.05 * aimW * (long ? 1 : 0) * (1 - crouch)
+        let lean = lerp(lerp(0.065, 0.0, b.easy), g.lean, moveW)
+        var leanAll = lerp(lean, 0.28, kneelW) + leanOn + landing * 1.1 + cut.lean + airW * 0.10 + 0.05 * aimW * (long ? 1 : 0) * (1 - crouch)
         // Leaning back into a slide, in over a ledge, flat out face down in a skydive, forward to swim.
-        leanAll = leanAll * (1 - skyW) * (1 - slideW) - slideW * T("slide.lean", 0.42) + mantleW * (0.25 + 0.3 * smoothstep(0.4, 0.8, mantleU))
+        leanAll = leanAll * (1 - skyW) * (1 - slideW) - slideW * 0.42 + mantleW * (0.25 + 0.3 * smoothstep(0.4, 0.8, mantleU))
             + skyW * 1.35 + swimW * lerp(0.35, 0.95, saturate(speed / 2.5))
         // Bent forward, the hips go back so that the weight stays over the feet.
-        hx -= sin(Swift.min(leanAll, 1.0)) * lerp(0.12, T("crouch.back", 0.30), crouch) * (1 - skyW) * (1 - swimW) * (1 - slideW) * (1 - kneelW)
+        hx -= sin(Swift.min(leanAll, 1.0)) * lerp(0.12, 0.30, crouch) * (1 - skyW) * (1 - swimW) * (1 - slideW) * (1 - kneelW)
         let hipsPitch = -leanAll * lerp(0.45, 0.62, crouch * moveW) * (1 - 0.5 * kneelW)
         let hipsLean = lerp(hipsPitch, -leanAll, Swift.max(skyW, swimW))
         let list = g.list * over + ease.leg * -0.075 * easyW + shift * 0.02 + leanSide * 0.5
@@ -825,15 +803,15 @@ extension Presenter {
         let cheek = aimW * (long ? 1 : 0)
         let onGun = ready * (long ? 1 : 0) * (1 - aimW) * (1 - b.sprint)
         var headYaw = b.glance.x * easyW - 0.10 * b.reload
-        var headPitch = aimDown * 0.88 + b.glance.y * easyW - T("cheek.nod", 0.13) * cheek - 0.05 * onGun - 0.30 * b.reload + runNod * 0.5 + 0.22 * knock.x - landing * 0.5
-        var headRoll = T("cheek.roll", 0.16) * cheek + 0.05 * onGun - 0.12 * knock.z
+        var headPitch = aimDown * 0.88 + b.glance.y * easyW - 0.13 * cheek - 0.05 * onGun - 0.30 * b.reload + runNod * 0.5 + 0.22 * knock.x - landing * 0.5
+        var headRoll = 0.16 * cheek + 0.05 * onGun - 0.12 * knock.z
         headPitch = lerp(headPitch, lerp(-0.85, -0.2, saturate(pitch + 1)), skyW)
         headPitch = lerp(headPitch, 0.1, swimW)
-        if staged { headPitch += T("easy.chin", 0.02) }
+        if staged { headPitch += 0.02 }
         headYaw = simd_clamp(headYaw, -1.1, 1.1)
         headRoll = simd_clamp(headRoll, -0.5, 0.5)
-        let neck = about(lerp(chestYaw, headYaw, 0.5), lerp(chestPitch, headPitch, 0.42) - T("cheek.neck", 0.20) * cheek - 0.06 * onGun, lerp(chestRoll, headRoll, 0.5))
-        k.turn(a.neck, neck, shift: chest.act(float3(T("cheek.x", 0.022) * cheek + 0.008 * onGun, -T("cheek.y", 0.030) * cheek - 0.010 * onGun, T("cheek.z", 0.012) * cheek)))
+        let neck = about(lerp(chestYaw, headYaw, 0.5), lerp(chestPitch, headPitch, 0.42) - 0.20 * cheek - 0.06 * onGun, lerp(chestRoll, headRoll, 0.5))
+        k.turn(a.neck, neck, shift: chest.act(float3(0.022 * cheek + 0.008 * onGun, -0.030 * cheek - 0.010 * onGun, 0.012 * cheek)))
         k.turn(a.head, about(headYaw, headPitch, headRoll))
 
         // MARK: the shoulders
@@ -841,7 +819,7 @@ extension Presenter {
         // Up and forward to a gun held in them, down and loose otherwise. (`x` forward, `y` up, in radians.)
         let gunUp = Swift.max(ready, aimW) * (1 - b.sprint) * (long ? 1 : 0.7)
         let raise = breath * 0.006 + b.exert * 0.02
-        var leftOn = float2(lerp(0.10, 0.26, gunUp), lerp(-0.05, 0.03, gunUp) + raise), rightOn = float2(lerp(0.06, 0.05, gunUp), lerp(-0.05, 0.02, gunUp) + T("cheek.shrug", 0.10) * cheek + raise)
+        var leftOn = float2(lerp(0.10, 0.26, gunUp), lerp(-0.05, 0.03, gunUp) + raise), rightOn = float2(lerp(0.06, 0.05, gunUp), lerp(-0.05, 0.02, gunUp) + 0.10 * cheek + raise)
         if !long { rightOn.x = lerp(0.12, 0.26, gunUp) }
         leftOn = simd_mix(leftOn, float2(0.04, -0.09), float2(repeating: easyW))
         rightOn = simd_mix(rightOn, float2(0.02, -0.08), float2(repeating: easyW))
@@ -1052,8 +1030,8 @@ extension Presenter {
     private func looseArm(left: Bool, swing: Float, run: Float, chest: simd_quatf) {
         let k = bodyKit, side: Float = left ? -1 : 1
         let shoulder = k.p[left ? rig.lArm : rig.rArm]
-        let ahead = lerp(0.02, -0.12, run) + swing * lerp(0.36, T("arm.swing", 0.56), run)
-        let flex = lerp(0.24, T("arm.flex", 1.45), run) + lerp(0.14, T("arm.flexon", 0.12), run) * Swift.max(0, swing)
+        let ahead = lerp(0.02, -0.12, run) + swing * lerp(0.36, 0.56, run)
+        let flex = lerp(0.24, 1.45, run) + lerp(0.14, 0.12, run) * Swift.max(0, swing)
         let out = lerp(0.13, 0.20, run), inward = lerp(0.05, 0.42, run)
         let upper = float3(sin(ahead) * cos(out), -cos(ahead) * cos(out), side * sin(out))
         let bend = ahead + flex
@@ -1079,15 +1057,15 @@ extension Presenter {
         var l = place(a.lHand)
         // In first person the grip hand lies as the grip leans, behind an elbow out of sight. Seen from outside, with the
         // elbow down below the gun, that would bend the wrist square: the hand is turned up on the grip, about the fist.
-        let raised = simd_quatf(angle: w.isHandgun ? T("hand.pistol", 0.45) : w.kind == .marksman ? T("hand.stock", 0.5) : T("hand.up", 0.75), axis: float3(0, 0, 1))
+        let raised = simd_quatf(angle: w.isHandgun ? 0.45 : w.kind == .marksman ? 0.5 : 0.75, axis: float3(0, 0, 1))
         let fist = r.0 + r.1.act(normalize(k.offset[a.rMiddle])) * 0.075
         r = (fist + raised.act(r.0 - fist), simd_normalize(raised * r.1))
         var closed = pose
         if w.isHandgun && w.kind != .frag {
             // The off hand on a handgun: seen from outside it wraps the front of the other fist from the left, thumb
             // forward along the frame, where first person has it cupped below.
-            let around = WeaponDef.Hold(center: float3(T("wrap.x", 0.03), T("wrap.y", -0.02), T("wrap.z", 0.0)),
-                                        fingers: float3(cos(T("wrap.yaw", 0.48)), T("wrap.up", -0.10), sin(T("wrap.yaw", 0.48))), thumb: float3(0.30, 0.95, 0.0), shape: Presenter.wrapShape)
+            let around = WeaponDef.Hold(center: float3(0.03, -0.02, 0.0),
+                                        fingers: float3(cos(0.48), -0.10, sin(0.48)), thumb: float3(0.30, 0.95, 0.0), shape: Presenter.wrapShape)
             l = (around.wrist(leftHand: true), handTurn(left: true, fingers: around.fingers, thumb: around.thumb))
             for f in closedHand("Left", shape: Presenter.wrapShape) { closed.q[f.joint] = f.q }
         }
@@ -1123,7 +1101,7 @@ extension Presenter {
         let end = butt(w)
         let onShoulder = w.kind == .rocketLauncher || w.kind == .grenadeLauncher
         // The pocket of the right shoulder, where a stock goes.
-        let pocket = k.p[a.rArm] + chest.act(float3(T("pocket.x", 0.075), T("pocket.y", 0.005), T("pocket.z", -0.050)))
+        let pocket = k.p[a.rArm] + chest.act(float3(0.075, 0.005, -0.050))
 
         var at: float3, turn: simd_quatf
         func toward(_ p: float3, _ q: simd_quatf, _ t: Float) {
@@ -1138,25 +1116,25 @@ extension Presenter {
         // held in to the chest, muzzle down.
         let bobbing = 1 - 0.75 * aimW
         if long && !onShoulder {
-            let q = about(T("low.yaw", 0.16), T("low.pitch", -0.62) + s.pitch * 0.5, T("low.roll", 0.0))
+            let q = about(0.16, -0.62 + s.pitch * 0.5, 0.0)
             turn = q
-            at = shouldered(q, drop: T("low.drop", 0.045))
+            at = shouldered(q, drop: 0.045)
         } else if onShoulder {
             turn = about(0.05, -0.12 + s.pitch * 0.6)
             at = shoulders + float3(0.24, -0.02, 0.13)
         } else {
-            let q = about(0.10, T("plow.pitch", -0.72) + s.pitch * 0.5)
+            let q = about(0.10, -0.72 + s.pitch * 0.5)
             turn = q
-            at = shoulders + chest.act(float3(T("plow.x", 0.30), T("plow.y", -0.27), T("plow.z", 0.02)))
+            at = shoulders + chest.act(float3(0.30, -0.27, 0.02))
         }
         // Up and ready: over the sights, at whatever it is.
         if ready > 0.001 || aimW > 0.001 {
             if long && !onShoulder {
-                toward(shouldered(level, drop: T("ready.drop", 0.0)), level, Swift.max(ready, aimW))
+                toward(shouldered(level, drop: 0.0), level, Swift.max(ready, aimW))
             } else if onShoulder {
                 toward(shoulders + level.act(float3(0.25, 0.0, 0.12)), level, Swift.max(ready, aimW))
             } else {
-                toward(shoulders + level.act(float3(T("pready.x", 0.50), T("pready.y", -0.01), T("pready.z", 0.02))), level, Swift.max(ready, aimW))
+                toward(shoulders + level.act(float3(0.50, -0.01, 0.02)), level, Swift.max(ready, aimW))
             }
         }
         // Carried easy (`Ease.carry`): across the body, muzzle down to the left; muzzle down in the right hand by the leg with
@@ -1167,15 +1145,15 @@ extension Presenter {
             if long && !onShoulder {
                 switch ease.carry {
                 case 1:
-                    let q = chest * about(T("easy1.yaw", 0.62), T("easy1.pitch", -0.42), T("easy1.roll", 0.15))
-                    toward(shoulders + chest.act(float3(T("easy1.x", 0.19), T("easy1.y", -0.27), T("easy1.z", 0.13))), q, e)
+                    let q = chest * about(0.62, -0.42, 0.15)
+                    toward(shoulders + chest.act(float3(0.19, -0.27, 0.13)), q, e)
                 case 2:
-                    let q = chest * about(T("easy2.yaw", 0.25), T("easy2.pitch", 1.12), T("easy2.roll", 0.1))
-                    toward(shoulders + chest.act(float3(T("easy2.x", 0.20), T("easy2.y", -0.36), T("easy2.z", 0.21))), q, e * (1 - 0.8 * b.move))
+                    let q = chest * about(0.25, 1.12, 0.1)
+                    toward(shoulders + chest.act(float3(0.20, -0.36, 0.21)), q, e * (1 - 0.8 * b.move))
                     leftFree = e * (1 - b.move)
                 default:
-                    let q = chest * about(T("easy0.yaw", 0.72), T("easy0.pitch", -0.72), T("easy0.roll", 0.1))
-                    toward(shoulders + chest.act(float3(T("easy0.x", 0.17), T("easy0.y", -0.25), T("easy0.z", 0.13))), q, e)
+                    let q = chest * about(0.72, -0.72, 0.1)
+                    toward(shoulders + chest.act(float3(0.17, -0.25, 0.13)), q, e)
                 }
             } else if !onShoulder {
                 // A handgun, held low in front in both hands.
@@ -1189,8 +1167,8 @@ extension Presenter {
         var rightFree: Float = 0
         if sprint > 0.001 {
             if long {
-                let q = chest * about(T("port.yaw", 0.82) + swing * 0.10, T("port.pitch", 0.62) + 0.05 * step2, T("port.roll", 0.25) + 0.08 * swing)
-                toward(shoulders + chest.act(float3(T("port.x", 0.20) + 0.012 * step2, T("port.y", -0.215) + 0.018 * step2, T("port.z", 0.09) - 0.035 * swing)), q, sprint)
+                let q = chest * about(0.82 + swing * 0.10, 0.62 + 0.05 * step2, 0.25 + 0.08 * swing)
+                toward(shoulders + chest.act(float3(0.20 + 0.012 * step2, -0.215 + 0.018 * step2, 0.09 - 0.035 * swing)), q, sprint)
             } else {
                 leftFree = Swift.max(leftFree, sprint)
                 rightFree = sprint
@@ -1203,7 +1181,7 @@ extension Presenter {
             let ahead = level.act(float3(1, 0, 0))
             var p = eye - level.act(s.aim.sight)
             if !long {
-                p += ahead * T("paim.x", 0.43)
+                p += ahead * 0.43
             } else if onShoulder {
                 p += ahead * dot(shoulders + ahead * 0.25 - p, ahead)
             } else {
@@ -1221,8 +1199,8 @@ extension Presenter {
         if b.reload > 0.001 {
             let shove = smoothstep(0.68, 0.76, reloadU) * (1 - smoothstep(0.76, 0.88, reloadU))
             if long && !onShoulder {
-                let q = about(T("reload.yaw", 0.22), T("reload.pitch", 0.20) + 0.05 * shove + s.pitch * 0.4, T("reload.roll", -0.42))
-                toward(shouldered(q, drop: T("reload.drop", 0.085)) + up * 0.015 * shove, q, b.reload)
+                let q = about(0.22, 0.20 + 0.05 * shove + s.pitch * 0.4, -0.42)
+                toward(shouldered(q, drop: 0.085) + up * 0.015 * shove, q, b.reload)
             } else if !onShoulder {
                 let q = about(0.30, 0.35 + 0.06 * shove + s.pitch * 0.4, -0.35)
                 toward(shoulders + chest.act(float3(0.28, -0.12 + 0.012 * shove, 0.04)), q, b.reload)
@@ -1241,7 +1219,7 @@ extension Presenter {
         var rightWrist = at + turn.act(h.rightWrist), rightHand = turn * h.rightHand
         var leftWrist = at + turn.act(h.leftWrist), leftHand = turn * h.leftHand
         // The elbows down and a little out, the left one under the gun.
-        var rightPole = chest.act(float3(T("rpole.x", -0.5), -1, T("rpole.z", 0.9))), leftPole = chest.act(float3(T("lpole.x", 0.0), -1, T("lpole.z", -0.42)))
+        var rightPole = chest.act(float3(-0.5, -1, 0.9)), leftPole = chest.act(float3(0.0, -1, -0.42))
         if !long { rightPole = chest.act(float3(-0.3, -1, 0.5)); leftPole = chest.act(float3(-0.3, -1, -0.5)) }
         var fingers = h.fingers
         if w.kind == .frag {

@@ -134,6 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         view?.windowLostFocus()
     }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        view?.windowGotFocus()
+    }
 }
 
 /// Owns the window's Metal view, the mouse capture and the frame loop.
@@ -260,6 +264,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private var reloadPressed = false
     private var lastTime = CACurrentMediaTime()
     private var captured = false
+    /// Out of the match and watching it, with another window in front (`stepAway`).
+    private var watchingFromAway = false
+    private var awayActivity: NSObjectProtocol?
     private static let sensitivityKey = "mouseSensitivity"
     /// Shown a thousand times larger: 0.1 to 6.
     private static let sensitivityRange: ClosedRange<Float> = 0.0001...0.006
@@ -1556,15 +1563,55 @@ final class GameView: MTKView, MTKViewDelegate {
 
     func windowLostFocus() {
         if selfTesting { return }
+        stepAway()
+    }
+
+    func windowGotFocus() {
+        if selfTesting { return }
+        comeBack()
+    }
+
+    /// The player has gone to another window. Alive, the match waits for them in the menu; out of it and only
+    /// watching, it goes on without them, until they are in play again (`pauseIfBackInPlay`).
+    private func stepAway() {
         held.removeAll()
-        if screen == .playing {
+        guard screen == .playing else { return }
+        setCapture(false)
+        if let p = game.player, !p.alive {
+            watchingFromAway = true
+            // Nor may macOS put the game to sleep while its window is covered.
+            awayActivity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "A match being watched")
+            startNetworkClock()
+        } else {
             screen = .paused
-            setCapture(false)
+        }
+    }
+
+    private func comeBack() {
+        guard watchingFromAway else { return }
+        stopWatchingFromAway()
+        if screen == .playing && !overlayOpen && !downpourPicking { setCapture(true) }
+    }
+
+    private func stopWatchingFromAway() {
+        watchingFromAway = false
+        if let a = awayActivity { ProcessInfo.processInfo.endActivity(a) }
+        awayActivity = nil
+    }
+
+    /// In play again (the next round, or got back up) with the window still not in front: now it waits for them.
+    private func pauseIfBackInPlay() {
+        guard watchingFromAway else { return }
+        if screen != .playing {
+            stopWatchingFromAway()
+        } else if game.player?.alive ?? true {
+            stopWatchingFromAway()
+            screen = .paused
         }
     }
 
     private func setCapture(_ on: Bool) {
-        guard on != captured else { return }
+        guard on != captured, !(on && watchingFromAway) else { return }
         captured = on
         if selfTesting {
             // Synthetic events only: the real cursor belongs to whoever is at the Mac.
@@ -2133,6 +2180,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// because other people are still playing.
     private func simulate(dt: Float) {
         lastSimulation = CACurrentMediaTime()
+        pauseIfBackInPlay()
         // Nothing moves behind the loading screen: the match before is over and the next isn't there yet.
         if loading != nil {
             mouseDelta = .zero
@@ -2323,16 +2371,22 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
-    /// The display link stops for hidden windows. A match with other people in it can't stop with it.
+    /// The display link stops for hidden windows. A match with other people in it can't stop with it, nor one the player
+    /// is out of and has left running.
     private func startNetworkClock() {
         guard networkClock == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            guard let self = self, self.isOnline else { return }
+            guard let self = self, self.isOnline || self.watchingFromAway else { return }
             let now = CACurrentMediaTime()
             let idle = now - self.lastSimulation
             if idle > 0.1 {
                 self.lastTime = now
-                self.simulate(dt: Swift.min(Float(idle), 0.05))
+                // All the time that has gone by, or a hidden match would run slow.
+                var left = Swift.min(Float(idle), 0.25)
+                while left > 0.001 {
+                    self.simulate(dt: Swift.min(left, 0.05))
+                    left -= 0.05
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -5020,6 +5074,21 @@ final class GameView: MTKView, MTKViewDelegate {
             check("a left click moves to someone else in third person", self.presenter.spectateStatus.subject !== watched,
                   "\(watched?.name ?? "nobody") -> \(self.presenter.spectateStatus.subject?.name ?? "nobody")")
             self.presenter.spectateMode = .firstPerson
+            // Leaving the window: only someone in play has the match wait for them.
+            self.stepAway()
+            let before = self.game.time
+            self.simulate(dt: 1 / 60)
+            check("leaving while spectating doesn't pause", self.screen == .playing && self.watchingFromAway && self.game.time > before)
+            self.comeBack()
+            check("and coming back goes on watching", self.screen == .playing && !self.watchingFromAway && self.captured)
+            self.stepAway()
+            self.game.player.alive = true
+            self.simulate(dt: 1 / 60)
+            check("back in play while away, it pauses", self.screen == .paused && !self.watchingFromAway)
+            self.resume()
+            self.stepAway()
+            check("leaving in play pauses", self.screen == .paused)
+            self.resume()
             // The cards between rounds, in the real window ---------------------------------------------------
             let p = self.game.player!
             p.alive = true

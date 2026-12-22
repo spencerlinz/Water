@@ -510,6 +510,7 @@ extension Game {
     /// where it came down (`Mech.footAt`) however its speed changes, never further than `footSlack` from where its
     /// stride has it; one lifted swings from there to where its stride puts it down (`Mech.pose`).
     func turnFeet(_ m: Mech, dt: Float) {
+        m.nod += (m.nodWanted - m.nod) * (1 - exp(-Mech.nodRate * dt))
         let turned = m.footTurnYaw.map { wrapAngle(m.legYaw - $0) } ?? 0
         m.footTurnYaw = m.legYaw
         let air = !m.landed || m.shownPos.y > mechGround(m.pos) + 0.6

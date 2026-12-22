@@ -232,6 +232,7 @@ extension BotBrain {
             if me.id == BotBrain.traceID && mind.lootTarget != lootBefore {
                 print(String(format: "loot t=%.2f %d -> %d mode %@ why %@", r.time, lootBefore ?? -1, mind.lootTarget ?? -1, royaleMind.mode, mind.why))
             }
+            mind.mode = royaleMind.mode
             royaleMind = mind
         }
         mind.lootGiveUp -= dt
@@ -424,6 +425,16 @@ extension BotBrain {
             return (lead.pos, nil, false)
         }
         mind.following = false
+        // Up on a roof with the person leading: about it, near them, not off across the city.
+        if let lead = leadOnRoof(g) {
+            if mind.wanderT <= 0 || mind.wander.map({ length($0 - lead.pos) > 14 }) ?? true {
+                mind.wanderT = randf(5, 11)
+                let a = randf(0, 2 * .pi)
+                mind.wander = lead.pos + float3(cos(a), 0, sin(a)) * randf(4, 11)
+            }
+            note(me.primary == nil ? "roof-unarmed" : "roof", dt)
+            return (mind.wander, nil, false)
+        }
         if mind.wander == nil || mind.wanderT <= 0 || length(float2(mind.wander!.x, mind.wander!.z) - me2) < 4 {
             mind.wanderT = randf(20, 40)
             let a = randf(0, 2 * .pi)
@@ -437,6 +448,14 @@ extension BotBrain {
         note(me.primary == nil ? "wander-unarmed" : "wander", dt)
         mind.exactGoal = false
         return (mind.wander, nil, false)
+    }
+
+    /// The person this bot follows, if both are up on one roof, well above the street.
+    private func leadOnRoof(_ g: Game) -> Soldier? {
+        guard let lead = g.soldiers.first(where: { $0.squad == me.squad && $0.alive && $0 !== me && $0.isPlayer }),
+              abs(lead.pos.y - me.pos.y) < 3, length(lead.pos - me.pos) < 60,
+              lead.pos.y - (g.world.terrain?.height(lead.pos.x, lead.pos.z) ?? lead.pos.y) > 8 else { return nil }
+        return lead
     }
 
     /// The nearest downed squadmate within reach of a run that nobody else is reviving.
@@ -491,6 +510,9 @@ extension BotBrain {
     /// the bot, and any that can't be got at from here are passed over for good.
     private func bestLoot(_ g: Game, _ r: RoyaleState, skipping: inout Set<Int>) -> Int? {
         var cands: [(i: Int, value: Float, d: Float)] = []
+        // Armed, and up on a roof with the person leading: nothing down in the street is worth leaving them for, for
+        // there may be no way back up.
+        let up = me.primary != nil && leadOnRoof(g) != nil
         r.eachLoot(near: me.pos, within: 45) { i in
             // (Not what it put down itself for something better, a moment ago.)
             guard !skipping.contains(i) && !r.unreachable.contains(i) && !me.kit.dropped.contains(i) else { return }
@@ -534,13 +556,14 @@ extension BotBrain {
                 cands.append((i, value, length(item.pos - me.pos)))
             }
         }
+        if up { cands.removeAll { abs(r.loot[$0.i].pos.y - me.pos.y) > 3 } }
         guard !cands.isEmpty else { return nil }
         cands.sort { $0.value / (1 + $0.d * 0.08) > $1.value / (1 + $1.d * 0.08) }
         let local = r.local
         var checked = false
         if r.localLeft > 0 {
             r.localLeft -= 1
-            local.build(world: g.world, centre: float2(me.pos.x, me.pos.z), low: me.pos.y - 2, high: me.pos.y + 12)
+            local.build(world: g.world, centre: float2(me.pos.x, me.pos.z), low: me.pos.y - 2, high: me.pos.y + 12, from: me.pos.y)
             checked = local.spread(from: me.pos)
             if !checked { BotBrain.lootChecks[2] += 1 }
         }
@@ -798,7 +821,7 @@ extension BotBrain {
             let ty = exact ? target.y : me.pos.y
             m.jammed.removeAll { r.time - $0.at > BotBrain.jamMemory }
             r.local.build(world: g.world, centre: (me2 + t2) * 0.5, low: Swift.min(me.pos.y, ty) - 2, high: Swift.max(me.pos.y, ty) + 2,
-                          closed: m.jammed.map(\.pos))
+                          from: me.pos.y, closed: m.jammed.map(\.pos))
             let found = r.local.findPath(from: me.pos, to: target, anyLevel: !exact)
             m.local = found?.steps ?? []
             m.localReached = found?.reached ?? false

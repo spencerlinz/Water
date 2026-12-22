@@ -121,7 +121,9 @@ final class LocalNav {
 
     /// `closed`: points this bot has found it can't get to although the map says it can (`RoyaleMind.jammed`), each
     /// kept out of as though a post stood there.
-    func build(world: World, centre c: float2, low: Float, high: Float, closed: [float3] = []) {
+    /// `from`: the height whoever asks stands at. Where a square has more floors than fit, the lowest and those nearest
+    /// this are kept (the lowest six alone left a tall building's roof off the map of the bot standing on it).
+    func build(world: World, centre c: float2, low: Float, high: Float, from: Float, closed: [float3] = []) {
         let t0 = CACurrentMediaTime()
         defer {
             let dt = CACurrentMediaTime() - t0
@@ -227,10 +229,12 @@ final class LocalNav {
         }
         // Each square's floors: tops (the ground's among them) with nothing in them and room above.
         boxes.withUnsafeBufferPointer { bx in
-            let cap = 48
+            let cap = 192
             let topY = UnsafeMutablePointer<Float>.allocate(capacity: cap)
             let topSolid = UnsafeMutablePointer<Bool>.allocate(capacity: cap)
+            let kept = UnsafeMutablePointer<Int>.allocate(capacity: cap)
             defer {
+                kept.deallocate()
                 topY.deallocate()
                 topSolid.deallocate()
             }
@@ -258,7 +262,7 @@ final class LocalNav {
                 }
                 var layers = 0
                 var last = -Float.greatestFiniteMagnitude
-                for o in 0..<m where layers < L {
+                for o in 0..<m {
                     let y = topY[o]
                     if y - last < 0.05 { continue }
                     var free = true
@@ -271,10 +275,22 @@ final class LocalNav {
                     }
                     guard free else { continue }
                     last = y
-                    let node = layers * n + k
-                    height[node] = y
-                    flag[node] = topSolid[o] ? 1 : 0
+                    kept[layers] = o
                     layers += 1
+                }
+                // More than fit: leaving out, of all but the lowest, whichever of the two ends is further off.
+                var first = 1
+                while layers - first > L - 1 {
+                    if abs(topY[kept[first]] - from) >= abs(topY[kept[layers - 1]] - from) { first += 1 } else { layers -= 1 }
+                }
+                if first > 1 {
+                    for l in first..<layers { kept[l - first + 1] = kept[l] }
+                    layers -= first - 1
+                }
+                for l in 0..<layers {
+                    let node = l * n + k
+                    height[node] = topY[kept[l]]
+                    flag[node] = topSolid[kept[l]] ? 1 : 0
                 }
                 count[k] = UInt8(layers)
             }
@@ -324,7 +340,7 @@ final class LocalNav {
             let h = height[node]
             if h > y && h - y <= LocalNav.climbUp && flag[node] & 1 != 0 && up < 0 { up = node }
             // No fall hurts: off a roof is a way down (the highest floor below first).
-            if h < y && y - h <= 40 { down = node }
+            if h < y { down = node }
         }
         // Climbing needs room over the climber; dropping, a clear fall from standing height at the top.
         if up >= 0 && columnFree(a, y + 0.02, height[up] + LocalNav.headroom) { return (up, 3) }

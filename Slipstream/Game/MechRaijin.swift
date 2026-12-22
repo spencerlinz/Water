@@ -291,7 +291,8 @@ extension Mech {
         let upper = Mech.raijinUpperArm * k, fore = Mech.raijinForearm * k
 
         // Aim the blade a little with the pilot's pitch, as it cuts and as it rests.
-        let tilt = simd_clamp(pitch, -0.6, 0.5) * 0.5
+        // (Less what the hull bows after their look down: the blade goes where it always did.)
+        let tilt = simd_clamp(pitch, -0.6, 0.5) * 0.5 + nod
         // Running one-handed, the arms swing with the stride: the sword hand back as the right leg comes forward.
         let torsoFwd = -torsoBack
         let pump = raijinSprint * sin(stride)

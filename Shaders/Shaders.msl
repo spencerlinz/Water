@@ -1333,12 +1333,24 @@ static float3 hexCollapse(float3 world, constant HexRuinUniforms &h) {
 
 static float3 hexCollapse(float3 world, constant FrameUniforms &frame) { return hexCollapse(world, frame.hexRuin); }
 
-// Embers smouldering in what was bombed: small glowing patches that flicker, more in some places than others.
+// Embers smouldering in what was bombed: ragged beds of coals a stride or two across, more in some places than others. Up
+// close, a dark crust with the heat showing in the cracks and a few coals burning through; further off than those can be
+// seen, no more light than they make together (a bed of one flat glow looked like a lamp laid on the ground).
 static float3 emberGlow(float3 world, float time) {
-    float n = valueNoise(world.xz * 0.45 + float2(world.y * 0.3, -world.y * 0.2));
-    float m = valueNoise(world.xz * 0.09 - world.y * 0.04);
-    float flick = 0.65 + 0.35 * sin(time * 3.1 + m * 23.0 + n * 7.0);
-    return float3(2.4, 0.62, 0.12) * smoothstep(0.8, 0.97, n) * smoothstep(0.42, 0.7, m) * flick;
+    float2 q = float2(world.x + world.y * 0.7, world.z - world.y * 0.6);
+    float px = length(fwidth(world));
+    float some = smoothstep(0.42, 0.7, valueNoise(world.xz * 0.09 - world.y * 0.04));
+    if (some <= 0.0) return float3(0.0);
+    float rag = valueNoise(q * 2.7 + 3.1) * 0.6 + valueNoise(q * 6.9 + 8.7) * 0.4;
+    float bed = smoothstep(0.62, 0.9, valueNoise(q * 0.55) + (rag - 0.5) * 0.55) * some;
+    if (bed <= 0.0) return float3(0.0);
+    float n1 = valueNoise(q * 11.0), n2 = valueNoise(q * 27.0 + 5.3);
+    float crack = pow(1.0 - abs(2.0 * (n1 * 0.7 + n2 * 0.3) - 1.0), 9.0);
+    float coal = smoothstep(0.70, 0.92, n2 * 0.6 + valueNoise(q * 16.0 + 1.7) * 0.4);
+    // Each part of a bed breathes in its own time.
+    float breath = 0.6 + 0.4 * sin(time * 1.7 + n1 * 9.0 + rag * 17.0);
+    float heat = mix(saturate(crack * 0.55 + coal) * breath, 0.12, smoothstep(0.02, 0.12, px)) * bed;
+    return mix(float3(1.5, 0.20, 0.025), float3(4.2, 1.45, 0.32), heat) * heat;
 }
 
 struct HoleShadowOut {

@@ -215,7 +215,7 @@ enum NavProbe {
                 if CommandLine.arguments.count > i + 6, let ty = Float(CommandLine.arguments[i + 6]) { to!.y = ty }
                 centre = (centre + float2(tx, tz)) * 0.5
             }
-            local.build(world: map.world, centre: centre, low: Swift.min(y, to?.y ?? y) - 2, high: Swift.max(y, to?.y ?? y) + 2)
+            local.build(world: map.world, centre: centre, low: Swift.min(y, to?.y ?? y) - 2, high: Swift.max(y, to?.y ?? y) + 2, from: y)
             print(local.describe(around: float3(x, y, z), radius: Int(ProcessInfo.processInfo.environment["PROBE_R"] ?? "16") ?? 16))
             if let t = to, let p = local.findPath(from: float3(x, y, z), to: t, anyLevel: CommandLine.arguments.count <= i + 6) {
                 print("path reached \(p.reached): " + p.steps.map { String(format: "(%.2f %.2f %.2f%@)", $0.pos.x, $0.pos.y, $0.pos.z, $0.climb ? "^" : "") }.joined(separator: " "))

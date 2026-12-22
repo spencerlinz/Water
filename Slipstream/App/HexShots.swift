@@ -143,6 +143,12 @@ enum HexShots {
         presenter.directedCamera = DirectedCamera(eye: watch + float3(0, 320, 0) - n3 * 250, target: across - float3(0, 40, 0), fov: 60)
         settle(0.3)
         snap("charred_from_the_air")
+        // Standing in it, the coals at their feet.
+        var foot = across - n3 * 30
+        foot.y = map.world.groundHeight(at: float3(foot.x, 400, foot.z))
+        presenter.directedCamera = DirectedCamera(eye: foot + float3(0, 1.7, 0), target: foot + n3 * 7, fov: 70)
+        settle(0.5)
+        snap("charred_at_their_feet")
         presenter.directedCamera = nil
         hud.showScoreboard = true
         snap("map_after")

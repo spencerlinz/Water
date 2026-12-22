@@ -336,6 +336,11 @@ final class Presenter {
     private var showcaseCharacters: [String] = []
     static let showcaseIDBase = 200_000
     private static let showcaseX: [Float] = [-1.15, 0, 1.15]
+    /// Where each on show stands across the stage: the three places (`showSoldiers`), or a squad about the middle
+    /// however many it is (`showSquad`): one alone dead centre, a pair either side of it.
+    private var showcaseAcross = Presenter.showcaseX
+    private static func across(_ n: Int) -> [Float] { n == 1 ? [0] : n == 2 ? [-0.6, 0.6] : showcaseX }
+    private func showcasePlace(_ i: Int) -> Float { showcaseAcross[Swift.min(Swift.max(i, 0), showcaseAcross.count - 1)] }
     private static let showcaseDistance: Float = 4.3
     private static let showcaseTanHalfFov: Float = tan(23 * .pi / 180)
     private var showcaseTime: Float = 0
@@ -480,13 +485,14 @@ final class Presenter {
         showcaseTime = 0
         showcaseOrigin = openStage(near: lineUpOrigin)
         showcaseCharacters = members.map { characterID(of: $0) }
+        showcaseAcross = Presenter.across(Swift.min(members.count, 3))
         squadShowcase = members.prefix(3).enumerated().map { i, m in
             let s = Soldier(id: Presenter.showcaseIDBase + i, name: m.name, team: m.team, isPlayer: false)
             s.give(m.primary ?? (m.hasSidearm ? m.sidearm : .rifle))
             s.slot = WeaponDef.def(s.primary ?? .rifle).isHandgun ? 1 : 0
             s.drawT = 0
             s.bandanas = m.bandanas
-            s.pos = showcaseOrigin + float3(Presenter.showcaseX[i], 0, i == 1 ? 0.35 : 0)
+            s.pos = showcaseOrigin + float3(showcasePlace(i), 0, showcasePlace(i) == 0 ? 0.35 : 0)
             s.yaw = .pi
             return s
         }
@@ -500,6 +506,7 @@ final class Presenter {
             showcaseTime = 0
             showcaseOrigin = openStage(near: lineUpOrigin)
         }
+        showcaseAcross = Presenter.showcaseX
         showcaseCharacters = places.prefix(3).map { $0?.character ?? CharacterRoster.fallback.id }
         squadShowcase = places.prefix(3).enumerated().compactMap { i, place in
             guard let place else { return nil }
@@ -518,7 +525,7 @@ final class Presenter {
     /// Where a soldier on show stands on screen, as a fraction of the window's width.
     func showcaseScreenX(_ i: Int) -> Float {
         if mechShow != nil { return 0.5 + mechShowX(i) / (mechShowDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5 }
-        return 0.5 + Presenter.showcaseX[min(i, 2)] / (Presenter.showcaseDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5
+        return 0.5 + showcasePlace(i) / (Presenter.showcaseDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5
     }
 
     private func updateShowcase(dt: Float) {
@@ -532,10 +539,10 @@ final class Presenter {
         for s in squad {
             // Its place, which an empty place before it doesn't move.
             let i = Swift.min(Swift.max(s.id - Presenter.showcaseIDBase, 0), 2)
-            s.pos.x = showcaseOrigin.x + Presenter.showcaseX[i]
+            s.pos.x = showcaseOrigin.x + showcasePlace(i)
             s.pos.y = showcaseOrigin.y
             // Each turned a little toward the middle, the middle one swaying slowly.
-            let turned = i == 1 ? sin(showcaseTime * 0.7) * 0.25 : -Presenter.showcaseX[i] * 0.22
+            let turned = showcasePlace(i) == 0 ? sin(showcaseTime * 0.7) * 0.25 : -showcasePlace(i) * 0.22
             s.yaw = damp(s.yaw, .pi + turned, 4, dt)
         }
     }

@@ -376,6 +376,20 @@ final class Mech {
     /// How much of the reach out from its hull to the shoulder its pilot's view turns about there is room for, 0 to 1
     /// (`Game.fitView`): less with a wall at that shoulder or a ceiling over it.
     var viewRoom: Float = 1
+    /// How far its hull is bowed after its pilot's look down, radians: about half as far as they look (`nodWanted`), so
+    /// they see the street under them past the dash, and a little more of the dash too. Eased (`Game.turnFeet`).
+    var nod: Float = 0
+    /// As far as it bows: its pilot's eye stays inside `Spec.radius`, so it never leans into a wall.
+    static let nodMost: Float = 0.42
+    /// How much of a look down the hull takes, once well down; near level, almost none, so it stands straight in a fight.
+    static var nodShare: Float = 0.55
+    /// How quickly it follows, a second.
+    static let nodRate: Float = 9
+    var nodWanted: Float {
+        let d = Swift.max(-pitch, 0)
+        // (THE SEEKER's hull is always bowed, its eye far out in front already.)
+        return Swift.min(Mech.nodShare * d * d / (d + 0.15), Mech.nodMost) * (isSeeker ? 0.4 : 1)
+    }
     // The ANVIL's (`MechAnvil.swift`): which fist fires next (0 right, 1 left) and until it may; seconds of venting the
     // plasma cannons' heat still to go; which fist the punch is thrown with; and for drawing, how far each fist has
     // just kicked back from a shot (1 just fired, easing to 0).
@@ -759,7 +773,7 @@ final class Mech {
         let run = saturate((speed - sp.walkSpeed) / Swift.max(sp.runSpeed - sp.walkSpeed, 1))
         let into = saturate(dashT / 0.1)
         let walkLean = sp.lean * moving + 0.05 * run * moving * (1 - sf)
-            + Mech.slopeLean * (slope.x * g.dir.x + slope.y * g.dir.z) * moving
+            + Mech.slopeLean * (slope.x * g.dir.x + slope.y * g.dir.z) * moving + nod
         let bend = sf * (0.18 * into - 0.1 * (1 - into)) + Mech.landBow * dip + 0.06 * braced
         let settle = (Mech.landHips - Mech.landJolt) * dip
         // The hull twists a little against the legs with each step, the arms turning back so the guns stay on the aim.

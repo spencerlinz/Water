@@ -201,6 +201,10 @@ if let i = arguments.firstIndex(of: "--seat-views"), i + 1 < arguments.count {
     SeatViews.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--mech-look-shots"), i + 1 < arguments.count {
+    MechLookShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--cockpit-shots"), i + 1 < arguments.count {
     CockpitShots.run(directory: arguments[i + 1])
     exit(0)
@@ -269,6 +273,14 @@ if arguments.contains("--melee-test") {
 }
 if let i = arguments.firstIndex(of: "--melee-shots"), i + 1 < arguments.count {
     MeleeShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--roof-test") {
+    RoofTest.run()
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--end-shots"), i + 1 < arguments.count {
+    EndShots.run(directory: arguments[i + 1])
     exit(0)
 }
 if arguments.contains("--mech-test") {
@@ -620,6 +632,9 @@ if let i = arguments.firstIndex(of: "--highlight-shots"), i + 1 < arguments.coun
 if let i = arguments.firstIndex(of: "--spectate-shots"), i + 1 < arguments.count {
     Headless.spectateShots(directory: arguments[i + 1])
     exit(0)
+}
+if arguments.contains("--charge-test") {
+    exit(ChargeTest.run() ? 0 : 1)
 }
 if arguments.contains("--bench-fight") {
     Headless.fightBench()

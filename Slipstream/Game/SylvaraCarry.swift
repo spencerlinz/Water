@@ -26,7 +26,7 @@ extension Mech {
         let e = up * up * (3 - 2 * up)
         for (side, x) in [(0, Float(1)), (1, -1)] {
             let low = p.torso * float4x4(translation: spec.shoulder * float3(x, 1, 1)) * float4x4(rotationY: -twist)
-                * float4x4(rotationX: -Mech.sylvaraCarryDown)
+                * float4x4(rotationX: nod - Mech.sylvaraCarryDown)
             if side == 0 { p.armR = Game.blendFrames(low, p.armR, e) } else { p.armL = Game.blendFrames(low, p.armL, e) }
         }
     }

@@ -126,15 +126,19 @@ struct InteriorDressing {
     // MARK: rooms
 
     /// Everything of one building in this chunk. `busy`: what stands in it already, which nothing may go through;
-    /// `gone`: parts of it that have come down.
-    mutating func dress(_ b: InteriorBuilding, busy: [AABB], gone: [AABB]) {
+    /// `gone`: parts of it that have come down; `left`, then, the parts still up, one of which has to hold a thing.
+    mutating func dress(_ b: InteriorBuilding, busy: [AABB], gone: [AABB], left: [AABB] = []) {
         func clear(_ mn: float3, _ mx: float3, _ list: [AABB]) -> Bool {
             !list.contains { $0.min.x < mx.x && $0.max.x > mn.x && $0.min.y < mx.y && $0.max.y > mn.y && $0.min.z < mx.z && $0.max.z > mn.z }
         }
         let (cx0, cz0, cx1, cz1) = (x0, z0, x1, z1)
         /// Something by a point, `r` round it, that hangs from or leans on what may have come down.
         func stands(_ p: float3, _ r: Float) -> Bool {
-            p.x >= cx0 && p.x < cx1 && p.z >= cz0 && p.z < cz1 && (gone.isEmpty || clear(p - r, p + r, gone))
+            guard p.x >= cx0 && p.x < cx1 && p.z >= cz0 && p.z < cz1 else { return false }
+            if gone.isEmpty { return true }
+            // (What hangs, a duct or a pipe, hangs from up to `hung` over it.)
+            let hung = float3(0, 0.45, 0)
+            return clear(p - r, p + r + hung, gone) && !clear(p - r, p + r + hung, left)
         }
         let L = b.length, D = b.depth, a0 = b.a0, b0 = b.b0, a1 = a0 + L, b1 = b0 + D
         func overStairs(_ a: Float, _ c: Float, _ m: Float = 0.3) -> Bool {
@@ -531,18 +535,31 @@ extension CityMesher {
         swap(&d.m, &m)
         for k in list {
             let b = all.buildings[Int(k)]
-            var busy: [AABB] = [], gone: [AABB] = []
+            var busy: [AABB] = [], gone: [AABB] = [], left: [AABB] = []
             for i in c.boxes {
                 let q = city.boxes[i]
                 guard q.min.x < b.x1, q.max.x > b.x0, q.min.z < b.z1, q.max.z > b.z0, q.flags & CityBox.shell == 0 else { continue }
-                if fallen, down.has(box: q.part) { gone.append(AABB(min: q.min - 0.02, max: q.max + 0.02)); continue }
+                if fallen, down.has(box: q.part) { continue }
                 busy.append(AABB(min: q.min, max: q.max))
+            }
+            // What has come down of it, and what hasn't: all of it, not only what is listed in this chunk (a box is listed
+            // where its middle is, and a ceiling reaches over into the next).
+            if fallen, let s = city.structure, let bi = s.building(at: float3((b.x0 + b.x1) * 0.5, b.base + 1, (b.z0 + b.z1) * 0.5), margin: 0.5),
+               s.buildings[Int(bi)].parts.contains(where: { down.contains($0) }) {
+                for (id, boxes) in s.boxes(of: bi, in: city) {
+                    let isDown = down.contains(id)
+                    for i in boxes {
+                        let q = city.boxes[Int(i)]
+                        if PartID.isRider(q.part) || q.flags & CityBox.shell != 0 { continue }
+                        if isDown { gone.append(AABB(min: q.min - 0.02, max: q.max + 0.02)) } else { left.append(AABB(min: q.min, max: q.max)) }
+                    }
+                }
             }
             for i in c.props {
                 let p = city.props[i].position
                 if p.x > b.x0, p.x < b.x1, p.z > b.z0, p.z < b.z1 { busy.append(AABB(min: p - float3(0.55, 0.1, 0.55), max: p + float3(0.55, 2.2, 0.55))) }
             }
-            d.dress(b, busy: busy, gone: gone)
+            d.dress(b, busy: busy, gone: gone, left: left)
         }
         swap(&d.m, &m)
     }

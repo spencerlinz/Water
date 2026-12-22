@@ -144,6 +144,7 @@ enum MechTest {
             check("a station to buy a mech at", false)
             return false
         }
+        print("STATION", station.pos, station.yaw)
         put(me, station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5)
         me.alive = true
         me.health = 100

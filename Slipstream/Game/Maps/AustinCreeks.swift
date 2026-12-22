@@ -64,6 +64,7 @@ extension AustinGenerator {
         b.fixture {
             headwalls()
             gardenWalls()
+            bluffSteps()
         }
         plantDraws()
     }
@@ -156,6 +157,30 @@ extension AustinGenerator {
                     } else if roll < 0.42 {
                         b.addLoot(float3(e.x, g(e.x, e.y) + 0.05, e.y), tier: r.chance(0.3) ? 2 : 1)
                     }
+                }
+            }
+        }
+    }
+
+    /// Public steps up the bluffs between the rows of lots, one every hundred metres or so where nothing stands: the way
+    /// up on foot without going round by the cross street.
+    private func bluffSteps() {
+        for d in plan.kind == .compact ? AustinGenerator.compactDistricts : AustinGenerator.fullDistricts where d.kind != .mixed && d.kind != .mansions {
+            let streets = AustinGenerator.rowStreets(d)
+            guard streets.count > 1 else { continue }
+            for k in 1..<streets.count {
+                let mid = (streets[k - 1] + streets[k]) * 0.5
+                var x = d.x0 + 36 + Float(k % 3) * 18
+                while x < d.x1 - 24 {
+                    let north = g(x, mid - 9), south = g(x, mid + 9)
+                    guard abs(north - south) > 6.5, b.isFree(x - 13, x + 13, mid - 12, mid + 12) else {
+                        x += 8
+                        continue
+                    }
+                    let down: Float = north > south ? 1 : -1, top = float2(x, mid - down * 8)
+                    hillSteps(from: top, height: g(top.x, top.y) + 0.05, to: float2(x, mid + down * 13))
+                    b.take(x - 13, x + 13, mid - 12, mid + 12, 2)
+                    x += 110
                 }
             }
         }

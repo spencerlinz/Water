@@ -53,7 +53,7 @@ struct LandProfile {
 enum AustinRelief {
     // Heights north to south (z): Congress Avenue and the hills it runs over; Shoal Creek's valley, by Lamar; Waller
     // Creek's, by the interstate; South Congress and the creeks either side of it; Pleasant Valley; the railway.
-    static let congress = LandProfile([(-2048, 44), (-1960, 50), (-1840, 68), (-1770, 68), (-1640, 47), (-1540, 40), (-1430, 43), (-1320, 55), (-1225, 60),
+    static let congress = LandProfile([(-2048, 46), (-1952, 54), (-1856, 67), (-1760, 68), (-1664, 54), (-1568, 41), (-1430, 43), (-1320, 55), (-1225, 60),
                                        (-1170, 59), (-1060, 46), (-1000, 43), (-930, 50), (-860, 63), (-790, 66), (-735, 65), (-640, 56), (-555, 45),
                                        (-470, 35), (-385, 32.5), (-300, 38), (-215, 43), (-130, 41.5), (-45, 34), (40, 25), (125, 18), (200, 15.8), (300, 15.4)])
     static let shoal = LandProfile([(-2048, 36), (-1650, 33), (-1400, 31), (-1000, 27.5), (-640, 23), (-300, 19.5), (0, 17), (200, 15.8), (300, 15.4)])
@@ -74,19 +74,32 @@ enum AustinRelief {
     // How high each of the hills stands, north to south, with the saddles the crossing streets take between them. East
     // Austin has a ridge over the interstate and, past the railway, one great hill; so has the south-east. Tarrytown and
     // Barton Hills climb from Lamar to the escarpment by MoPac, and Bouldin and Travis Heights look down on their creeks.
-    static let ridge1 = LandProfile([(-2048, 12), (-1830, 30), (-1600, 13), (-1330, 26), (-1080, 12), (-850, 31), (-640, 12), (-450, 33), (-280, 15), (-90, 30),
-                                     (90, 14), (200, 5), (300, 2)])
-    static let eastHill = LandProfile([(-2048, 30), (-1880, 40), (-1700, 14), (-1080, 6), (-940, 14), (-700, 40), (-470, 60), (-340, 60), (-120, 32), (40, 16), (170, 7), (300, 2)])
-    static let tarry = LandProfile([(-2048, 34), (-1850, 48), (-1620, 28), (-1380, 54), (-1120, 34), (-860, 58), (-660, 50), (-460, 36), (-280, 30), (-120, 14), (40, 3), (130, 0)])
-    static let ridgeBouldin = LandProfile([(478, 0), (600, 9), (700, 15), (860, 18), (1040, 24), (1220, 13), (1430, 25), (1650, 15), (1850, 24), (2048, 20)])
-    static let bartonHills = LandProfile([(990, 0), (1170, 14), (1400, 38), (1640, 22), (1880, 44), (2048, 36)])
-    static let ridgeTravis = LandProfile([(478, 0), (560, 9), (660, 19), (760, 22), (930, 12), (1100, 24), (1290, 12), (1480, 25), (1680, 13), (1880, 23), (2048, 18)])
-    static let ridge4 = LandProfile([(478, 0), (560, 11), (680, 26), (790, 29), (980, 12), (1190, 34), (1400, 14), (1620, 35), (1830, 16), (2048, 26)])
-    static let southEastHill = LandProfile([(478, 0), (560, 9), (700, 22), (900, 38), (1120, 58), (1230, 60), (1450, 36), (1620, 22), (1840, 42), (2048, 34)])
+    static let ridge1 = LandProfile([(-2048, 8), (-1952, 16), (-1856, 30), (-1760, 33), (-1664, 19), (-1568, 11), (-1472, 14), (-1376, 28), (-1280, 31),
+                                     (-1184, 17), (-1088, 11), (-935, 23), (-805, 33), (-675, 17), (-545, 19), (-415, 34), (-285, 18), (-155, 33), (-25, 31),
+                                     (105, 14), (200, 5), (300, 2)])
+    static let eastHill = LandProfile([(-2048, 30), (-1952, 42), (-1856, 40), (-1760, 26), (-1664, 12), (-1568, 6), (-1080, 5), (-952, 9), (-856, 15),
+                                       (-760, 29), (-664, 43), (-568, 46), (-472, 60), (-376, 63), (-280, 61), (-184, 47), (-88, 44), (8, 30), (104, 16),
+                                       (200, 5), (300, 2)])
+    static let tarry = LandProfile([(-2048, 40), (-1902, 46), (-1806, 44), (-1710, 30), (-1614, 28), (-1518, 42), (-1422, 55), (-1326, 52), (-1230, 38),
+                                    (-1134, 34), (-1040, 36), (-952, 39), (-856, 53), (-760, 57), (-664, 43), (-568, 45), (-472, 31), (-376, 33), (-280, 35),
+                                    (-184, 21), (-88, 18), (8, 6), (104, 1), (190, 0)])
+    static let ridgeBouldin = LandProfile([(478, 0), (538, 4), (634, 17), (730, 20), (826, 33), (922, 31), (1018, 17), (1114, 15), (1210, 28), (1306, 31),
+                                           (1402, 18), (1498, 16), (1594, 29), (1690, 32), (1786, 18), (1882, 20), (1978, 33), (2048, 30)])
+    static let bartonHills = LandProfile([(990, 0), (1048, 2), (1144, 15), (1240, 18), (1336, 32), (1432, 36), (1528, 23), (1624, 21), (1720, 35),
+                                          (1816, 45), (1912, 42), (2048, 36)])
+    static let ridgeTravis = LandProfile([(478, 0), (528, 2), (648, 17), (744, 28), (840, 26), (936, 14), (1032, 15), (1128, 27), (1224, 29), (1320, 18),
+                                          (1416, 10), (1512, 22), (1608, 31), (1704, 29), (1800, 17), (1896, 20), (1992, 15), (2048, 18)])
+    static let ridge4 = LandProfile([(478, 0), (528, 2), (648, 18), (744, 32), (840, 30), (936, 17), (1032, 15), (1128, 28), (1224, 34), (1320, 24),
+                                     (1416, 13), (1512, 16), (1608, 29), (1704, 34), (1800, 22), (1896, 18), (1992, 28), (2048, 28)])
+    static let southEastHill = LandProfile([(478, 0), (528, 2), (624, 17), (720, 30), (816, 32), (912, 45), (1008, 47), (1104, 60), (1200, 63), (1296, 49),
+                                            (1392, 46), (1488, 33), (1584, 20), (1680, 22), (1776, 35), (1872, 46), (1968, 40), (2048, 36)])
     // Austin Compact's: there the East Side is one long hillside, the railway half way up it.
-    static let compactEast = LandProfile([(-2048, 6), (-1000, 3), (-860, 8), (-720, 11), (-600, 3), (-450, 11), (-300, 3), (-140, 13), (0, 14), (130, 7), (230, 2), (300, 1)])
-    static let compactFarEast = LandProfile([(-2048, 20), (-1000, 14), (-800, 26), (-620, 14), (-440, 30), (-280, 17), (-110, 32), (40, 24), (180, 9), (300, 3)])
-    static let compactTarry = LandProfile([(-2048, 14), (-1270, 15), (-1110, 25), (-960, 14), (-800, 22), (-660, 24), (-520, 15), (-360, 26), (-240, 19), (-130, 9), (0, 5), (110, 0)])
+    static let compactEast = LandProfile([(-2048, 6), (-1000, 3), (-750, 13), (-620, 3), (-490, 14), (-360, 3), (-230, 5), (-100, 17), (30, 16), (160, 4),
+                                          (300, 1)])
+    static let compactFarEast = LandProfile([(-2048, 20), (-1000, 14), (-767, 27), (-671, 14), (-575, 16), (-479, 29), (-383, 31), (-287, 18), (-191, 20),
+                                             (-95, 33), (1, 31), (97, 18), (193, 7), (300, 2)])
+    static let compactTarry = LandProfile([(-2048, 14), (-1310, 14), (-1214, 14), (-1118, 26), (-1030, 20), (-952, 14), (-856, 25), (-760, 27), (-664, 14),
+                                           (-568, 13), (-472, 26), (-376, 28), (-280, 16), (-184, 18), (-88, 8), (8, 3), (110, 0)])
     /// Where the airfield is level: Mueller, and how wide the slopes down to it are.
     static let airfield: Float = 24, airfieldCompact: Float = 40
 
@@ -315,7 +328,7 @@ struct AustinFeatures {
     @inline(__always) static func lawn(_ h: Float, _ x: Float, _ z: Float, compact: Bool) -> Float {
         let y = 10 + 1.2 * Noise.fbm(x / 120, z / 120, octaves: 2, seed: 5)
         return compact ? AustinRelief.level(h, x, z, (-600, -206, 478, 780), 34, y, lobes: 14)
-            : AustinRelief.level(h, x, z, (-1100, -650, 435, 985), 44, y, lobes: 18)
+            : AustinRelief.level(h, x, z, (-1100, -650, 435, 942), 44, y, lobes: 18)
     }
 
     /// Stair-stepped hillsides, as the limestone beds weather out: a broad tread and a short steep riser to each `step`.
@@ -329,11 +342,19 @@ struct AustinFeatures {
     struct Rows {
         let x0: Float, x1: Float, z0: Float, z1: Float
         let pitch: Float, flat: Float, keep: Float
+        /// Half as wide as a bluff between two rows is.
+        let bluff: Float
         let walled: Bool
         let count: Int
         /// How high each street is, every two metres from `x0`.
         let line: [[Float]]
     }
+
+    /// The bluff over Riverside: from the foot of Travis Heights the ground falls sheer to the flats by the lake, which
+    /// are as high as the street along them. How high that is, every two metres.
+    static let bluffZ: Float = 580
+    let flats: [Float]
+    let flatsX: [(Float, Float)]
 
     let compact: Bool
     let rows: [Rows]
@@ -343,13 +364,16 @@ struct AustinFeatures {
     init(compact c: Bool, districts: [(AustinGenerator.District, [AustinGrading.Street])]) {
         compact = c
         draws = AustinFeatures.draws(compact: c)
+        let along = AustinRelief.Row(528, compact: c)
+        flats = (0...1000).map { along.height(Float($0) * 2) }
+        flatsX = c ? [(62, 546), (606, 818), (842, 1000)] : [(62, 546), (582, 1036), (1064, 1484), (1516, 1990)]
         knolls = AustinFeatures.knolls(compact: c)
         rows = districts.compactMap { d, streets in
             guard d.kind != .mixed, !streets.isEmpty else { return nil }
             let pitch = AustinGenerator.rowPitch(d.kind)
             let n = Int((d.x1 - d.x0) / 2) + 2
             return Rows(x0: d.x0, x1: d.x1, z0: d.z0, z1: d.z1, pitch: pitch, flat: pitch * 0.5 - (d.kind == .mansions ? 35 : d.kind == .warehouses ? 13 : 9),
-                        keep: d.kind == .mansions ? 0.3 : 0.22, walled: d.kind != .mansions, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
+                        keep: d.kind == .mansions ? 0.3 : 0.22, bluff: d.kind == .mansions ? 35 : d.kind == .warehouses ? 6.5 : 5.5, walled: d.kind != .mansions, count: streets.count, line: streets.map { r in (0..<n).map { r.y(Float($0) * 2) } })
         }
     }
 
@@ -364,19 +388,29 @@ struct AustinFeatures {
             let street = r.line[k][i] + (r.line[k][i + 1] - r.line[k][i]) * (f - Float(i))
             // Where the row behind is a storey or less up or down, the back gardens meet at a wall here and there
             // (`AustinGenerator.gardenWalls`), and are level right up to it.
-            var edge: Float = 0
+            // (Where it is two storeys and more, they are the foot and the brow of a bluff.)
+            var edge: Float = 0, flat = r.flat
             let next = from > 0 ? k + 1 : k - 1
             if next >= 0, next < r.count, r.walled {
                 let other = r.line[next][i] + (r.line[next][i + 1] - r.line[next][i]) * (f - Float(i)), step = abs(other - street) * (1 - r.keep)
+                flat += (r.pitch * 0.5 - r.bluff - r.flat) * smoothstep(5.5, 8.5, step)
                 edge = smoothstep(1.0, 1.4, step) * (1 - smoothstep(2.9, 3.4, step)) * smoothstep(-0.1, 0.12, Noise.value(x / 34, Float(Swift.max(k, next)) * 7.3 + r.z0 / 50, seed: 93))
             }
             let half = r.pitch * 0.5
             let amount = smoothstep(0, 18, Swift.min(x - r.x0, r.x1 - x)) * smoothstep(0, 12, Swift.min(z - r.z0, r.z1 - z))
-                * (1 - smoothstep(r.flat + (half - 0.5 - r.flat) * edge, half + 4 * edge, dz))
+                * (1 - smoothstep(flat + (half - 0.5 - flat) * edge, half + 4 * edge, dz))
             h += (street + r.keep * (s - street) - s) * amount
         }
         let benched: Float = compact ? smoothstep(-840, -960, x) : smoothstep(-1190, -1420, x)
         if benched > 0 { h = AustinFeatures.bench(h, step: 7.5, amount: 0.5 * benched) }
+        if z > 500, z < 615, x > 62, x < 1990 {
+            for f in flatsX where x > f.0 && x < f.1 {
+                let i = Int(x / 2), low = flats[i] + (flats[i + 1] - flats[i]) * (x / 2 - Float(i))
+                let foot = AustinFeatures.bluffZ + 6 * Noise.value(x / 38, 3.7, seed: 89), over = z - foot
+                let face = low + (over < 0 ? 0 : 1.35 * over)
+                h -= Swift.max(0, h - face) * smoothstep(0, 16, Swift.min(x - f.0, f.1 - x))
+            }
+        }
         for d in draws where x > d.lo.x && x < d.hi.x && z > d.lo.y && z < d.hi.y {
             let (dist, along) = AustinLand.distance(float2(x, z), d.points)
             let out = Swift.max(dist + 2.5 * Noise.value(x / 14, z / 14, seed: 87) - d.floor, 0)

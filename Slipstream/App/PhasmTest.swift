@@ -141,10 +141,7 @@ enum PhasmTest {
             }
             return t
         }
-        let station = LevelGround.stations(r, world).first { st in
-            let out = float3(sin(st.yaw), 0, cos(st.yaw))
-            return world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: out, maxT: 40) == nil
-        } ?? r.stations[0]
+        let station = LevelGround.stations(r, world).first { LevelGround.open(world, $0) } ?? r.stations[0]
 
         // MARK: buying
 

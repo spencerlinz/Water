@@ -42,6 +42,7 @@ extension BotMechTest {
         bot.money = Mech.Spec.cleric.price + 600
         let tBuy = step(60) { game.ownMech(bot) != nil }
         let bought = game.ownMech(bot)
+        print("WHY", bot.pos, brain.target?.id as Any, brain.target?.pos as Any, brain.hasLOS, bot.mechID as Any, brain.royaleMind.mode)
         check("a bot that would rather have GABRIEL saves for it, walks to a station and buys one", bought?.isCleric == true && bot.money == 600
               && brain.mechChoice == .cleric, String(format: "%.0f s, soldier %d, $%d left", tBuy, bot.id, bot.money))
         let tBoard = step(40) { bot.mechID != nil }

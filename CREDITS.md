@@ -99,6 +99,11 @@ a fuller, a swedge and a bright sharpened edge, an oval steel guard, a grip of s
 is original work, modelled and textured from scratch (geometry, albedo, roughness/metal and normal atlases) by
 `Tools/build_knife.py`, and is CC0. Rebuild with `python3 -I Tools/build_knife.py .` (needs numpy and Pillow).
 
+The windows and shop fronts of the city's buildings (`Assets/models/window_kit/`: 23 units of frames, sashes, sills,
+lintels, arches, shutters, flower boxes, awnings and signboards) are original work, modelled from scratch by
+`Tools/build_window_models.py`, and are CC0. Their signs (`signs.png`, by `Tools/build_window_signs.py`) are for made-up
+shops, set in fonts that come with macOS.
+
 The anti-mech suit and its weapons are original work, modelled and textured from scratch by `Tools/build_suit_kit.py`
 (with `Tools/suitlib.py` and `Tools/build_suit_fit.py`), and are CC0: the left-hand machine pistol (`Assets/models/uzi/`),
 the right-hand rocket pistol, its four-round drum and its rocket (`Assets/models/rocket_pistol/`,

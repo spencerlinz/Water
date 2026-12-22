@@ -58,7 +58,7 @@ enum KitShop: DecorKit {
             let r = mix(sd, i)
             let g = pal[r % pal.count]
             let hh = h * (0.72 + 0.28 * Float((r >> 8) % 4) / 3)
-            p.box(u0 + Float(i) * w + 0.01, u0 + Float(i + 1) * w - 0.01, v0, v1, y, y + hh, g.0, tint: g.1, solid: solid)
+            p.b.goods[p.box(u0 + Float(i) * w + 0.01, u0 + Float(i + 1) * w - 0.01, v0, v1, y, y + hh, g.0, tint: g.1, solid: solid)] = 1
         }
     }
 

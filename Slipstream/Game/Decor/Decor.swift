@@ -635,7 +635,7 @@ enum DecorPass {
             DecorPass.plain(r, b)
             plain += 1
         }
-        b.city.interiors = Interiors(records: b.records, city: b.city)
+        b.city.interiors = Interiors(records: b.records, goods: b.goods, city: b.city)
         print(String(format: "decor: %d buildings, %d left plain, %d boxes and %d props added by sections, in %.2f s",
                      b.records.count, plain, report.reduce(0) { $0 + $1.boxesAdded }, report.reduce(0) { $0 + $1.propsAdded },
                      Date().timeIntervalSince(t0)))

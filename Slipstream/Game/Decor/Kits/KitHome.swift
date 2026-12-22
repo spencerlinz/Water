@@ -352,7 +352,7 @@ enum KitHome: DecorKit {
             let su = k == 0 ? -hw + t + 0.06 : hw - tower + 0.06
             for (j, y) in [Float(0.975), 1.375, 1.725].enumerated() {
                 let hh = 0.14 + 0.1 * Float(hash(k * 3 + j, 5) % 3)
-                p.box(su, su + 0.4, 0.06, 0.3, y, Swift.min(y + hh, y + 0.3), .linen, tint: bookTints[(hash(k + j, 2)) % bookTints.count], solid: false)
+                p.b.goods[p.box(su, su + 0.4, 0.06, 0.3, y, Swift.min(y + hh, y + 0.3), .linen, tint: bookTints[(hash(k + j, 2)) % bookTints.count], solid: false)] = 2
             }
         }
         // The media bay: a low shelf, the TV, a high shelf.
@@ -396,7 +396,7 @@ enum KitHome: DecorKit {
                 let bh = Swift.min(avail - 0.02, 0.18 + 0.02 * Float((r >> 4) % 7))
                 let x1 = Swift.min(x + cw, hw - t - 0.02)
                 if (r >> 8) % 7 != 0 {
-                    p.box(x, x1, 0.04, 0.26, y + 0.025, y + 0.025 + bh, .linen, tint: bookTints[(r >> 12) % bookTints.count], solid: false)
+                    p.b.goods[p.box(x, x1, 0.04, 0.26, y + 0.025, y + 0.025 + bh, .linen, tint: bookTints[(r >> 12) % bookTints.count], solid: false)] = 2
                 }
                 x = x1 + 0.01 + (((r >> 16) % 4 == 0) ? 0.12 : 0)
                 i += 1

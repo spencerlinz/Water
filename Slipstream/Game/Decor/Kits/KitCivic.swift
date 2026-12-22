@@ -246,8 +246,8 @@ enum KitCivic: DecorKit {
                 let v1 = v0 + faceDepth - 0.0
                 let cut = u0 + 0.05 + (L - 0.1) * (0.45 + 0.1 * Float(hash(seed + k, side) % 4))
                 let tA = bookTint(seed + k * 5 + side * 3), tB = bookTint(seed + k * 7 + side * 11 + 1)
-                p.box(u0 + 0.06, cut, v0, v1, ys, bandTop - 0.04 * Float(hash(seed, k) % 3), .linen, tint: tA, solid: false)
-                p.box(cut, u1 - 0.06, v0, v1, ys, bandTop - 0.08 * Float(hash(seed, k + 9) % 2), .linen, tint: tB, solid: false)
+                p.b.goods[p.box(u0 + 0.06, cut, v0, v1, ys, bandTop - 0.04 * Float(hash(seed, k) % 3), .linen, tint: tA, solid: false)] = 2
+                p.b.goods[p.box(cut, u1 - 0.06, v0, v1, ys, bandTop - 0.08 * Float(hash(seed, k + 9) % 2), .linen, tint: tB, solid: false)] = 2
             }
         }
     }
@@ -336,8 +336,8 @@ enum KitCivic: DecorKit {
             let y = 0.16 + Float(k) * 0.32
             p.box(-0.42, 0.42, 0.02, 0.43, y, y + 0.03, .sandstone, tint: oak)
             let cut = -0.42 + 0.84 * (0.5 + 0.1 * Float(hash(seed, k) % 4))
-            p.box(-0.4, cut, 0.06, 0.4, y + 0.03, y + 0.27, .linen, tint: bookTint(seed + k), solid: false)
-            p.box(cut, 0.4, 0.06, 0.4, y + 0.03, y + 0.22, .linen, tint: bookTint(seed + k + 5), solid: false)
+            p.b.goods[p.box(-0.4, cut, 0.06, 0.4, y + 0.03, y + 0.27, .linen, tint: bookTint(seed + k), solid: false)] = 2
+            p.b.goods[p.box(cut, 0.4, 0.06, 0.4, y + 0.03, y + 0.22, .linen, tint: bookTint(seed + k + 5), solid: false)] = 2
         }
         p.box(-0.4, 0.4, 0.04, 0.1, 0.02, 0.1, .metal, tint: gunmetal, solid: false)
         p.box(-0.4, 0.4, 0.35, 0.41, 0.02, 0.1, .metal, tint: gunmetal, solid: false)

@@ -87,7 +87,9 @@ struct CityMesher {
                 d.furniture(b.min, b.max, metal: b.mat == .metal, kind)
                 swap(&d.m, &m)
             } else {
+                let first = m.vertices.count
                 emit(b, into: &m, lod: lod)
+                if lod == .full, !InteriorField.off, b.flags & CityBox.interior != 0, b.facade == 0 { stampThing(b, from: first, &m) }
             }
         }
         if lod == .full { dressRooms(chunk: chunk, down: down, fallen: !fallen.isEmpty, into: &m) }

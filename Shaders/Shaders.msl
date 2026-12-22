@@ -1612,7 +1612,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
 
     uint style = fac & 15u;
     float3 emit = float3(0.0);
-    if (style == 0u && roomFinish(in.world, Ng, in.uv, in.facade, mat, tint, frame, albedo, N, rough, metal, specular, occl, emit)) in.facade.x = 0.0;
+    if (style == 0u && roomFinish(in.world, Ng, in.uv, in.facade, mat, tint, fac >> 4, city.tint[tint].rgb, frame, albedo, N, rough, metal, specular, occl, emit)) in.facade.x = 0.0;
     if (style == 15u && side) {
         // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
         uint mask = fac >> 4;

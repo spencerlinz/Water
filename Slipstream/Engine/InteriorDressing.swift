@@ -547,3 +547,27 @@ extension CityMesher {
         swap(&d.m, &m)
     }
 }
+
+extension CityMesher {
+    /// Tells the shader about a box that stands in a room (`roomThing`, Interiors.msl): in the two numbers facades use, how
+    /// big each of its faces is and where on it each corner is; and over its facade's style, what it is (1 a thing, 2 a row
+    /// of goods, 3 a row of books).
+    func stampThing(_ b: CityBox, from first: Int, _ m: inout CityMeshData) {
+        let what = 1 + UInt32(city.interiors?.goods[Interiors.key(b.min)] ?? 0)
+        let s = b.max - b.min
+        /// 64ths of a metre of size, sixty-four to one, and the metres along from its edge (16 on, so never under nothing).
+        func pack(_ size: Float, _ at: Float) -> Float { (Swift.min(size, 40) * 64).rounded() * 64 + 16 + at }
+        for k in first..<m.vertices.count {
+            m.vertices[k].info |= what << 20
+            guard b.shape == .box, simd_reduce_max(s) < 40 else { continue }
+            let v = m.vertices[k], x = v.px - b.min.x, y = v.py - b.min.y, z = v.pz - b.min.z
+            if abs(v.ny) > 0.5 {
+                m.vertices[k].fw = pack(s.x, x)
+                m.vertices[k].fh = pack(s.z, z)
+            } else {
+                m.vertices[k].fw = abs(v.nx) > 0.5 ? pack(s.z, z) : pack(s.x, x)
+                m.vertices[k].fh = pack(s.y, y)
+            }
+        }
+    }
+}

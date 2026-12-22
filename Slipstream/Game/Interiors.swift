@@ -172,7 +172,10 @@ final class Interiors {
     /// The plain blocks a floor may have for furniture (`DecorPass.plain`), by where each stands: what to draw them as.
     private(set) var blocks: [SIMD3<Int32>: RoomKind] = [:]
 
-    init(records: [BuildingRecord], city: CityModel) {
+    /// The boxes that are rows of goods (1) or books (2), by where each stands: drawn as the packets and spines they stand for.
+    private(set) var goods: [SIMD3<Int32>: UInt8] = [:]
+
+    init(records: [BuildingRecord], goods rows: [Int: UInt8], city: CityModel) {
         buildings = records.map { InteriorBuilding($0) }
         let n = city.chunksPerSide
         for (k, b) in buildings.enumerated() {
@@ -190,6 +193,8 @@ final class Interiors {
                 }
             }
         }
+        goods.reserveCapacity(rows.count)
+        for (i, k) in rows where i >= 0 { goods[Interiors.key(city.boxes[i].min)] = k }
     }
 
     func inChunk(_ c: Int) -> [Int32] { byChunk[c] ?? [] }

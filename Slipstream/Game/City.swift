@@ -746,7 +746,7 @@ final class CityModel {
         for t in trees {
             world.foliage.addTree(TreeSpecies(rawValue: t.kind) ?? .liveOak, at: t.position, scale: t.scale)
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
-            if let fitted = TreeTrunks.boxes(t) {
+            if let fitted = TreeTrunks.boxes(t, ground: { self.heightAt($0, $1) }) {
                 for b in fitted { world.addSolid(b, tag: SolidTag.tree) }
                 continue
             }

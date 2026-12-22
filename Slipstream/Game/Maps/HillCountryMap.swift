@@ -973,7 +973,9 @@ final class HillCountryGenerator {
                 }
                 guard let s = species else { continue }
                 if outside && s == .bush { continue }
-                b.tree(px, pz, kind: s.rawValue, scale: s.scales.lowerBound + (s.scales.upperBound - s.scales.lowerBound) * size)
+                let scale = s.scales.lowerBound + (s.scales.upperBound - s.scales.lowerBound) * size
+                guard b.roomForTree(px, pz, kind: s, scale: scale) else { continue }
+                b.tree(px, pz, kind: s.rawValue, scale: scale)
             }
             z += step
         }

@@ -1296,7 +1296,7 @@ final class HUD {
             timeText = clock(game.timeLeft)
         }
         if territory && game.phase != .freeze {
-            // No clock: the points are the clock. How many areas each side holds, which is how fast the other's drain.
+            // No clock: the points are the clock. How many areas each side holds; only all of them drains the other's.
             let held = [0, 1].map { t in game.areaOwner.filter { $0 == t }.count }
             timeText = "\(held[0]) : \(held[1])"
             timeColor = float4(1, 1, 1, 0.75)
@@ -1513,7 +1513,7 @@ final class HUD {
         func at(_ q: float3) -> float2 { float2(ox + (q.x - area.min.x) * scale, oy + (q.z - area.min.z) * scale) }
         ui.rect(ox - 14, oy - 62, w + 28, h + 118, float4(0.03, 0.04, 0.05, 0.86))
         ui.frame(ox - 14, oy - 62, w + 28, h + 118, 2, float4(1, 1, 1, 0.18))
-        ui.text("BACK IN \(Int(ceil(Swift.max(game.waveTimer, 0))))", ui.size.x / 2, oy - 54, size: 34, color: white, align: .center)
+        ui.text("BACK IN \(Int(ceil(game.backIn(p.team, deadFor: deadFor))))", ui.size.x / 2, oy - 54, size: 34, color: white, align: .center)
         drawMapLines(ui, scale: scale, at: at)
         for b in game.map.boxes where standsAsWall(b) {
             let a = at(b.box.min), c = at(b.box.max)

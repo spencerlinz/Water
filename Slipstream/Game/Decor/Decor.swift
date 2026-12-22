@@ -476,7 +476,9 @@ final class DecorSpace: DecorArea {
             mark(WRect(x0, x1, z0, z1), 2)
         }
         for t in b.city.trees {
-            mark(WRect(t.position.x - 0.8, t.position.x + 0.8, t.position.z - 0.8, t.position.z + 0.8), 2)
+            // (All of a wide trunk's foot: cars and camps stood half inside the cypresses.)
+            let r = Swift.max(0.8, (TreeSpecies(rawValue: t.kind) ?? .liveOak).room * t.scale)
+            mark(WRect(t.position.x - r, t.position.x + r, t.position.z - r, t.position.z + r), 2)
         }
         for l in b.loot {
             mark(WRect(l.position.x - 0.7, l.position.x + 0.7, l.position.z - 0.7, l.position.z + 0.7), 2)

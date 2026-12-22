@@ -41,7 +41,7 @@ enum TreeSpecies: UInt8, CaseIterable {
         switch self {
         case .liveOak: return (0.55, 3.0)
         case .juniper: return (0.3, 1.6)
-        case .cypress: return (0.55, 5)
+        case .cypress: return (0.55, 8)
         case .crepeMyrtle: return (0.25, 1.8)
         case .bush: return nil
         case .cedarElm: return (0.33, 3.5)
@@ -100,6 +100,9 @@ extension TreeSpecies {
     /// How far round its centre a trunk's foot (with its root flare) spreads, at scale 1: a bald cypress's buttress roots
     /// reach well out.
     var footRadius: Float { self == .cypress ? 3.0 : (trunk?.radius ?? 0.35) * 1.35 }
+
+    /// How far round its centre nothing else may stand, at scale 1: a bald cypress's roots reach five metres and more.
+    var room: Float { self == .cypress ? 5.4 : 0 }
 }
 
 /// Where rocks sit: low enough that the ground meets them all round, never with air under one side.

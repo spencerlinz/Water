@@ -138,6 +138,19 @@ final class CityBuilder {
         city.trees.append(CityTree(position: float3(x, treeFoot(x, z, kind: kind, scale: scale), z), kind: kind, scale: scale, yaw: rng.range(0, 2 * .pi)))
     }
 
+    /// Whether a tree has room for its trunk's foot: nothing built or put there already, and no other such tree.
+    func roomForTree(_ x: Float, _ z: Float, kind: TreeSpecies, scale: Float) -> Bool {
+        let r = kind.room * scale
+        guard r > 0 else { return true }
+        for k in 0..<16 {
+            let a = Float(k) * .pi / 8, q = r * (k % 2 == 0 ? 1 : 0.55)
+            if occupancy(x + cos(a) * q, z + sin(a) * q) != 0 { return false }
+        }
+        for p in city.props where abs(p.position.x - x) < r + 2 && abs(p.position.z - z) < r + 2 { return false }
+        for t in city.trees where t.kind == kind.rawValue && length(float2(t.position.x - x, t.position.z - z)) < (r + kind.room * t.scale) * 0.8 && t.position.x != x { return false }
+        return true
+    }
+
     /// Where a tree's trunk stands: a little under the lowest ground round its foot, so on a slope the downhill side of
     /// the trunk and its roots go into the hill too.
     func treeFoot(_ x: Float, _ z: Float, kind: UInt8, scale: Float) -> Float {

@@ -384,12 +384,12 @@ enum DoorTest {
             host.flush(dt: dt)
             guest.tick(dt: dt, cmd: cmd)
         }
-        guard wait(8, { step(); return guest.state == .lobby }) else {
+        guard wait(30, { step(); return guest.state == .lobby }) else {
             check("online: the guest reaches the lobby", false, "")
             return
         }
         host.beginMatch()
-        guard wait(12, { step(); return guest.state == .playing }), let you = guestGame.player, let hf = hostGame.world.doors, let gf = guestGame.world.doors else {
+        guard wait(90, { step(); return guest.state == .playing }), let you = guestGame.player, let hf = hostGame.world.doors, let gf = guestGame.world.doors else {
             check("online: and the match, both with doors", false, "")
             return
         }

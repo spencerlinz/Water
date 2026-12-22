@@ -636,6 +636,12 @@ if let i = arguments.firstIndex(of: "--spectate-shots"), i + 1 < arguments.count
 if arguments.contains("--charge-test") {
     exit(ChargeTest.run() ? 0 : 1)
 }
+if arguments.contains("--territory-test") {
+    exit(TerritoryTest.run() ? 0 : 1)
+}
+if arguments.contains("--trunk-test") {
+    exit(TrunkTest.run() ? 0 : 1)
+}
 if arguments.contains("--bench-fight") {
     Headless.fightBench()
     exit(0)

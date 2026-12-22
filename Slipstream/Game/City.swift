@@ -201,6 +201,9 @@ struct CityBox {
     var tree: UInt8 = 0
     /// The part of a building it is (`Structure.swift`, `PartID`), or 0.
     var part: UInt32 = 0
+    /// The models drawn in its place close up (`CityModel.dress`, by group), or 0: it is drawn itself. It is still there
+    /// for everything else.
+    var dress: UInt32 = 0
 
     static let streetTree: UInt8 = 1, potTree: UInt8 = 2, treeCrown: UInt8 = 3
     static let solid: UInt8 = 1
@@ -232,6 +235,22 @@ struct CityBeam {
     var walk: WalkThrough?
     /// The part of a building it goes with (a rail on a floor: `PartID.rider`), or 0.
     var part: UInt32 = 0
+    /// As a box's.
+    var dress: UInt32 = 0
+}
+
+/// A model drawn where boxes stand, in place of them, close up (`Placer.dressed`). Only looks: the boxes are what is
+/// bumped into, shot and hashed, and what is drawn from further off (`WorldStream.fullRange`).
+struct CityDress {
+    /// In `CityModel.dressModels`.
+    var model: UInt16
+    /// The boxes it stands for: those whose `dress` is this.
+    var group: UInt32
+    var matrix: float4x4
+    /// Its paint, linear RGB, for a model with paintable parts.
+    var paint: float3?
+    var burnt = false
+    var interior = false
 }
 
 struct CityTree {
@@ -387,6 +406,10 @@ final class CityModel {
     var interiors: Interiors?
     /// Model names for `CityProp.model`, and for each tree kind.
     var propModels: [String] = []
+    /// Models drawn in place of boxes close up, and their names (`Decor/DecorDress.swift`). Only looks.
+    var dress: [CityDress] = []
+    var dressModels: [String] = []
+    var dressGroups: UInt32 = 0
     static let treeModels = ["fr_oak_a", "fr_spruce_a", "cl_cypress_a", "cl_olive_a", "fr_bush_a"]
 
     // Ground: heights on a square grid (larger than the city, for scenery past its edge), and a cover map of what

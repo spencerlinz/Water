@@ -943,7 +943,7 @@ final class WorldStream {
         // Instances of trees and props.
         sceneInstances = gatherInstances(treeChunks: treeChunks, propChunks: propChunks, eye: eye, frustum: frustum)
         shadowInstances = [0, 1].map { ci in gatherInstances(treeChunks: shadowTreeChunks[ci], propChunks: ci == 0 ? propChunks : [], eye: eye, frustum: nil) }
-        props?.prepare(eye: eye, viewProj: viewProj)
+        props?.prepare(eye: eye, viewProj: viewProj, full: fullChunks)
         vegetation?.prepare(eye: eye, viewProj: viewProj, planes: frustum.planes, cascadeReach: cascadeReach, time: time)
 
         stats.chunksResident = chunkMeshes.reduce(0) { $0 + ($1[0] != nil ? 1 : 0) + ($1[1] != nil ? 1 : 0) }
@@ -1056,6 +1056,7 @@ final class WorldStream {
         for (b, f) in st.fallen where !f.heap.vertices.isEmpty { now[.heap(b)] = f.heap.vertices }
         syncRim(now)
         props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
+        props?.applyDown(st.down)
     }
 
     /// Works out the towers as they are seen in each other's glass, again whenever more of the city has come down.
@@ -1308,6 +1309,10 @@ final class WorldStream {
         if cascade == 0, let props {
             enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
             props.encodeShadow(enc)
+        }
+        if cascade == 1, let props, props.castsWide {
+            enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
+            props.encodeShadow(enc, wide: true)
         }
         enc.setRenderPipelineState(pInstShadow)
         for batch in shadowInstances[cascade] {

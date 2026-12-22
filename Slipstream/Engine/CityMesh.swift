@@ -80,6 +80,8 @@ struct CityMesher {
             if b.tree != 0 && !CityMesher.simpleTrees { continue }
             switch lod {
             case .full:
+                // (What a modelled thing stands for, a crate or a wreck, is drawn as that: `DecorDress.swift`.)
+                if b.dress != 0 { continue }
                 if b.flags & CityBox.shell != 0 {
                     if !ruined(b.part) { walls.sign(b, in: &m, lod: lod) }
                     continue
@@ -119,6 +121,7 @@ struct CityMesher {
                 let bm = city.beams[i]
                 let light = lights.isEmpty || bm.part == 0 ? nil : lights[PartID.id(bm.part)]
                 if down.has(box: bm.part) && light == nil { continue }
+                if lod == .full && bm.dress != 0 { continue }
                 let first = m.vertices.count
                 emitBeam(bm, into: &m)
                 if let light { for k in first..<m.vertices.count { m.vertices[k].info |= light << 24 } }
